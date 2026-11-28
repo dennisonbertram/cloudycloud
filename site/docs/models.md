@@ -167,6 +167,6 @@ Two more optional fields on any profile:
 
 - Run `cloudycloud setup` again (`--more` for the Particle.ai and OpenRouter steps). It shows each saved key masked and asks before replacing it. The optional steps can be skipped with Enter. `setup --more` asks for `OPENAI_API_KEY` when codex is chosen or installed; plain setup asks for it when codex is chosen and no other worker credential is saved. Setup does not set up the Codex login file: see The codex profiles.
 - Or edit `~/.config/cloudy-cloud/env` directly. Keep the file private. To remove all saved keys, delete it.
-- Restart `cloudycloud` afterwards. It reads keys once at start, so a running session keeps the old ones.
+- Worker and profile keys in `~/.config/cloudy-cloud/env` reload before each new worker. Replacing the provider API key (such as `INSTABOX_API_KEY`) requires restarting `cloudycloud`.
 
-> Warning: A provider key is stored on each worker machine that uses that profile. A prompt-injected worker could read it. Use keys you can revoke.
+> Warning: On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, e2b), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.

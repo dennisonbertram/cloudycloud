@@ -205,9 +205,9 @@ Set <code>CLOUDY_CLOUD_CODEX_AUTH</code> to use another path. The file must have
 <ul>
 <li>Run <code>cloudycloud setup</code> again (<code>--more</code> for the Particle.ai and OpenRouter steps). It shows each saved key masked and asks before replacing it. The optional steps can be skipped with Enter. <code>setup --more</code> asks for <code>OPENAI_API_KEY</code> when codex is chosen or installed; plain setup asks for it when codex is chosen and no other worker credential is saved. Setup does not set up the Codex login file: see <a href="#codex-profiles">The codex profiles</a>.</li>
 <li>Or edit <code>~/.config/cloudy-cloud/env</code> directly. Keep the file private. To remove all saved keys, delete it.</li>
-<li>Restart <code>cloudycloud</code> afterwards. It reads keys once at start, so a running session keeps the old ones.</li>
+<li>Worker and profile keys in <code>~/.config/cloudy-cloud/env</code> reload before each new worker. Replacing the provider API key (such as <code>INSTABOX_API_KEY</code>) requires restarting <code>cloudycloud</code>.</li>
 </ul>
-<div class="warn"><p>A provider key is stored on each worker machine that uses that profile. A prompt-injected worker could read it. Use keys you can revoke.</p></div>
+<div class="warn"><p>On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, e2b), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.</p></div>
     </article>
     <nav class="pn" aria-label="Previous and next page">
 <a class="prev" href="how-it-works.html"><small>Previous</small><span>How it works</span></a>

@@ -10,7 +10,7 @@ The built-in host commands cover Claude Code (`cloudycloud`), Codex (`cloudyclou
 
 ## Command line
 
-These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `setup`, `--setup`, `doctor`, `protect`, `machines`, `branches` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
+These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `doctor`, `protect`, `machines`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
 
 ### cloudycloud (Claude Code as the main session)
 
@@ -18,7 +18,7 @@ These commands run on your computer. `cloudycloud` checks the first argument. If
 cloudycloud [claude arguments]
 ```
 
-The package installs the same command under two names, `cloudycloud` and `cloudycloud`; use either. Without a global install, `npx cloudycloud` runs the same command. Plain `claude` is not affected.
+The package installs the same command under two names, `cloudycloud` and `cloudy-cloud`; use either. Without a global install, `npx cloudycloud` runs the same command. Plain `claude` is not affected.
 
 Starts a normal Claude Code session in the current folder. In that session the built-in `Agent` and `Workflow` tools are denied, and Claude starts subagents with the cloud tools described below. Run it from inside a git repository that has a `github.com` origin, because each cloud agent pushes its work to a branch there.
 
@@ -54,7 +54,7 @@ Each command starts another coding agent as your main session, with the same clo
 | `cloudycloud codex` | Codex `-c mcp_servers.cloud.*` overrides and `developer_instructions`. `~/.codex/config.toml` is not edited. The tools keep their names. | Prints `npm install -g @openai/codex`. Then sign in with `codex login`. | Yes. With codex-cli 0.166.0, `cloudycloud codex exec` listed the six cloud tools. |
 | `cloudycloud opencode` | One `OPENCODE_CONFIG_CONTENT` value for this session. Your `opencode.json` is not edited. opencode's own `task` tool is denied. The tools are named `cloud_cloud_agent` and so on. | Prints `npm install -g opencode-ai`. Then sign in the way you normally do. | Yes, by the opencode build. |
 | `cloudycloud pi` | A per-session pi extension that registers `node src/server.mjs` as an MCP server over stdio (the handlers do not run inside pi), and an appended system prompt. | Runs the pinned `@earendil-works/pi-coding-agent@1.5.0` with `npx`. To install it yourself: `npm install -g @earendil-works/pi-coding-agent`. | The MCP connection only. No model turn was run. |
-| `cloudycloud free-pi` | Writes a `cloudycloud` entry (a stdio server, `node src/server.mjs`, with a 1,800 s timeout) into `~/.free-pi/agent/mcp.json` on every start. Your own `cloud` entry is not touched. A `cloudycloud` entry that cloudycloud did not write is not replaced: remove it with `free-pi-cli mcp remove cloudycloud`. | Runs the pinned `free-pi-cli@0.6.23` with `npx`. To install it yourself: `npm install -g free-pi-cli`. | `mcp list` only. |
+| `cloudycloud free-pi` | Writes a `cloudy-cloud` entry (a stdio server, `node src/server.mjs`, with a 1,800 s timeout) into `~/.free-pi/agent/mcp.json` on every start. Your own `cloud` entry is not touched. A `cloudy-cloud` entry that cloudycloud did not write is not replaced: remove it with `free-pi-cli mcp remove cloudy-cloud`. | Runs the pinned `free-pi-cli@0.6.23` with `npx`. To install it yourself: `npm install -g free-pi-cli`. | `mcp list` only. |
 
 The Codex, opencode and pi hosts cannot receive MCP task results, so the session starts agents and then calls `cloud_agent_wait`. free-pi is a main session only. It cannot be a worker.
 
@@ -220,7 +220,7 @@ Lists Cloudy Cloud machines from the configured providers and can delete one or 
 cloudycloud protect [owner/repo] [--yes]
 ```
 
-Creates a GitHub ruleset named "cloudycloud: protect the default branch" on the default branch: changes need a pull request (zero approvals required), force pushes and branch deletion are refused, and the ruleset has no bypass actors — nobody it covers can push around it, including you and the cloud agents, which push as you. A repo admin can still edit or disable the ruleset in the repo settings. If an equivalent ruleset or classic branch protection already covers the branch, the command says so and changes nothing. It uses your own `gh` sign-in and you must be a repo admin. Without `owner/repo` it uses the repo of the current folder. It asks for confirmation first and changes nothing without a yes. On a private repo whose GitHub plan has no rulesets it explains the options (upgrade, make the repo public, or classic branch protection).
+Creates a GitHub ruleset named "cloudy-cloud: protect the default branch" on the default branch: changes need a pull request (zero approvals required), force pushes and branch deletion are refused, and the ruleset has no bypass actors — nobody it covers can push around it, including you and the cloud agents, which push as you. A repo admin can still edit or disable the ruleset in the repo settings. If an equivalent ruleset or classic branch protection already covers the branch, the command says so and changes nothing. It uses your own `gh` sign-in and you must be a repo admin. Without `owner/repo` it uses the repo of the current folder. It asks for confirmation first and changes nothing without a yes. On a private repo whose GitHub plan has no rulesets it explains the options (upgrade, make the repo public, or classic branch protection).
 
 | Argument or flag | Meaning |
 |---|---|
@@ -496,6 +496,8 @@ Stops agents owned by this MCP server and deletes their sandboxes. A successful 
 | Parameter | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `agent_ids` | array of strings | yes | none | The agent ids owned by this server session. Machine IDs and provider-qualified machine selectors are for the `cloudycloud machines` command, not this MCP tool. |
+| `expected_turn_id` | string | no | none | Optional guard: only stop when the agent's current turn id matches. |
+| `expected_status` | string | no | none | Optional guard: only stop when the agent's current status matches. |
 
 ### Limits that apply to the tools
 
@@ -527,6 +529,8 @@ Environment variables win over values in the config file. An empty value counts 
 | Variable | Default | Meaning |
 |---|---|---|
 | `INSTABOX_API_KEY` | none | Your Instabox API key. Read from the environment or the config file. |
+| `BOAT_API_KEY` | none | Your boat.dev API key (when using the `boat` provider). |
+| `E2B_API_KEY` | none | Your E2B API key (when using the `e2b` provider). |
 | `CLAUDE_CODE_OAUTH_TOKEN` | none | The long-lived token from `claude setup-token`. Cloud agents use it to sign in to Claude. |
 | `GH_TOKEN` | none | Your GitHub token. On a self-hosted machine it is read from the config file and placed in each worker container if you allowed that. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html#github-token). |
 | `ANTHROPIC_API_KEY` | none | An Anthropic API key, used by cloud agents when there is no Claude token. It is billed separately. |
@@ -545,7 +549,7 @@ Environment variables win over values in the config file. An empty value counts 
 | `CLOUDY_CLOUD_PROVIDER` | `instabox` | Legacy single-provider setting used when `CLOUDY_CLOUD_PROVIDERS` is unset or empty. Providers currently include `instabox`, `boat`, `e2b`, `self-hosted` and `microsandbox`. |
 | `CLOUDY_CLOUD_MSB_BIN` | `~/.local/bin/msb`, then `msb` on PATH | Microsandbox: path of the `msb` program. |
 | `CLOUDY_CLOUD_MSB_SLOTS` | 2 | Microsandbox: how many microVMs run at once. |
-| `CLOUDY_CLOUD_EGRESS_ALLOW` | unset | Hosts a worker machine may connect to, separated by commas or spaces; `*.example.com` covers the domain and its subdomains. The worker can also always reach `github.com`, `api.github.com`, its model host and every configured `https` MCP server host, plus DNS. `off` (or `none`) sets no policy on purpose. Only the `microsandbox` provider enforces the list; on another provider `cloud_agent` refuses to start while it is set, and a set-but-empty value is an error. Workers only, and only Claude Code workers that reach their model host directly. See [Troubleshooting](https://cloudycloud.tech/docs/troubleshooting.html). |
+| `CLOUDY_CLOUD_EGRESS_ALLOW` | unset | Hosts a worker machine may connect to, separated by commas or spaces; `*.example.com` covers the domain and its subdomains. The worker can also always reach `github.com`, `api.github.com`, its model host and every configured `https` MCP server host, plus DNS. `off` (or `none`) sets no policy on purpose. The `microsandbox` and `e2b` providers enforce the list; on another provider `cloud_agent` refuses to start while it is set, and a set-but-empty value is an error. Workers only, and only Claude Code workers that reach their model host directly. See [Troubleshooting](https://cloudycloud.tech/docs/troubleshooting.html). |
 | `CLOUDY_CLOUD_NO_UPDATE_CHECK` | unset | Set to `1` to turn off the update notice. The check for a newer version runs once a day; a notice already in the cache can print on every launch. |
 | `CLOUDY_CLOUD_SELF_HOSTED_COORDINATORS` | unset | Self-hosted, written by setup: `yes` means coordinators on your machine may start containers through Docker. |
 | `CLOUDY_CLOUD_SELF_HOSTED_LOCAL` | unset | Self-hosted, set on a coordinator container: workers start as sibling containers on the same machine instead of over SSH. |
@@ -575,11 +579,18 @@ Environment variables win over values in the config file. An empty value counts 
 | `CLOUDY_CLOUD_MAX_INSTABOX_CALLS` | 24 | The most Instabox command and file requests that run at once. Instabox's own limit is 32. |
 | `CLOUDY_CLOUD_TURN_MINUTES` | 29 | The most minutes one agent turn may run. A whole number from 5 to the provider's machine lifetime in minutes minus 30; any other value is refused with the allowed range. The server sets `CLOUDY_CLOUD_TURN_DEADLINE` (the turn's end time) inside the worker command. You do not set it. |
 | `CLOUDY_CLOUD_PROVIDER_RETRIES` | 3 | How many times a pi, omp, Codex or opencode turn is retried after a transient provider error (model not found, 429, 5xx or a connection error). Errors such as 400, 401 and 403 are not retried. |
-| `CLOUDY_CLOUD_PROFILE_MAX` | no cap | The default most agents one profile may run at once. A profile's `maxConcurrent` in `profiles.json` overrides it. Agents over the cap wait in the queue and say why in `cloud_agent_list`. The count covers this server's own agents only. |
+| `CLOUDY_CLOUD_PROFILE_MAX` | no cap | The default most agents one profile may run at once. A profile's `maxConcurrent` in `profiles.json` overrides it. Agents over the cap wait in the queue and say why in `cloud_agent_list`. The count checks both this server's agents and running machines listed by the provider with that profile label. |
 | `CLOUDY_CLOUD_AUTOFIX_ROUNDS` | 3 | The most fix rounds `autofix` runs on a pull request (0 to 10). |
 | `CLOUDY_CLOUD_MAX_DEPTH` | 3 | How many levels of coordinators can exist below your session. Starting a coordinator past this is refused. Workers do not add depth. Passed down to child coordinators. |
 | `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` | 200 | How many agents one cloudycloud session may start. Passed down to child coordinators. |
-| `CLOUDY_CLOUD_PROXY_SECRETS` | empty | Comma-separated names of Instabox secrets that hold your Claude token and provider keys, for example `CLAUDE_CODE_OAUTH_TOKEN,PARTICLE_API_KEY,OPENROUTER_API_KEY`. A worker that needs a listed key gets the secret by name, so no key value reaches its environment. A key not listed is still copied to the machine, and the agent reply says so. Has no effect on providers without proxy secrets. |
+| `CLOUDY_CLOUD_PROXY_SECRETS` | empty | Comma-separated names of Instabox secrets that hold your Claude token and provider keys, for example `CLAUDE_CODE_OAUTH_TOKEN,PARTICLE_API_KEY,OPENROUTER_API_KEY`. A worker that needs a listed key gets the secret by name, so no key value reaches its environment. On Instabox, a key not listed here is refused (`key_on_machine_refused`) rather than copied to the machine. Has no effect on providers without proxy secrets. |
+| `CLOUDY_CLOUD_DEFAULT_PROFILE` | unset (Claude Code) | Default worker profile when `cloud_agent` does not pass `profile`. Set with `cloudycloud setup --default-profile NAME`. |
+| `CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX` | unset | Boat provider: `yes` consents to placing credential values on boat.dev worker VMs. Without it, workers do not start. |
+| `CLOUDY_CLOUD_E2B_TOKEN_ON_BOX` | unset | E2B provider: `yes` consents to placing credential values in E2B sandboxes. Without it, workers do not start. |
+| `E2B_TEMPLATE` | `base` | E2B provider: sandbox template name or id. |
+| `CLOUDY_CLOUD_ENV_FILES` | unset | Comma-separated dotenv file paths bridged onto cloud coordinators (same as repeatable `--env FILE`). |
+| `CLOUDY_CLOUD_ACTIVITY` | `~/.config/cloudy-cloud/activity` | Folder for live activity snapshots read by `watch`, `statusline`, `dashboard` and `cloud_agent_activity`. |
+| `CLOUDY_CLOUD_SESSION_HOME` | `~/.config/cloudy-cloud/sessions` | Folder for named session state used by `mcp-server --session`, `run` and `resume`. |
 | `CLOUDY_CLOUD_APT_PACKAGES` | empty | Space-separated Debian package names (for example `ffmpeg postgresql-client`) that each worker installs with `sudo -n apt-get install` after its repo is set up. A name with other characters is refused when the agent starts. |
 | `CLOUDY_CLOUD_AGENTS` | none | The agents you chose in setup, comma-separated (`claude`, `codex`, `opencode`, `pi`, `free-pi`). `setup --check-only` reads it; when it is not set, claude is assumed. |
 | `CLOUDY_CLOUD_CHECK_SECONDS` | 60 | Setup only: how long to wait for the test request that checks your Claude token. |

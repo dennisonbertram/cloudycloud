@@ -45,7 +45,7 @@ cd cloudycloud
 ./install.sh
 ```
 
-Run it in a terminal. It asks for keys, so it does not work from a pipe. It checks your tools, offers to install `cloudycloud` onto your PATH (`npm install -g cloudycloud` for the npx route, `npm link` from source). If an older `cloudycloud` command is already installed, setup says so and offers to replace it; if npm still fails, setup prints the fix commands and carries on, and you can use `npx cloudycloud` instead, copies the Cloudy Cloud skills into `~/.claude/skills/`, and then uses the saved agent list or the agents it finds on your PATH (a fresh install picks `claude` alone when it is found; it asks which agents you run only when it finds none, and `--more` asks anyway). It asks only for the keys those agents need. Cloud coordinators are set up only from source for now. Nothing shows as you paste, and only the last four characters are printed back.
+Run it in a terminal. It asks for keys, so it does not work from a pipe. It checks your tools, offers to install `cloudycloud` onto your PATH (`npm install -g cloudycloud` for the npx route, `npm link` from source). If an older `cloudy-cloud` command is already installed, setup says so and offers to replace it; if npm still fails, setup prints the fix commands and carries on, and you can use `npx cloudycloud` instead, copies the Cloudy Cloud skills into `~/.claude/skills/`, and then uses the saved agent list or the agents it finds on your PATH (a fresh install picks `claude` alone when it is found; it asks which agents you run only when it finds none, and `--more` asks anyway). It asks only for the keys those agents need. Nothing shows as you paste, and only the last four characters are printed back.
 
 | Key | Where to get it |
 |---|---|
@@ -65,7 +65,7 @@ Setup asks only for the keys above, plus optional Particle.ai and OpenRouter key
 | Claude Code profile (including the saved default when it resolves to Claude) | Claude token or `ANTHROPIC_API_KEY` | Asked by setup (token). The API key is a line in the env file. |
 | pi, oh-my-pi and opencode profiles, and Claude Code `glm`, `deepseek`, `particle` | `PARTICLE_API_KEY` | Optional step in setup. |
 | `openrouter`, `codex-openrouter`, `opencode-openrouter` | `OPENROUTER_API_KEY` | Optional step in setup. Pass `model` with the OpenRouter model id. |
-| Codex `codex` | `OPENAI_API_KEY` | Not asked by setup. On Instabox: `printf %s "$OPENAI_API_KEY" \| npx --yes instabox@latest secrets set OPENAI_API_KEY --host api.openai.com`, then add `OPENAI_API_KEY` to `CLOUDY_CLOUD_PROXY_SECRETS` in the env file. Self-hosted: add `OPENAI_API_KEY=...` to the env file. |
+| Codex `codex` | `OPENAI_API_KEY` | Asked by `setup --more` when codex is chosen or installed (and plain setup when codex is chosen and no other worker credential is saved). Or by hand on Instabox: `printf %s "$OPENAI_API_KEY" \| npx --yes instabox@latest secrets set OPENAI_API_KEY --host api.openai.com`, then add `OPENAI_API_KEY` to `CLOUDY_CLOUD_PROXY_SECRETS` in the env file. Self-hosted: add `OPENAI_API_KEY=...` to the env file. |
 | Codex `codex-chatgpt` | Your ChatGPT login file | Not asked by setup. Run `codex login`, then `install -m 600 ~/.codex/auth.json ~/.config/cloudy-cloud/codex-auth.json`. |
 
 More detail is in [Models and keys](https://cloudycloud.tech/docs/models.html#codex-profiles).
@@ -80,7 +80,7 @@ Setup can save a worker default with `cloudycloud setup --default-profile NAME`.
 
 ## Start a session
 
-Run `cloudycloud` from inside your repo, instead of `claude`. The package installs the same command under two names, `cloudycloud` and `cloudycloud`; use either. If you skipped the global install, run `npx cloudycloud` instead; everything below works the same:
+Run `cloudycloud` from inside your repo, instead of `claude`. The package installs the same command under two names, `cloudycloud` and `cloudy-cloud`; use either. If you skipped the global install, run `npx cloudycloud` instead; everything below works the same:
 
 ```
 cd <your repo>
@@ -122,7 +122,7 @@ The main session does not have to be Claude Code. Run a built-in launcher from i
 
 **Signing in to the agent itself.** Cloudy Cloud does not sign you in to your main agent. Sign in to Codex (`codex login`) or opencode the way you normally do before you start `cloudycloud codex` or `cloudycloud opencode`. pi and free-pi need a model configured in the agent itself; Cloudy Cloud never passes them a key, and how to configure one has not been checked here. `free-pi-cli` asks for consent the first time it runs, and that needs an interactive terminal, so start it once yourself in a terminal. These logins are separate from the worker credentials in [Models and keys](https://cloudycloud.tech/docs/models.html#agents).
 
-Arguments after the subcommand go to that agent, for example `cloudycloud codex exec` uses Codex's non-interactive mode. Codex, opencode and pi cannot receive MCP task results, so the session calls `cloud_agent_wait` to get results; there is no `/tasks` view. In opencode the tools are named `cloud_cloud_agent`, `cloud_cloud_agent_wait` and so on. free-pi writes a `cloud` entry into `~/.free-pi/agent/mcp.json` each time it starts. free-pi can only be a main session, not a worker.
+Arguments after the subcommand go to that agent, for example `cloudycloud codex exec` uses Codex's non-interactive mode. Codex, opencode and pi cannot receive MCP task results, so the session calls `cloud_agent_wait` to get results; there is no `/tasks` view. In opencode the tools are named `cloud_cloud_agent`, `cloud_cloud_agent_wait` and so on. free-pi writes a `cloudy-cloud` entry into `~/.free-pi/agent/mcp.json` each time it starts (your own `cloud` entry is not touched). free-pi can only be a main session, not a worker.
 
 The full status table is in [Models and keys](https://cloudycloud.tech/docs/models.html#verified).
 

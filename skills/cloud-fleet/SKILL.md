@@ -96,8 +96,8 @@ Full steps, and the rules a coordinator follows when working unattended: [handof
 Cloud coordinators run Remote Control sessions, so they can message each other with Claude's built-in `ListAgents`/`SendMessage` tools. `coordinator start` names the session and passes it the names of this installation's other running coordinators. ListAgents and SendMessage only reach sessions on the same Claude account, so coordinators signed in with different saved accounts cannot message each other that way.
 
 - `ListAgents` shows only sessions alive when it runs: call it again before messaging a peer that was not in the last result. `mcp__cloud__cloud_agent_list` with `all: true` lists every running coordinator by session name, including ones that started later.
-- `SendMessage` delivery has no built-in receipt. The convention is `ack: <first 8 words>` replied to each received message (never to one starting with `ack:`); if no ack arrives within 3 minutes, resend once, then tell the user the peer is gone.
-- A coordinator announces itself at the start of its first turn: `NAME started (repo REPO, branch BRANCH)`.
+- `SendMessage` delivery has no built-in receipt. The convention is the single line `ack` replied to each received message (never ack an ack or a hello); wait by ending your turn rather than sleeping, and resend once on a later turn after calling `ListAgents` if no ack arrived.
+- A coordinator announces itself at the start of its first turn: `NAME started`.
 - Nested coordinators (`cloud_agent` with `role: "coordinator"`) have no Remote Control session and do not take part.
 
 ## Pick a pattern

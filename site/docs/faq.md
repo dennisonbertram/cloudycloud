@@ -14,7 +14,7 @@ When your coding agent (Claude Code, Codex, opencode, pi or free-pi) hands a pie
 
 ### How do I start Cloudy Cloud?
 
-Run `cloudycloud` instead of `claude`, from inside a git repo with a GitHub remote. It starts a normal Claude Code session in which every subagent runs on its own cloud machine. To use another main session, run `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. `cloudycloud` is the same command; if you skipped the global install, use `npx cloudycloud`. Set it up first with `npx -y cloudycloud setup`.
+Run `cloudycloud` instead of `claude`, from inside a git repo with a GitHub remote. It starts a normal Claude Code session in which every subagent runs on its own cloud machine. To use another main session, run `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. `cloudy-cloud` is the same command; if you skipped the global install, use `npx cloudycloud`. Set it up first with `npx -y cloudycloud setup`.
 
 ### What do I need?
 

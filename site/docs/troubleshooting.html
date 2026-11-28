@@ -95,7 +95,7 @@
 <p>The Instabox key is wrong or revoked. Run <code>cloudycloud setup</code>, replace the key, and restart <code>cloudycloud</code>.</p>
 
 <h3 id="npm-eexist"><code>npm install -g cloudycloud</code> fails with EEXIST</h3>
-<p>The package was renamed from <code>cloudycloud</code> to <code>cloudycloud</code>. The old package can leave a <code>cloudycloud</code> link in npm's global <code>bin</code> folder that points nowhere, and npm refuses to install over it. The error names the file, for example <code>EEXIST: file already exists, symlink ... /bin/cloudy-cloud</code>. Remove that file, then install again:</p>
+<p>The package was renamed from <code>cloudy-cloud</code> to <code>cloudycloud</code>. The old package can leave a <code>cloudy-cloud</code> link in npm's global <code>bin</code> folder that points nowhere, and npm refuses to install over it. The error names the file, for example <code>EEXIST: file already exists, symlink ... /bin/cloudy-cloud</code>. Remove that file, then install again:</p>
 <pre><code>rm &lt;the path shown in the error&gt;
 npm install -g cloudycloud</code></pre>
 <p><code>cloudycloud setup</code> finds this link and offers to remove it for you.</p>
@@ -209,7 +209,7 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 <li><strong>Instabox key:</strong> stays in <code>~/.config/cloudy-cloud/env</code> (readable only by you) and in the tool server. It is never put in process arguments.</li>
 <li><strong>MCP server tokens:</strong> only for servers you added with <code>cloudycloud mcp add</code>. The token stays in Instabox as <code>MCP_&lt;NAME&gt;_TOKEN</code>, and the machine sees a placeholder that Instabox replaces in request headers to the host you named. The subagent can use the token against that host but cannot read it. Never create the secret without <code>--host</code>. With <code>--allow-literal</code> the real token is on the machine. See <a href="mcp.html">MCP servers for subagents</a>.</li>
 <li><strong>ChatGPT login file</strong> (<code>codex-chatgpt</code> only): your <code>codex-auth.json</code> is written to the worker machine, even on Instabox, because it cannot be a proxy secret. Its tokens are scrubbed from replies. Revoke it by signing out in your ChatGPT account.</li>
-<li><strong>Provider keys</strong> (for example Particle, OpenRouter, OpenAI): setup stores Particle.ai and OpenRouter keys as Instabox proxy secrets, so workers see a placeholder. A key you chose to keep in the env file sits on the worker machines that use it. See <a href="models.html">Models and keys</a>.</li>
+<li><strong>Provider keys</strong> (for example Particle, OpenRouter, OpenAI): on Instabox, setup stores provider keys as proxy secrets so workers see only a placeholder (a plain value in the env file is refused with <code>key_on_machine_refused</code>). On providers without proxy secrets (self-hosted, boat, e2b), keys are written to the worker machine only with your consent. See <a href="models.html">Models and keys</a>.</li>
 </ul>
 <p>Create the GitHub token as a fine-grained token, limited to the repos you use, with Contents read and write, Pull requests read and write, Workflows read and write (to push files under <code>.github/workflows</code>), and Actions and Commit statuses read (so subagents and Autofix can see CI results).</p>
 
@@ -223,7 +223,7 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 <p>Revoke the Instabox key in the Instabox dashboard, the GitHub token at https://github.com/settings/personal-access-tokens, the Claude token by revoking it in your Claude account, and any OpenAI, Particle.ai or OpenRouter key in that provider's dashboard. If you used <code>codex-chatgpt</code>, sign out in your ChatGPT account and delete the copy <code>~/.config/cloudy-cloud/codex-auth.json</code>, because that file is sent to worker machines. Then run <code>cloudycloud setup</code> to enter new ones. To remove saved keys from your machine:</p>
 <pre><code>rm ~/.config/cloudy-cloud/env</code></pre>
 
-<div class="warn"><p>On a cloud coordinator, <code>~/.config/cloudy-cloud/env</code> holds the real Instabox key, the Claude token and your provider keys, and <code>~/.claude/.credentials.json</code> holds its own Claude sign-in. Anyone who can SSH into the coordinator can read them. Use keys and an account you can revoke.</p></div>
+<div class="warn"><p>On an Instabox cloud coordinator, <code>~/.config/cloudy-cloud/env</code> holds only secret names and settings while Instabox attaches placeholders for <code>CLOUDY_CLOUD_INSTABOX_API_KEY</code>, your Claude token and provider keys; <code>~/.claude/.credentials.json</code> holds the coordinator's own Claude sign-in. On a self-hosted coordinator, the real keys are written to the container. Anyone who can SSH into the coordinator can use those credentials, so use keys and an account you can revoke.</p></div>
 
 <h2 id="faq">FAQ</h2>
 

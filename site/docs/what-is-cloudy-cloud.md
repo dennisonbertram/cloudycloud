@@ -44,7 +44,7 @@ Cloudy Cloud is open source under the MIT license, and the tool itself has no pr
 
 ## How do I start it?
 
-In a terminal, inside a git repo with a GitHub remote, run the command for your agent where you would run that agent: `cloudycloud` for Claude Code, `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. Other MCP clients can use `cloudycloud mcp-server --repo PATH`. A worker runs on its own cloud machine and pushes its work to a branch on GitHub. `cloudycloud` is the same command, and `npx cloudycloud` works without a global install.
+In a terminal, inside a git repo with a GitHub remote, run the command for your agent where you would run that agent: `cloudycloud` for Claude Code, `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. Other MCP clients can use `cloudycloud mcp-server --repo PATH`. A worker runs on its own cloud machine and pushes its work to a branch on GitHub. `cloudy-cloud` is the same command, and `npx cloudycloud` works without a global install.
 
 ## How do I install it?
 
