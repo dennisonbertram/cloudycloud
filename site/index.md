@@ -43,7 +43,7 @@ Start as many subagents as the task needs. Cloudy Cloud queues them and starts m
 
 ### Run the installer
 
-1. Run `npx -y cloudycloud setup` in a terminal. It checks your tools and installs the `cloudy-cloud` command and the Cloudy Cloud skills.
+1. Run `npx -y cloudycloud setup` in a terminal. It checks your tools and installs the `cloudycloud` command and the Cloudy Cloud skills.
 
 ### Add your keys
 
@@ -51,7 +51,7 @@ Start as many subagents as the task needs. Cloudy Cloud queues them and starts m
 
 ### Start a session
 
-3. Run `cloudy-cloud` instead of `claude`, or `cloudy-cloud codex`, `opencode`, `pi` or `free-pi` for another agent. Then `git fetch origin cloudy-cloud/<id>` to pull a subagent's work. Plain `claude` is unchanged.
+3. Run `cloudycloud` instead of `claude`, or `cloudycloud codex`, `opencode`, `pi` or `free-pi` for another agent. Then `git fetch origin cloudy-cloud/<id>` to pull a subagent's work. Plain `claude` is unchanged.
 
 ```
 $ npx cloudycloud setup
@@ -62,7 +62,7 @@ $ npx cloudycloud setup
   ●━━○━━○━━○  Tools  1 of 4
   ✔ git, node, npm and curl are installed
   ✔ Dependencies installed
-  ✔ cloudy-cloud already runs from this folder
+  ✔ cloudycloud already runs from this folder
   ✔ Fleet skill available in every project
 
   ●━━●━━○━━○  Instabox key  2 of 4
@@ -72,7 +72,7 @@ $ npx cloudycloud setup
 ```
 
 ```
-$ cloudy-cloud
+$ cloudycloud
 ❯ Use three cloud subagents in parallel. Each one adds
   a one-line comment to the top of README.md saying
   hello from agent N, commits, and pushes its branch.
@@ -152,7 +152,7 @@ An account with a configured sandbox provider, a GitHub repo you can push to, No
 
 ### What can a subagent see?
 
-Files tracked by git in your repo, including uncommitted edits. It can't see untracked files or your personal agent settings (for example your Claude settings). It has MCP servers only if you copy them with `cloudy-cloud mcp add`.
+Files tracked by git in your repo, including uncommitted edits. It can't see untracked files or your personal agent settings (for example your Claude settings). It has MCP servers only if you copy them with `cloudycloud mcp add`.
 
 ### What happens to the machines?
 
@@ -164,7 +164,7 @@ Your GitHub token never reaches the cloud machine. Subagents run with permission
 
 ### Does it change plain `claude`?
 
-Launching `cloudy-cloud` does not change ordinary `claude` sessions. Cloudy Cloud runs only in sessions where its MCP server is configured.
+Launching `cloudycloud` does not change ordinary `claude` sessions. Cloudy Cloud runs only in sessions where its MCP server is configured.
 
 ### Is there a hosted version?
 

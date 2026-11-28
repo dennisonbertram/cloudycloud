@@ -1568,6 +1568,7 @@ setup_provider() { # setup_provider NAME LABEL WHERE [WORKERS [EXTRA HINT]]
   ask "$label key for $workers (optional)" "Get one at $where" ${5:+"$5"}
   ask_line "Paste it (nothing shows as you paste; Enter to skip):"
   read_secret key
+  key=$(clean_paste "$key")
   [ -n "$key" ] || { hint "Skipped $label."; return 0; }
   keep_key "$name" "$key"
   ok "Saved the $label key" "$(mask "" "$key")"

@@ -34,7 +34,7 @@ Either way, about 20 GB of free disk is expected for the worker image and contai
 ## Run setup
 
 ```
-cloudy-cloud setup --provider self-hosted
+cloudycloud setup --provider self-hosted
 ```
 
 Without `--provider`, the installer asks "Where should subagents run?" and you type 2. Setup then asks, in order:
@@ -59,7 +59,7 @@ If you answer no, workers will not start, because they could not push. A subagen
 ## Check the machine
 
 ```
-cloudy-cloud doctor
+cloudycloud doctor
 ```
 
 Doctor checks the saved machine and prints one line per check, marked `ok`, `warn` or `fail`, with a `fix:` line under each problem. It exits with status 1 if any check fails. If the provider is not `self-hosted` it says so and checks nothing. It covers:
@@ -90,16 +90,16 @@ Doctor prints these with your real values. What happens to containers when the m
 
 ## Previewing an app
 
-`cloudy-cloud open <agent> <port>` works. It forwards a port on your computer to the container over SSH. `--share` does not work on this provider, because it cannot publish links.
+`cloudycloud open <agent> <port>` works. It forwards a port on your computer to the container over SSH. `--share` does not work on this provider, because it cannot publish links.
 
 ## Limits
 
 - **One machine.** Setup saves one SSH address.
-- **Coordinators use Docker images.** `cloudy-cloud coordinator image` removes `~/.claude/.credentials.json` on the image container first — the image never holds a Claude sign-in, because each coordinator signs in for itself at `coordinator start`/`coordinator login` — then runs `docker commit --pause=true` and saves it as `cloudy-cloud-coordinator:<name>` on the machine. The image never holds `/run/secrets` (a tmpfs), so no token is saved either. `coordinator start` creates a container from it. You list and remove images with `docker image ls` and `docker rmi` on the machine; `cloudy-cloud` has no command for that. This has not been run live on a real Mac Studio yet.
+- **Coordinators use Docker images.** `cloudycloud coordinator image` removes `~/.claude/.credentials.json` on the image container first — the image never holds a Claude sign-in, because each coordinator signs in for itself at `coordinator start`/`coordinator login` — then runs `docker commit --pause=true` and saves it as `cloudy-cloud-coordinator:<name>` on the machine. The image never holds `/run/secrets` (a tmpfs), so no token is saved either. `coordinator start` creates a container from it. You list and remove images with `docker image ls` and `docker rmi` on the machine; `cloudycloud` has no command for that. This has not been run live on a real Mac Studio yet.
 - **Coordinators start workers through Docker.** Setup asks once: Coordinators on <host> can start containers through Docker, which gives them full control of Docker on that machine. Allow? If you say yes, a coordinator container gets the machine's Docker socket (workers never do) and starts its workers as sibling containers, so no SSH key is copied onto it. Its settings file holds the Claude credential and sizing settings, plus the GitHub token only if you allowed it, and never the SSH host or key; the coordinator's own Claude sign-in is created on the container when you finish `coordinator login`, never in the image. The risk: a coordinator can control every container on that machine. Without the consent, coordinators are refused and the reply says to run setup. Docker only, not Podman.
 - **No published links.** `open --share` is refused.
 - **Docker and rootless Podman.** Docker is the supported route. Podman is accepted but its limits may not apply when rootless.
-- **Other agents in the worker image.** The worker image `cloudy-cloud-worker` contains Claude Code only (see `docker/worker.Dockerfile`). A worker on pi, omp, Codex or opencode installs its agent when it starts, from a pinned version with npm (omp with its own installer), so the container needs network access to the npm registry. No such worker has been run on a self-hosted machine. Main sessions (Codex, opencode, pi, free-pi) run on your computer and reach a self-hosted provider through the same `cloudy-cloud codex`, `opencode`, `pi` and `free-pi` commands; only the provider settings in the env file differ. free-pi cannot be a worker.
+- **Other agents in the worker image.** The worker image `cloudy-cloud-worker` contains Claude Code only (see `docker/worker.Dockerfile`). A worker on pi, omp, Codex or opencode installs its agent when it starts, from a pinned version with npm (omp with its own installer), so the container needs network access to the npm registry. No such worker has been run on a self-hosted machine. Main sessions (Codex, opencode, pi, free-pi) run on your computer and reach a self-hosted provider through the same `cloudycloud codex`, `opencode`, `pi` and `free-pi` commands; only the provider settings in the env file differ. free-pi cannot be a worker.
 - **Keys for other agents.** A self-hosted machine has no proxy secrets, so a provider key such as `PARTICLE_API_KEY`, `OPENROUTER_API_KEY` or `OPENAI_API_KEY` is a plain `NAME=value` line in `~/.config/cloudy-cloud/env`, and a worker that uses it holds the real value. The `codex-chatgpt` profile reads `~/.config/cloudy-cloud/codex-auth.json` as on Instabox.
 - **Setup asks for no Instabox key.** It uses the saved agent list or the agents it finds on PATH, then asks for the keys they need: a Claude token only if you chose claude, an OpenAI key for codex workers (`--more` asks when codex is chosen or installed; plain setup only when no other worker credential is saved), and optional model provider keys. The Claude token is used only by Claude Code workers and coordinators (see [Getting started](https://cloudycloud.tech/docs/index.html#agent-credentials)).
 - **The agent can reach your network.** A container on your machine can reach the other devices that machine can reach.

@@ -22,7 +22,7 @@ The default role of a cloud agent: it does the task it was given and does not st
 
 ### Coordinator
 
-A cloud agent started with `role: "coordinator"`, which gets `cloudy-cloud` installed and can start its own cloud agents, limited by `CLOUDY_CLOUD_MAX_DEPTH` (default 3). A cloud coordinator is the longer-lived kind that runs on its own machine and keeps working with your laptop closed.
+A cloud agent started with `role: "coordinator"`, which gets `cloudycloud` installed and can start its own cloud agents, limited by `CLOUDY_CLOUD_MAX_DEPTH` (default 3). A cloud coordinator is the longer-lived kind that runs on its own machine and keeps working with your laptop closed.
 
 ### Box (machine)
 
@@ -38,11 +38,11 @@ The coding agent that runs on a worker machine: `claude` (Claude Code), `pi`, `o
 
 ### Main session (host)
 
-The coding agent you talk to, started with `cloudy-cloud` (Claude Code), `cloudy-cloud codex`, `cloudy-cloud opencode`, `cloudy-cloud pi` or `cloudy-cloud free-pi`. It gets the `cloud_agent` tools. It is separate from the harness of the workers it starts.
+The coding agent you talk to, started with `cloudycloud` (Claude Code), `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. It gets the `cloud_agent` tools. It is separate from the harness of the workers it starts.
 
 ### MCP sync
 
-The opt-in copy of chosen MCP servers from your Claude Code settings to cloud subagents, whichever agent each one runs (Claude Code, pi, oh-my-pi, Codex or opencode). You add each server with `cloudy-cloud mcp add NAME`. The list is saved in `~/.config/cloudy-cloud/mcp.json`, and tokens stay in Instabox. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
+The opt-in copy of chosen MCP servers from your Claude Code settings to cloud subagents, whichever agent each one runs (Claude Code, pi, oh-my-pi, Codex or opencode). You add each server with `cloudycloud mcp add NAME`. The list is saved in `~/.config/cloudy-cloud/mcp.json`, and tokens stay in Instabox. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
 
 ### Branch cloudy-cloud/<id>
 
@@ -74,7 +74,7 @@ The file `~/.config/cloudy-cloud/events.jsonl`, where the MCP server appends one
 
 ### Dashboard
 
-A read-only web page on your own machine, opened with `cloudy-cloud dashboard`, that shows every box and the messages between your session and each subagent.
+A read-only web page on your own machine, opened with `cloudycloud dashboard`, that shows every box and the messages between your session and each subagent.
 
 ## Related pages
 

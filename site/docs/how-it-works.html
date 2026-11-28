@@ -73,12 +73,12 @@
   <main id="content" tabindex="-1">
     <article>
 <h1>How it works</h1>
-<p class="lede">The <code>cloudy-cloud</code> command starts your coding agent with its built-in subagents turned off. Every subagent runs on its own cloud machine and pushes its work to a branch on GitHub.</p>
+<p class="lede">The <code>cloudycloud</code> command starts your coding agent with its built-in subagents turned off. Every subagent runs on its own cloud machine and pushes its work to a branch on GitHub.</p>
 <p>The built-in host commands cover Claude Code, Codex, opencode, pi and free-pi; other MCP clients can use the standalone server. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. Live verification differs by client and worker; see <a href="models.html#verified">the status table</a>.</p>
 
 <h2 id="one-subagent">One subagent, start to finish</h2>
 <ol>
-<li><strong>You start Cloudy Cloud in a git repo.</strong> The built-in host commands launch Claude Code, Codex, opencode, pi or free-pi with Cloudy Cloud's MCP tools. Another MCP client can connect to <code>cloudy-cloud mcp-server --repo PATH</code>. The repository is bound when that server starts; a call's <code>workspace</code> can select a directory only inside that repository. A named server session uses <code>--session NAME</code> to let separate MCP connections reconnect to the same local worker owner.</li>
+<li><strong>You start Cloudy Cloud in a git repo.</strong> The built-in host commands launch Claude Code, Codex, opencode, pi or free-pi with Cloudy Cloud's MCP tools. Another MCP client can connect to <code>cloudycloud mcp-server --repo PATH</code>. The repository is bound when that server starts; a call's <code>workspace</code> can select a directory only inside that repository. A named server session uses <code>--session NAME</code> to let separate MCP connections reconnect to the same local worker owner.</li>
 <li><strong>The main session calls <code>cloud_agent</code></strong> (Claude Code, Codex, opencode or pi, whichever you started) with a prompt and a short description. The call returns at once while the machine starts.</li>
 <li><strong>A snapshot of your repo is made.</strong> It holds the committed files plus your uncommitted edits to tracked files. It is made without touching your working tree or index.</li>
 <li><strong>A provider is selected</strong> from the configured provider order. The first provider eligible for the request is tried. If creation fails in a recoverable way, Cloudy Cloud may try the next eligible provider; it does not start a second worker after a machine has been returned. Ambiguous creation results are reconciled before proceeding.</li>
@@ -151,7 +151,7 @@
 <ul>
 <li>Nothing is copied into your local repo. Your branch, working tree and index are not changed. You fetch the branch yourself.</li>
 <li>Untracked files are not sent. If a subagent needs a new file, <code>git add</code> it first (staging counts as tracked) or commit it.</li>
-<li>Your local MCP servers are not available on the machine, except the ones you copy with <code>cloudy-cloud mcp add</code> (remote <code>https</code> servers and <code>npx</code> or <code>uvx</code> servers). See <a href="mcp.html">MCP servers for subagents</a>.</li>
+<li>Your local MCP servers are not available on the machine, except the ones you copy with <code>cloudycloud mcp add</code> (remote <code>https</code> servers and <code>npx</code> or <code>uvx</code> servers). See <a href="mcp.html">MCP servers for subagents</a>.</li>
 <li>Your settings and agents from <code>~/.claude/agents</code> are not available on the machine.</li>
 <li>A subagent's own subagents run inside the same machine, not on new ones.</li>
 </ul>

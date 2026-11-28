@@ -45,7 +45,7 @@ cd cloudycloud
 ./install.sh
 ```
 
-Run it in a terminal. It asks for keys, so it does not work from a pipe. It checks your tools, offers to install `cloudy-cloud` onto your PATH (`npm install -g cloudycloud` for the npx route, `npm link` from source). If an older `cloudy-cloud` command is already installed, setup says so and offers to replace it; if npm still fails, setup prints the fix commands and carries on, and you can use `npx cloudycloud` instead, copies the Cloudy Cloud skills into `~/.claude/skills/`, and then uses the saved agent list or the agents it finds on your PATH (a fresh install picks `claude` alone when it is found; it asks which agents you run only when it finds none, and `--more` asks anyway). It asks only for the keys those agents need. Cloud coordinators are set up only from source for now. Nothing shows as you paste, and only the last four characters are printed back.
+Run it in a terminal. It asks for keys, so it does not work from a pipe. It checks your tools, offers to install `cloudycloud` onto your PATH (`npm install -g cloudycloud` for the npx route, `npm link` from source). If an older `cloudycloud` command is already installed, setup says so and offers to replace it; if npm still fails, setup prints the fix commands and carries on, and you can use `npx cloudycloud` instead, copies the Cloudy Cloud skills into `~/.claude/skills/`, and then uses the saved agent list or the agents it finds on your PATH (a fresh install picks `claude` alone when it is found; it asks which agents you run only when it finds none, and `--more` asks anyway). It asks only for the keys those agents need. Cloud coordinators are set up only from source for now. Nothing shows as you paste, and only the last four characters are printed back.
 
 | Key | Where to get it |
 |---|---|
@@ -54,7 +54,7 @@ Run it in a terminal. It asks for keys, so it does not work from a pipe. It chec
 | OpenAI key (`OPENAI_API_KEY`), for codex workers; optional | Create it at [platform.openai.com](https://platform.openai.com/api-keys), or use your ChatGPT login file instead (see below). It is stored in Instabox as a proxy secret. |
 | GitHub token | Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to the repos you will use, with Contents, Pull requests and Workflows set to read and write, and Actions and Commit statuses set to read. The Instabox command-line tool asks for it. |
 
-> Note: **No Claude token is needed unless you use Claude.** If you choose only Codex, opencode, pi or free-pi, setup does not ask for a Claude token and does not need the `claude` command. You do need one credential for the workers you will run (an OpenAI, Particle.ai or OpenRouter key, or the Codex login file); setup ends with "Setup incomplete" and exits 1 if none is saved. Workers run Claude Code unless `cloud_agent` gets a `profile`, so with no Claude token the host command prints the profile to pass, such as `codex`. You can also skip setup and save the keys by hand: add `INSTABOX_API_KEY=ibk_...` to `~/.config/cloudy-cloud/env`, store the GitHub token with `npx --yes instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, then run `cloudy-cloud setup --check-only`. The by-hand route has not been tested end to end.
+> Note: **No Claude token is needed unless you use Claude.** If you choose only Codex, opencode, pi or free-pi, setup does not ask for a Claude token and does not need the `claude` command. You do need one credential for the workers you will run (an OpenAI, Particle.ai or OpenRouter key, or the Codex login file); setup ends with "Setup incomplete" and exits 1 if none is saved. Workers run Claude Code unless `cloud_agent` gets a `profile`, so with no Claude token the host command prints the profile to pass, such as `codex`. You can also skip setup and save the keys by hand: add `INSTABOX_API_KEY=ibk_...` to `~/.config/cloudy-cloud/env`, store the GitHub token with `npx --yes instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, then run `cloudycloud setup --check-only`. The by-hand route has not been tested end to end.
 
 ### Credentials for each worker agent
 
@@ -72,40 +72,40 @@ More detail is in [Models and keys](https://cloudycloud.tech/docs/models.html#co
 
 The Instabox key is saved in `~/.config/cloudy-cloud/env` and stays on your computer. The folder has mode 700 and the file is readable only by your user. The Claude token, the provider keys and the GitHub token are stored in Instabox as proxy secrets (for example `GH_TOKEN`), and setup lists their names in `CLOUDY_CLOUD_PROXY_SECRETS`. A subagent's machine only gets a placeholder, never the key. If setup finds a key already in the env file, it asks before moving it into a secret.
 
-Later, `cloudy-cloud setup` runs the installer again from any folder. It shows each saved key masked and asks before replacing it. Restart any open session to use new keys.
+Later, `cloudycloud setup` runs the installer again from any folder. It shows each saved key masked and asks before replacing it. Restart any open session to use new keys.
 
-Setup can save a worker default with `cloudy-cloud setup --default-profile NAME`. If no default profile is set, workers use Claude Code.
+Setup can save a worker default with `cloudycloud setup --default-profile NAME`. If no default profile is set, workers use Claude Code.
 
 > Warning: Subagents can push to any branch your GitHub token reaches. Add a branch ruleset that blocks direct pushes to your main branch (GitHub: Settings, Rules, Rulesets).
 
 ## Start a session
 
-Run `cloudy-cloud` from inside your repo, instead of `claude`. The package installs the same command under two names, `cloudy-cloud` and `cloudycloud`; use either. If you skipped the global install, run `npx cloudycloud` instead; everything below works the same:
+Run `cloudycloud` from inside your repo, instead of `claude`. The package installs the same command under two names, `cloudycloud` and `cloudycloud`; use either. If you skipped the global install, run `npx cloudycloud` instead; everything below works the same:
 
 ```
 cd <your repo>
-cloudy-cloud
+cloudycloud
 ```
 
-With no subcommand this is an ordinary Claude Code session with one change: the built-in `Agent` tool is turned off, and every subagent goes to a cloud machine through the `cloud_agent` tools. Plain `claude` is unaffected. If a key is missing, `cloudy-cloud` says `cloudy-cloud is not set up yet` and offers to run setup. If the folder is not a git repo, or has no `github.com` origin, it warns you that subagents cannot start or push.
+With no subcommand this is an ordinary Claude Code session with one change: the built-in `Agent` tool is turned off, and every subagent goes to a cloud machine through the `cloud_agent` tools. Plain `claude` is unaffected. If a key is missing, `cloudycloud` says `cloudycloud is not set up yet` and offers to run setup. If the folder is not a git repo, or has no `github.com` origin, it warns you that subagents cannot start or push.
 
-For another MCP client, run `cloudy-cloud mcp-server --repo PATH` and configure the client to start that command. The server binds every worker call to that repository. It also accepts `--session NAME` if separate client connections should reconnect to one local worker owner. See the [MCP server reference](https://cloudycloud.tech/docs/reference.html#cli-mcp-server).
+For another MCP client, run `cloudycloud mcp-server --repo PATH` and configure the client to start that command. The server binds every worker call to that repository. It also accepts `--session NAME` if separate client connections should reconnect to one local worker owner. See the [MCP server reference](https://cloudycloud.tech/docs/reference.html#cli-mcp-server).
 
 ### Run without the interactive UI
 
 Pass a prompt with `-p` to run once and print the answer. Any argument other than the Cloudy Cloud commands goes to Claude Code:
 
 ```
-cloudy-cloud -p "use a subagent to run hostname, then report the result"
+cloudycloud -p "use a subagent to run hostname, then report the result"
 ```
 
 Without a terminal there is nobody to approve permission prompts, so your session cannot run commands such as `git fetch` to check a subagent's branch. Allow the commands you want with `--allowedTools`, or pick a mode with `--permission-mode` (`acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk` or `plan`):
 
 ```
-cloudy-cloud -p "<prompt>" --allowedTools "Bash(git fetch *)" "Bash(git show *)"
+cloudycloud -p "<prompt>" --allowedTools "Bash(git fetch *)" "Bash(git show *)"
 ```
 
-Put `--allowedTools` after the prompt, because it takes a list. See `claude --help` for all options. `cloudy-cloud --help` prints Cloudy Cloud's own help, and `cloudy-cloud --version` prints the version.
+Put `--allowedTools` after the prompt, because it takes a list. See `claude --help` for all options. `cloudycloud --help` prints Cloudy Cloud's own help, and `cloudycloud --version` prints the version.
 
 ## Start a session with another agent
 
@@ -113,16 +113,16 @@ The main session does not have to be Claude Code. Run a built-in launcher from i
 
 | Main session | Command | Install the agent first | Status |
 |---|---|---|---|
-| Claude Code | `cloudy-cloud` | See [code.claude.com](https://code.claude.com) | Verified live |
-| Codex | `cloudy-cloud codex` | `npm install -g @openai/codex` | Partly verified: it listed the six cloud tools (codex-cli 0.166.0) |
-| opencode | `cloudy-cloud opencode` | `npm install -g opencode-ai` | Verified live |
-| pi | `cloudy-cloud pi` | Optional: without `pi` on your PATH it runs a pinned copy through `npx` | Partly verified: MCP connection only, no model turn |
-| free-pi | `cloudy-cloud free-pi` | Optional: without `free-pi-cli` on your PATH it runs a pinned copy through `npx` | Partly verified: `mcp list` only |
-| Another MCP client | `cloudy-cloud mcp-server --repo PATH` | Configure its stdio MCP server command | Protocol entry point; client-specific behavior is not separately verified |
+| Claude Code | `cloudycloud` | See [code.claude.com](https://code.claude.com) | Verified live |
+| Codex | `cloudycloud codex` | `npm install -g @openai/codex` | Partly verified: it listed the six cloud tools (codex-cli 0.166.0) |
+| opencode | `cloudycloud opencode` | `npm install -g opencode-ai` | Verified live |
+| pi | `cloudycloud pi` | Optional: without `pi` on your PATH it runs a pinned copy through `npx` | Partly verified: MCP connection only, no model turn |
+| free-pi | `cloudycloud free-pi` | Optional: without `free-pi-cli` on your PATH it runs a pinned copy through `npx` | Partly verified: `mcp list` only |
+| Another MCP client | `cloudycloud mcp-server --repo PATH` | Configure its stdio MCP server command | Protocol entry point; client-specific behavior is not separately verified |
 
-**Signing in to the agent itself.** Cloudy Cloud does not sign you in to your main agent. Sign in to Codex (`codex login`) or opencode the way you normally do before you start `cloudy-cloud codex` or `cloudy-cloud opencode`. pi and free-pi need a model configured in the agent itself; Cloudy Cloud never passes them a key, and how to configure one has not been checked here. `free-pi-cli` asks for consent the first time it runs, and that needs an interactive terminal, so start it once yourself in a terminal. These logins are separate from the worker credentials in [Models and keys](https://cloudycloud.tech/docs/models.html#agents).
+**Signing in to the agent itself.** Cloudy Cloud does not sign you in to your main agent. Sign in to Codex (`codex login`) or opencode the way you normally do before you start `cloudycloud codex` or `cloudycloud opencode`. pi and free-pi need a model configured in the agent itself; Cloudy Cloud never passes them a key, and how to configure one has not been checked here. `free-pi-cli` asks for consent the first time it runs, and that needs an interactive terminal, so start it once yourself in a terminal. These logins are separate from the worker credentials in [Models and keys](https://cloudycloud.tech/docs/models.html#agents).
 
-Arguments after the subcommand go to that agent, for example `cloudy-cloud codex exec` uses Codex's non-interactive mode. Codex, opencode and pi cannot receive MCP task results, so the session calls `cloud_agent_wait` to get results; there is no `/tasks` view. In opencode the tools are named `cloud_cloud_agent`, `cloud_cloud_agent_wait` and so on. free-pi writes a `cloud` entry into `~/.free-pi/agent/mcp.json` each time it starts. free-pi can only be a main session, not a worker.
+Arguments after the subcommand go to that agent, for example `cloudycloud codex exec` uses Codex's non-interactive mode. Codex, opencode and pi cannot receive MCP task results, so the session calls `cloud_agent_wait` to get results; there is no `/tasks` view. In opencode the tools are named `cloud_cloud_agent`, `cloud_cloud_agent_wait` and so on. free-pi writes a `cloud` entry into `~/.free-pi/agent/mcp.json` each time it starts. free-pi can only be a main session, not a worker.
 
 The full status table is in [Models and keys](https://cloudycloud.tech/docs/models.html#verified).
 
@@ -148,7 +148,7 @@ The answer should identify the provider and machine that ran the task, and end w
 
 The subagent stays open for follow-up messages until it is stopped or idle for 60 minutes. In default ephemeral mode it is also stopped when the MCP session ends. A named MCP session can reconnect to its local owner across separate client connections; the provider's machine deadline still applies.
 
-> Note: Subagents see only files tracked by git, including uncommitted edits to tracked files. They do not see untracked files or your settings. They have MCP servers only if you copy them with `cloudy-cloud mcp add`; see [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
+> Note: Subagents see only files tracked by git, including uncommitted edits to tracked files. They do not see untracked files or your settings. They have MCP servers only if you copy them with `cloudycloud mcp add`; see [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
 
 ## Get the work back
 

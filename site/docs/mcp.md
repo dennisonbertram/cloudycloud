@@ -1,10 +1,10 @@
 # MCP servers for subagents
 
-> Choose which of your MCP servers cloud subagents get with cloudy-cloud mcp add, what is allowed, and how tokens stay in Instabox.
+> Choose which of your MCP servers cloud subagents get with cloudycloud mcp add, what is allowed, and how tokens stay in Instabox.
 
 Source: https://cloudycloud.tech/docs/mcp.html
 
-Cloud subagents have no MCP servers unless you choose some. `cloudy-cloud mcp add` copies a server from your Claude Code settings to the list that every cloud subagent gets. It is off until you add one.
+Cloud subagents have no MCP servers unless you choose some. `cloudycloud mcp add` copies a server from your Claude Code settings to the list that every cloud subagent gets. It is off until you add one.
 
 ## Add a server
 
@@ -12,14 +12,14 @@ This page describes the Instabox provider, where the real token is stored as an 
 
 Three steps. Replace `notion` with the name of the server in your Claude Code settings (`claude mcp list` shows it). `mcp add` reads only Claude Code's settings, whichever agent is your main session, so a server that is set up only in Codex, opencode or pi must be added to Claude Code first, or written into `mcp.json` by hand.
 
-1. Copy the server: `cloudy-cloud mcp add notion`. It finds the server in your Claude Code settings, shows what it found, and saves it.
+1. Copy the server: `cloudycloud mcp add notion`. It finds the server in your Claude Code settings, shows what it found, and saves it.
 2. If the server needs a token, run the `secrets set` command that step 1 printed. You run it once per token.
 3. Start subagents as usual. The reply ends with a line such as `MCP servers: notion`.
 
 This is the output for a server that sends a token in a header:
 
 ```
-cloudy-cloud mcp add notion
+cloudycloud mcp add notion
 Found notion in ~/.claude.json (user scope):
   type     http
   url      https://mcp.notion.com/mcp
@@ -30,9 +30,9 @@ It is written as ${MCP_NOTION_TOKEN}; Instabox adds the real value to requests t
 Added notion to ~/.config/cloudy-cloud/mcp.json. Every cloud subagent you start from now on gets it.
 ```
 
-Run the stored-once command with the real token in `$TOKEN`. It must be an Instabox secret created with your `instabox login` session. Creating a secret with the Instabox API key from your cloudy-cloud config fails with `missing_scope: workspace:admin`. If you have not signed in, run `npx --yes instabox@latest login` first.
+Run the stored-once command with the real token in `$TOKEN`. It must be an Instabox secret created with your `instabox login` session. Creating a secret with the Instabox API key from your cloudycloud config fails with `missing_scope: workspace:admin`. If you have not signed in, run `npx --yes instabox@latest login` first.
 
-The list is read each time a subagent starts, so you do not need to restart `cloudy-cloud`. Subagents that are already running keep the servers they started with.
+The list is read each time a subagent starts, so you do not need to restart `cloudycloud`. Subagents that are already running keep the servers they started with.
 
 ### Where the server is found
 
@@ -40,18 +40,18 @@ It searches your Claude Code settings in this order and uses the first match: th
 
 If the name is already in the list, the command prints `Replacing the existing NAME entry.` and overwrites it.
 
-This page applies to every worker agent: Claude Code, pi, oh-my-pi (`omp`), Codex and opencode. The list is the same for all of them. Only the file it is written to on the machine, and which servers are skipped, differ (see Files and what the machine gets). `cloudy-cloud mcp add` reads your Claude Code settings, so it works whichever agent you use as your main session, but the server must be in Claude Code's configuration. If you use Codex, opencode, pi or free-pi and have no Claude Code settings, there is nothing for `mcp add` to copy: install Claude Code, add the server there, then run `mcp add`, or write `~/.config/cloudy-cloud/mcp.json` by hand in the format below.
+This page applies to every worker agent: Claude Code, pi, oh-my-pi (`omp`), Codex and opencode. The list is the same for all of them. Only the file it is written to on the machine, and which servers are skipped, differ (see Files and what the machine gets). `cloudycloud mcp add` reads your Claude Code settings, so it works whichever agent you use as your main session, but the server must be in Claude Code's configuration. If you use Codex, opencode, pi or free-pi and have no Claude Code settings, there is nothing for `mcp add` to copy: install Claude Code, add the server there, then run `mcp add`, or write `~/.config/cloudy-cloud/mcp.json` by hand in the format below.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `cloudy-cloud mcp add NAME` | Copies one server from Claude Code's settings to `~/.config/cloudy-cloud/mcp.json`. A token is replaced by a reference and the command to store it is printed. |
-| `cloudy-cloud mcp add NAME --allow-literal` | The consent path. See Putting the real token on the machine. |
-| `cloudy-cloud mcp ls` | Lists the servers subagents get, one per line: name, type, target (the host, or the `npx` or `uvx` package) and the secrets it needs. With none, it prints `No MCP servers are shared with cloud subagents. Add one with: cloudy-cloud mcp add <name>`. |
-| `cloudy-cloud mcp rm NAME` | Removes one server from the list. It does not delete the Instabox secret; use `npx --yes instabox@latest secrets rm MCP_NAME_TOKEN` for that. |
+| `cloudycloud mcp add NAME` | Copies one server from Claude Code's settings to `~/.config/cloudy-cloud/mcp.json`. A token is replaced by a reference and the command to store it is printed. |
+| `cloudycloud mcp add NAME --allow-literal` | The consent path. See Putting the real token on the machine. |
+| `cloudycloud mcp ls` | Lists the servers subagents get, one per line: name, type, target (the host, or the `npx` or `uvx` package) and the secrets it needs. With none, it prints `No MCP servers are shared with cloud subagents. Add one with: cloudycloud mcp add <name>`. |
+| `cloudycloud mcp rm NAME` | Removes one server from the list. It does not delete the Instabox secret; use `npx --yes instabox@latest secrets rm MCP_NAME_TOKEN` for that. |
 
-Any other `cloudy-cloud mcp` command, such as `cloudy-cloud mcp list`, goes to Claude Code's own `claude mcp`.
+Any other `cloudycloud mcp` command, such as `cloudycloud mcp list`, goes to Claude Code's own `claude mcp`.
 
 ## What can be copied
 
@@ -107,11 +107,11 @@ Two server names that map to the same secret name (`my-srv` and `my_srv`) cannot
 
 ### Putting the real token on the machine
 
-Some servers cannot work with a placeholder, for example one that does not send the token in a header. For those, `cloudy-cloud mcp add NAME --allow-literal` keeps the real value in `mcp.json` and copies it to the machine of each subagent you start. A coordinator's own session gets it, but the workers a coordinator starts do not: consent is not passed down, so those workers skip the server. It only applies to values in `env` and `headers` that `mcp add` recognized as secret-looking. It is off unless you pass the flag.
+Some servers cannot work with a placeholder, for example one that does not send the token in a header. For those, `cloudycloud mcp add NAME --allow-literal` keeps the real value in `mcp.json` and copies it to the machine of each subagent you start. A coordinator's own session gets it, but the workers a coordinator starts do not: consent is not passed down, so those workers skip the server. It only applies to values in `env` and `headers` that `mcp add` recognized as secret-looking. It is off unless you pass the flag.
 
 > Warning: With `--allow-literal`, the real token is written into the worker's own config file with mode 600 — `~/.config/cloudy-cloud/mcp.json` for a Claude Code worker, `~/pi-agent/mcp.json` or `~/omp-agent/mcp.json`, `~/codex-home/config.toml` for a Codex worker, or `~/opencode-agent/opencode.json` for an opencode worker. Cloud machines run agents (Claude Code, pi, oh-my-pi, Codex and opencode alike) with permission checks off, so a prompt injection in a web page or file could make the agent send that token anywhere. Use a token you can revoke and that has the least access it needs.
 
-The command prints this warning, then asks `Copy the real NAME token onto cloud machines? [y/N]`. Anything other than `y` or `yes` cancels it with `Not added. Run without --allow-literal to keep the token in Instabox.` It also needs a terminal, so you can confirm. Without one it prints `Not added: --allow-literal needs a terminal so you can confirm.` No Instabox secret is created for a server added this way. The entry in `mcp.json` gets `"cloudyCloudAllowLiteral": true`, which is removed before the file is sent to the machine. Remove the server with `cloudy-cloud mcp rm NAME`.
+The command prints this warning, then asks `Copy the real NAME token onto cloud machines? [y/N]`. Anything other than `y` or `yes` cancels it with `Not added. Run without --allow-literal to keep the token in Instabox.` It also needs a terminal, so you can confirm. Without one it prints `Not added: --allow-literal needs a terminal so you can confirm.` No Instabox secret is created for a server added this way. The entry in `mcp.json` gets `"cloudyCloudAllowLiteral": true`, which is removed before the file is sent to the machine. Remove the server with `cloudycloud mcp rm NAME`.
 
 ## Files and what the machine gets
 
