@@ -145,6 +145,7 @@ fi
 # Claude Code's own `mcp list`, `mcp add <name> -- <cmd>` and so on still go to claude below.
 if [ "${1:-}" = mcp ]; then
   case "$#:${2:-}" in 1:|2:ls|3:add|3:rm) shift; exec node "$root/src/mcp-cli.mjs" "$@" ;;
+    3:ls) if [ "${3:-}" = --json ]; then shift; exec node "$root/src/mcp-cli.mjs" "$@"; fi ;;
     4:add) if [ "${4:-}" = --allow-literal ]; then shift; exec node "$root/src/mcp-cli.mjs" "$@"; fi ;; esac
 fi
 
@@ -171,7 +172,7 @@ if [ $# -eq 1 ]; then
       cat <<'EOF'
 Cloudy Cloud: give every subagent of your coding agent its own cloud machine.
 
-Usage: cloudy-cloud [command] [options]
+Usage: cloudy-cloud [command] [options]  (alias: cloudycloud)
 
   (no command)            Start a Claude Code session
   codex [args]            Start the Codex CLI with the cloud_agent tools
@@ -180,22 +181,22 @@ Usage: cloudy-cloud [command] [options]
   free-pi [args]          Start free-pi as the main session (with cloud_agent)
   setup [--more] [--check-only]  Check tools and save keys
   setup --default-profile NAME  Choose the default worker profile
-  exec --repo PATH -- COMMAND [ARG ...]  Run a command on a temporary machine
-  run --repo PATH [--profile NAME] -- PROMPT  Run one worker to completion
-  resume RUN-ID           Read a finished run result or reconnect to an active run
-  cloud [options]         Start a cloud coordinator and attach to it
+  exec --repo PATH [--json] -- CMD ...  Run a command on a temporary machine
+  run --repo PATH [--json] -- PROMPT  Run one worker to completion
+  resume RUN-ID [--json]  Read a finished run result or reconnect to a run
+  cloud [--json] [opts]   Start a cloud coordinator and attach to it
   coordinator             Manage always-on cloud coordinators
-  accounts ls|rm|sync     Manage the saved Claude accounts coordinators use
+  accounts ls [--json]|rm|sync  Manage saved Claude accounts for coordinators
   shell <agent> [-- cmd]  Open a shell on a cloud machine, or run one command
   display <agent>         Print a link to a cloud machine's desktop
   open <agent> <port>     Reach an app running on a cloud machine
-  mcp add|ls|rm           Choose which MCP servers cloud subagents get
+  mcp add|ls [--json]|rm  Choose which MCP servers cloud subagents get
   mcp-server              Run the MCP server for other clients
-  branches prune          Delete empty or merged cloudy-cloud/* branches
+  branches prune [--json] Delete empty or merged cloudy-cloud/* branches
   dashboard               Open a read-only web page about your cloud machines
-  watch [agent]           Follow what cloud agents do, one line per step
+  watch [agent] [--json]  Follow what cloud agents do, one line per step
   statusline              One line for a Claude Code status line
-  machines                List or delete your Cloudy Cloud machines
+  machines [ls] [--json]  List or delete your Cloudy Cloud machines
   protect [owner/repo]    Block direct pushes to the default branch (asks first)
   doctor                  Check your own machine (self-hosted provider)
   --version               Print the version

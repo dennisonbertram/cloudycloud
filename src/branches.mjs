@@ -19,13 +19,18 @@ const onTerm = () => makeUi({ tty: Boolean(process.stderr.isTTY) }).term;
 export async function main(argv, { cwd = process.cwd(), out = console.log, err = console.error } = {}) {
   const [cmd, ...flags] = argv;
   if (cmd === '--help' || cmd === '-h') { out(helpText('branches')); return 0; }
-  if (cmd !== 'prune' || flags.some((f) => f !== '--yes' && f !== '--dry-run')) { err(onTerm() ? helpText('branches', true) : USAGE); return 2; }
+  if (cmd !== 'prune' || flags.some((f) => f !== '--yes' && f !== '--dry-run' && f !== '--json')) { err(onTerm() ? helpText('branches', true) : USAGE); return 2; }
   const del = flags.includes('--yes') && !flags.includes('--dry-run');
+  const asJson = flags.includes('--json');
   const git = (...a) => run('git', a, { cwd, maxBuffer: 1 << 26 }).then((r) => r.stdout.trim());
   try {
     const listed = (await git('ls-remote', '--heads', 'origin', 'refs/heads/cloudy-cloud/*')).split('\n').filter(Boolean)
       .map((l) => l.split(/\s+/)).map(([sha, ref]) => [sha, ref.replace(/^refs\/heads\//, '')]).filter(([sha, b]) => OID.test(sha) && OURS.test(b));
-    if (!listed.length) { out('No cloudy-cloud/<id> branches on origin.'); return 0; }
+    if (!listed.length) {
+      if (asJson) out(JSON.stringify({ defaultBranch: null, dryRun: !del, branches: [], deleted: [], skipped: [] }));
+      else out('No cloudy-cloud/<id> branches on origin.');
+      return 0;
+    }
     const head = (await git('ls-remote', '--symref', 'origin', 'HEAD')).match(/^ref: refs\/heads\/(\S+)\tHEAD/m)?.[1];
     if (!head || !/^[A-Za-z0-9._/-]+$/.test(head) || head.startsWith('-')) throw new Error('could not read the default branch of origin');
     // The merge base is the remote's OID, never `origin/<head>`: a local tag or branch can shadow that name
@@ -35,27 +40,36 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, err =
     await git('fetch', '-q', 'origin', `refs/heads/${head}`, ...listed.map(([, b]) => `+refs/heads/${b}:refs/remotes/origin/${b}`));
     if (await git('rev-parse', 'FETCH_HEAD') !== headSha) throw new Error('the default branch of origin moved while it was being checked; run again');
     const shownHead = safeText(head);
-    const gone = [];
+    const gone = [], branches = [];
     for (const [sha, b] of listed) {
       const merged = await git('merge-base', '--is-ancestor', sha, headSha).then(() => true, () => false);
-      out(`${safeText(b)}  ${sha.slice(0, 7)}  ${merged ? 'prune (in ' + shownHead + ')' : 'keep (has commits not in ' + shownHead + ')'}`);
+      branches.push({ branch: safeText(b), sha: sha.slice(0, 7), merged, action: merged ? 'prune' : 'keep' });
+      if (!asJson) out(`${safeText(b)}  ${sha.slice(0, 7)}  ${merged ? 'prune (in ' + shownHead + ')' : 'keep (has commits not in ' + shownHead + ')'}`);
       if (merged) gone.push([sha, b]);
     }
-    if (!del) { out(`Dry run: nothing deleted${gone.length ? `; ${gone.length} would be deleted` : ''}. Run again with --yes to delete.`); return 0; }
+    if (!del) {
+      if (asJson) out(JSON.stringify({ defaultBranch: shownHead, dryRun: true, branches, deleted: [], skipped: [] }));
+      else out(`Dry run: nothing deleted${gone.length ? `; ${gone.length} would be deleted` : ''}. Run again with --yes to delete.`);
+      return 0;
+    }
     if (gone.length) { // the delete push must go to the remote the listing came from
       const fetchUrl = await git('remote', 'get-url', 'origin');
       const pushUrls = (await git('remote', 'get-url', '--push', '--all', 'origin')).split('\n').map((s) => s.trim()).filter(Boolean);
       if (pushUrls.length !== 1 || pushUrls[0] !== fetchUrl) throw new Error('origin pushes to a different URL than it fetches (or to several); refusing to delete remote branches. Check: git remote -v');
     }
+    const deleted = [], skipped = [];
     for (const [sha, b] of gone) { // the lease rejects the delete if the branch moved since it was listed
       try {
         await git('push', '-q', `--force-with-lease=refs/heads/${b}:${sha}`, 'origin', `:refs/heads/${b}`);
-        out(`Deleted ${safeText(b)}`);
+        deleted.push(safeText(b));
+        if (!asJson) out(`Deleted ${safeText(b)}`);
       } catch (e) {
         if (!String(e.stderr ?? '').includes('stale info')) throw e;
-        out(`${safeText(b)} skipped (changed since check)`);
+        skipped.push(safeText(b));
+        if (!asJson) out(`${safeText(b)} skipped (changed since check)`);
       }
     }
+    if (asJson) out(JSON.stringify({ defaultBranch: shownHead, dryRun: false, branches, deleted, skipped }));
     return 0;
   } catch (e) {
     err(`cloudy-cloud branches: ${safeText(e.stderr || e.message)}\nNext step: run it inside a git repo whose origin you can access.`);

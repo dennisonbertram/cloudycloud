@@ -143,9 +143,17 @@ async function add(name, ctx, allowLiteral = false) {
   return 0;
 }
 
-function ls(ctx) {
+function ls(ctx, asJson = false) {
   const doc = readJson(mcpFile(ctx.env));
   const names = Object.keys(doc?.mcpServers || {});
+  if (asJson) {
+    const rows = names.map((n) => {
+      const e = doc.mcpServers[n];
+      return { name: n, type: e.type || 'stdio', target: redact(target(e)), secrets: refsIn(e), allowLiteral: e.cloudyCloudAllowLiteral === true };
+    });
+    ctx.out(JSON.stringify(rows));
+    return 0;
+  }
   if (!names.length) { ctx.out('No MCP servers are shared with cloud subagents. Add one with: cloudy-cloud mcp add <name>'); return 0; }
   for (const n of names) {
     const e = doc.mcpServers[n], r = refsIn(e);
@@ -172,11 +180,12 @@ export async function main(argv, ctx = {}) {
     ...ctx,
   };
   const allow = argv.includes('--allow-literal');
-  const [cmd, name] = argv.filter((x) => x !== '--allow-literal');
+  const asJson = argv.includes('--json');
+  const [cmd, name] = argv.filter((x) => x !== '--allow-literal' && x !== '--json');
   try {
-    if (cmd === 'add') return await add(name, ctx, allow);
-    if (cmd === 'ls') return ls(ctx);
-    if (cmd === 'rm') return rm(name, ctx);
+    if (cmd === 'add' && !asJson) return await add(name, ctx, allow);
+    if (cmd === 'ls' && !allow) return ls(ctx, asJson);
+    if (cmd === 'rm' && !allow && !asJson) return rm(name, ctx);
   } catch (e) { ctx.err(e.message); return 1; }
   ctx.err(helpText('mcp', true));
   return 1;

@@ -155,11 +155,19 @@ test('add: unknown name exits 1', async () => {
 test('ls, replace and rm', async () => {
   const { home, env } = setup({ mcpServers: { notion, c7: { command: 'npx', args: ['-y', '@upstash/context7-mcp'] } } });
   assert.equal((await run(['ls'], env, home)).out, 'No MCP servers are shared with cloud subagents. Add one with: cloudy-cloud mcp add <name>');
+  assert.deepEqual(JSON.parse((await run(['ls', '--json'], env, home)).out), []);
   await run(['add', 'notion'], env, home);
   await run(['add', 'c7'], env, home);
   assert.equal((await run(['add', 'c7'], env, home)).out.split('\n')[0], 'Found c7 in ~/.claude.json (user scope):');
   assert.match((await run(['add', 'c7'], env, home)).out, /Replacing the existing c7 entry\./);
   assert.equal((await run(['ls'], env, home)).out, 'notion  http  mcp.notion.com  needs MCP_NOTION_TOKEN\nc7  stdio  npx @upstash/context7-mcp');
+  const jsonLs = await run(['ls', '--json'], env, home);
+  assert.equal(jsonLs.code, 0);
+  assert.ok(!jsonLs.out.includes(TOKEN));
+  assert.deepEqual(JSON.parse(jsonLs.out), [
+    { name: 'notion', type: 'http', target: 'mcp.notion.com', secrets: ['MCP_NOTION_TOKEN'], allowLiteral: false },
+    { name: 'c7', type: 'stdio', target: 'npx @upstash/context7-mcp', secrets: [], allowLiteral: false },
+  ]);
   const rm = await run(['rm', 'notion'], env, home);
   assert.equal(rm.out, 'Removed notion from ~/.config/cloudy-cloud/mcp.json.');
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(env.CLOUDY_CLOUD_MCP, 'utf8')).mcpServers), ['c7']);

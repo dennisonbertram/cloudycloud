@@ -71,9 +71,9 @@ const cmds = {
     ['--share', 'Publish a share link (private link on Instabox, token-gated on Boat, public URL on E2B)'],
     ['--unshare', 'Remove that link (where supported by the provider)'],
   ], note: "Start the app in the background on the machine (nohup npm run dev > /tmp/dev.log 2>&1 &), because a turn's foreground processes end with the turn. The tunnel and link stop when the machine is deleted." },
-  mcp: { desc: 'Choose which MCP servers cloud subagents get.', usages: [['mcp', 'add', '<name>', '[--allow-literal]'], ['mcp', 'ls'], ['mcp', 'rm', '<name>']], rows: [
+  mcp: { desc: 'Choose which MCP servers cloud subagents get.', usages: [['mcp', 'add', '<name>', '[--allow-literal]'], ['mcp', 'ls', '[--json]'], ['mcp', 'rm', '<name>']], rows: [
     ['add <name>', 'Give subagents the MCP server <name> from your Claude Code settings'],
-    ['ls', 'List the servers subagents get'],
+    ['ls [--json]', 'List the servers subagents get (or as JSON)'],
     ['rm <name>', 'Stop giving subagents that server'],
     ['--allow-literal', 'Copy the actual credential value into the worker config file on subagent machines'],
   ], note: "Claude Code's own `mcp list` and `mcp add <name> -- <command>` still go to claude." },
@@ -122,16 +122,17 @@ const cmds = {
     ['--json', 'Print one JSON object per line'],
   ], note: 'Each line shows the time, the agent and its step. While it runs, it also reads your running coordinators every 10 seconds. Press Ctrl+C to stop.' },
   statusline: { desc: 'Print one short line of agent activity for a Claude Code status line.', usages: [['statusline']], note: 'Reads local files only and prints nothing when no agent runs. Coordinators show while cloudy-cloud watch or dashboard runs. Set it in Claude Code settings: "statusLine": {"type": "command", "command": "cloudy-cloud statusline"}.' },
-  machines: { desc: 'List or delete the Cloudy Cloud machines of the active provider.', usages: [['machines', '[ls]'], ['machines', 'stop', ID], ['machines', 'stop', '--all', '[--yes]']], rows: [
-    ['ls', 'One line per machine: name, provider, role, state, age and deletion time'],
+  machines: { desc: 'List or delete the Cloudy Cloud machines of the active provider.', usages: [['machines', '[ls]', '[--json]'], ['machines', 'stop', ID], ['machines', 'stop', '--all', '[--yes]']], rows: [
+    ['ls [--json]', 'One line per machine (or JSON): name, provider, role, state, age and deletion time'],
     ['stop <id>', 'Delete one machine at once (an id, a machine name or an agent id)'],
     ['stop --all', 'Delete every machine in the list (asks once on a terminal)'],
     ['--yes', 'Say yes to that question, or delete without a terminal'],
   ], note: `Only machines Cloudy Cloud made are listed or deleted (labels purpose=cloudy-cloud and the older purpose=claude-cloud); a machine without one is never touched. Use provider:id or provider:name to resolve a shared ID or name. On microsandbox, listing also removes expired microVMs. ${WHERE}` },
-  branches: { desc: 'List or delete the cloudy-cloud/<id> branches on origin that add nothing to the default branch (empty, or already merged).', usages: [['branches', 'prune', '[--yes]', '[--dry-run]']], rows: [
+  branches: { desc: 'List or delete the cloudy-cloud/<id> branches on origin that add nothing to the default branch (empty, or already merged).', usages: [['branches', 'prune', '[--yes]', '[--dry-run]', '[--json]']], rows: [
     ['(default)', 'Dry run: list what would be deleted'],
     ['--yes', 'Actually delete the listed branches'],
     ['--dry-run', 'List only, even together with --yes'],
+    ['--json', 'Write one structured result object to stdout'],
   ], note: 'Only branches named cloudy-cloud/<id> are ever listed; every other name is skipped. Run it inside a git repo whose origin you can access.' },
   accounts: { desc: 'List, remove and re-sync the saved Claude accounts that coordinators sign in with. A saved account serves one coordinator at a time.', usages: [['accounts', 'ls', '[--json]'], ['accounts', 'rm', '<label>'], ['accounts', 'sync', '[--watch]']], rows: [
     ['ls', 'One line per account: label, email, state and last use'],
@@ -167,7 +168,9 @@ const guides = {
     ['--code -', 'Read the code from stdin (first line) — the recommended form for agents'],
     ['--account LABEL', 'Save the sign-in under this label instead of the account email'],
   ], 'Without --code it attaches to the session so you sign in there. With --code it types the code for you — how an agent finishes a sign-in the user did in the browser. A finished sign-in is saved as an account (cloudy-cloud accounts ls) unless the machine already leases one.'],
-  ls: ['List your cloud coordinators and whether one waits on a prompt.', 'ls', [], 'When piped, prints tab-separated NAME, STATE, CREATED, MACHINE, DELETES, WAITING, or "No coordinators.". It reads each running coordinator\'s screen once. "waiting for Claude sign-in" finishes with coordinator login NAME.'],
+  ls: ['List your cloud coordinators and whether one waits on a prompt.', 'ls [--json]', [
+    ['--json', 'Print the list as a JSON array'],
+  ], 'When piped without --json, prints tab-separated NAME, STATE, CREATED, MACHINE, DELETES, WAITING, or "No coordinators.". It reads each running coordinator\'s screen once. "waiting for Claude sign-in" finishes with coordinator login NAME.'],
   status: ['Show one coordinator: state, the prompt it waits on (if any) and the attach command.', 'status NAME [--json]', [], 'Read-only. Reads the screen once. A coordinator runs with permission checks off, so a waiting prompt is unexpected: attach and answer it. A coordinator waiting for its Claude sign-in shows the login command.'],
   stop: ['Delete one coordinator machine.', 'stop NAME', [], 'Use provider:NAME when coordinator names are shared across providers. Its workers are cleaned up separately; check for remaining machines afterwards.'],
   finish: ['Run on a coordinator machine by the coordinator: check nothing is lost, then delete this machine.', 'finish [--force]', [
@@ -205,8 +208,8 @@ export function coordinatorHelp(command) {
       ['image [--forget]', 'Optional: build a saved image (normally unneeded)'],
       ['start NAME --repo URL', 'Start a coordinator'],
       ['login NAME [--code CODE]', 'Finish its Claude sign-in (attaches, or sends the browser code)'],
-      ['ls', 'List your coordinators'],
-      ['status NAME', 'Show one coordinator and whether it waits on a prompt'],
+      ['ls [--json]', 'List your coordinators (or as JSON)'],
+      ['status NAME [--json]', 'Show one coordinator and whether it waits on a prompt'],
       ['attach NAME', 'Open its session (prints the command when piped)'],
       ['stop NAME', 'Delete one'],
       ['finish [--force]', 'Used by a coordinator itself to delete its own machine'],

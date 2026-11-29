@@ -101,8 +101,20 @@ const nameList = (names, room) => {
   return `(${s}${rest ? `, +${rest} more` : ''})`;
 };
 
-async function ls(c) {
+async function ls(c, { json = false } = {}) {
   const rows = await c.list();
+  if (json) {
+    return c.out(JSON.stringify(rows.map((m) => ({
+      id: m.id,
+      name: m.name,
+      provider: m.provider ?? c.provider.name,
+      role: m.role,
+      state: m.state,
+      status: m.status,
+      startedAt: m.startedAt,
+      deleteAt: m.deleteAt ?? null,
+    }))));
+  }
   if (!rows.length) return c.out('No Cloudy Cloud machines running.');
   const showProvider = rows.providerNames.length > 1;
   if (!c.ui.term) {
@@ -261,17 +273,20 @@ export async function run(argv, deps = {}) {
   const ui = deps.ui ?? makeUi();
   const [cmd, ...args] = argv;
   if (cmd === '--help' || cmd === '-h') { out(helpText('machines')); return 0; }
-  const flags = args.filter((a) => a.startsWith('--')), pos = args.filter((a) => !a.startsWith('--'));
-  const all = flags.includes('--all'), yes = flags.includes('--yes');
-  const badFlag = flags.find((f) => f !== '--all' && f !== '--yes');
+  const isList = cmd === undefined || cmd === 'ls' || cmd === '--json';
+  const listArgs = cmd === '--json' ? argv : args;
+  const flags = (isList ? listArgs : args).filter((a) => a.startsWith('--'));
+  const pos = (isList ? listArgs : args).filter((a) => !a.startsWith('--'));
+  const all = flags.includes('--all'), yes = flags.includes('--yes'), json = flags.includes('--json');
+  const badFlag = flags.find((f) => (isList ? f !== '--json' : f !== '--all' && f !== '--yes'));
   let bad = Boolean(badFlag);
-  if (cmd === 'ls') bad ||= args.length > 0;
+  if (isList) bad ||= pos.length > 0 || flags.length > 1;
   else if (cmd === 'stop') bad ||= all ? pos.length !== 0 : pos.length !== 1;
-  else if (cmd !== undefined) bad = true;
+  else bad = true;
   if (bad) {
     if (!ui.term) { err(USAGE); return 2; }
     const short = badFlag ? `Unknown option ${one(badFlag)}.`
-      : cmd === 'ls' ? 'machines ls takes no arguments.'
+      : isList ? 'machines ls takes only --json.'
       : cmd === 'stop' ? (all ? 'machines stop --all takes no names.' : 'machines stop needs one machine name or id (or --all).')
       : `"${one(cmd)}" is not a machines subcommand.`;
     err([ui.err(short), USAGE, nextFit(ui, 'cloudy-cloud machines --help')].join('\n'));
@@ -306,7 +321,7 @@ export async function run(argv, deps = {}) {
       },
     };
     if (cmd === 'stop') await stop(c, { all, yes, pos });
-    else await ls(c);
+    else await ls(c, { json });
     return 0;
   } catch (e) {
     // The raw-print Usage shortcut is only for errors this file made; a foreign "Usage"-looking
