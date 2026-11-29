@@ -1275,7 +1275,8 @@ async function status(c, args) {
   c.out([`Coordinator ${name}${multiProvider ? ` on ${m.provider ?? c.primary.name}` : ''} machine ${shown}: ${state}`, `Screen: ${screenText(r)}`, r.link && `Remote Control: ${r.link}`, r.loginUrl && `Sign-in link: ${r.loginUrl}`, r.signin ? `Next: cloudy-cloud coordinator login ${sel}` : r.waiting ? `Answer it by attaching, or with Remote Control: ${attach}` : `Attach: ${attach}`].filter(Boolean).join('\n'));
 }
 
-async function ls(c) {
+async function ls(c, args = []) {
+  const asJson = args.includes('--json');
   // The lease snapshot is taken BEFORE the listing: a lease created while the inventory is in
   // flight is newer than it, so it is never a release candidate here.
   let preLeases = [];
@@ -1286,6 +1287,7 @@ async function ls(c) {
   if (preLeases.length) await releaseStaleLeases(c, rows, preLeases);
   for (const e of rows.providerErrors ?? []) c.note(`cloudy-cloud coordinator: could not list ${e.provider}; that provider's coordinators are omitted.`);
   if (!rows.length) {
+    if (asJson) return c.out('[]');
     if (!c.ui.term) return c.out('No coordinators.');
     // On a provider that cannot run coordinators there is no coordinator command to point at.
     if (c.provider.text?.coordinatorRefusal || !c.primary.caps?.hasSnapshots) return c.out('  No coordinators yet.');
@@ -1302,6 +1304,7 @@ async function ls(c) {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(cap, rows.length) }, async () => { while (next < rows.length) { const i = next++; screens[i] = await screenOf(c, rows[i]); if (screens[i].read) await accountFromScreen(c, rows[i], screens[i]); } }));
   data.forEach((d, i) => { d.screen = data[i].state === 'running' ? screenText(screens[i]) : '-'; }); // only a running session has a screen to read
+  if (asJson) return c.out(JSON.stringify(data));
   if (c.ui.term) {
     const u = c.ui, color = { running: u.col.ok, creating: u.col.warn, suspended: u.col.warn, paused: u.col.warn };
     const noted = data.some((d) => d.screen !== '-'); // a column only when some screen needs a look
@@ -1530,7 +1533,7 @@ function validateArgs(cmd, args) {
   }
   if (cmd === 'image') { if (args.some((a) => a !== '--save' && a !== '--forget') || args.length > 1) bad('Expected image, image --save or image --forget.'); return; }
   if (cmd === 'status') { if (!SELECTOR_RE.test(args[0] ?? '') || args.slice(1).some((a) => a !== '--json') || args.length > 2) bad('Expected status NAME [--json].'); return; }
-  if (cmd === 'ls') { if (args.length) bad('ls takes no arguments.'); return; }
+  if (cmd === 'ls') { if (args.some((a) => a !== '--json') || args.length > 1) bad('Expected ls [--json].'); return; }
   if (cmd === 'finish') { if (args.some((a) => a !== '--force') || args.length > 1) bad('finish takes only --force.'); return; }
   if (cmd === 'login') {
     if (!SELECTOR_RE.test(args[0] ?? '')) bad('Expected login NAME [--code CODE|-] [--account LABEL].');
@@ -1679,7 +1682,7 @@ async function run(argv, deps) {
   if ((isHelp(cmd) && !args.length) || (Object.hasOwn(commands, cmd) && args.length === 1 && isHelp(args[0]))) {
     return (deps.out ?? console.log)(cmd === 'accounts' ? helpText('accounts') : coordinatorHelp(Object.hasOwn(commands, cmd) ? cmd : undefined));
   }
-  if (!Object.hasOwn(commands, cmd)) usageError('Usage: cloudy-cloud coordinator image [--save] | start NAME --repo URL [--branch B] [--task TEXT | --task-file PATH] [--max-hours N] [--model NAME] [--env FILE]... [--json] | attach NAME | login NAME [--code CODE|-] [--account LABEL] | ls | status NAME [--json] | stop NAME | finish [--force]\nRun: cloudy-cloud coordinator --help', undefined, cmd ? `"${cmd}" is not a coordinator command.` : 'coordinator needs a command.');
+  if (!Object.hasOwn(commands, cmd)) usageError('Usage: cloudy-cloud coordinator image [--save] | start NAME --repo URL [--branch B] [--task TEXT | --task-file PATH] [--max-hours N] [--model NAME] [--env FILE]... [--json] | attach NAME | login NAME [--code CODE|-] [--account LABEL] | ls [--json] | status NAME [--json] | stop NAME | finish [--force]\nRun: cloudy-cloud coordinator --help', undefined, cmd ? `"${cmd}" is not a coordinator command.` : 'coordinator needs a command.');
   validateArgs(cmd, args);
   const c = await context(deps);
   // The detached accounts-sync watcher can die with a laptop sleep: with leases outstanding and no

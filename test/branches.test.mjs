@@ -49,6 +49,26 @@ test('--yes deletes only empty and merged cloudy-cloud/<id> branches', async () 
   assert.deepEqual(f.branches().sort(), ['cloudy-cloud/00000003', 'cloudy-cloud/notahex1', 'feature/x', 'main']);
 });
 
+test('prune --json emits structured JSON for dry-run and --yes', async () => {
+  const f = fixture();
+  const dry = await run(['prune', '--json'], f.work);
+  assert.equal(dry.code, 0);
+  const dryObj = JSON.parse(dry.out);
+  assert.equal(dryObj.defaultBranch, 'main');
+  assert.equal(dryObj.dryRun, true);
+  assert.deepEqual(dryObj.deleted, []);
+  assert.deepEqual(dryObj.skipped, []);
+  assert.equal(dryObj.branches.find((b) => b.branch === 'cloudy-cloud/00000001')?.action, 'prune');
+  assert.equal(dryObj.branches.find((b) => b.branch === 'cloudy-cloud/00000003')?.action, 'keep');
+
+  const live = await run(['prune', '--yes', '--json'], f.work);
+  assert.equal(live.code, 0);
+  const liveObj = JSON.parse(live.out);
+  assert.equal(liveObj.dryRun, false);
+  assert.deepEqual(liveObj.deleted.sort(), ['cloudy-cloud/00000001', 'cloudy-cloud/00000002', 'cloudy-cloud/issue-12-00000004']);
+  assert.deepEqual(liveObj.skipped, []);
+});
+
 test('unknown arguments print usage and exit 2', async () => {
   const f = fixture();
   assert.equal((await run(['prune', '--all'], f.work)).code, 2);

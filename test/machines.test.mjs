@@ -61,6 +61,28 @@ test('ls with no machines prints the empty line in both modes', async () => {
   }
 });
 
+test('ls --json and --json print a JSON array of machines', async () => {
+  const empty = deps();
+  assert.equal(await run(['--json'], empty.d), 0);
+  assert.deepEqual(JSON.parse(empty.out.join('\n')), []);
+
+  const { provider, out, d } = deps();
+  await make(provider, { name: 'w-one' });
+  await make(provider, { name: 'c-one', role: 'coordinator', labels: { name: 'boss' } });
+  assert.equal(await run(['ls', '--json'], d), 0);
+  const parsed = JSON.parse(out.join('\n'));
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].name, 'w-one');
+  assert.equal(parsed[0].role, 'worker');
+  assert.equal(parsed[0].state, 'running');
+  assert.equal(parsed[0].id, 'fake-1');
+  assert.equal(parsed[1].name, 'boss');
+  assert.equal(parsed[1].role, 'coordinator');
+
+  const bad = deps();
+  assert.equal(await run(['stop', 'w-one', '--json'], bad.d), 2);
+});
+
 test('multi-provider machines TSV includes the owning provider column', async () => {
   const { out, d } = deps({
     provider: { name: 'combined', providers: [{ name: 'fake' }, { name: 'boat' }] },
