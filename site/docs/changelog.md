@@ -1,0 +1,84 @@
+# Changelog
+
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.
+
+Source: https://cloudycloud.tech/docs/changelog.html
+
+Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.7.2 — 2026-11-28
+
+- Completed a two-pass documentation and CLI help audit across the README, runbook, skills, built-in `--help` screens, and docs site.
+- Aligned docs with actual code behavior for Instabox proxy-secret enforcement (`key_on_machine_refused`), `CLOUDY_CLOUD_EGRESS_ALLOW` on both `microsandbox` and `e2b`, coordinator peer-messaging ack rules, cross-session profile caps, and Boat/E2B preview links.
+- Added missing CLI flags, MCP parameters (`cloud_agent_result`, `cloud_agent_stop` guards), and environment variables to the reference docs and CLI help.
+- Restored exact internal identifier names where required (`cloudy-cloud` MCP server entry for `free-pi`, GitHub ruleset name, and the `cloudy-cloud` bin alias).
+
+## 0.7.1 — 2026-11-28
+
+- Standardized user-facing documentation and skills on `cloudycloud` (no hyphen) while keeping the `cloudy-cloud` command alias and runtime config paths intact.
+- Sanitized pasted optional provider keys (`PARTICLE_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`) with `clean_paste` in `install.sh`.
+- Set `ANTHROPIC_SMALL_FAST_MODEL` and `ANTHROPIC_DEFAULT_HAIKU_MODEL` for Anthropic-format profiles (such as `openrouter`).
+
+## 0.7.0 — 2026-11-27
+
+- **Live agent activity:** added `cloudycloud watch`, `cloudycloud statusline` (for Claude Code's status line), the `cloud_agent_activity` MCP tool, and a compact live activity strip in the dashboard with coordinator transcript polling.
+- **Zero-image coordinator starts:** `cloudycloud cloud` and `coordinator start` now boot directly from the base template with Remote Control pre-enabled; `coordinator image` is optional.
+- **Reusable coordinator Claude accounts:** added `cloudycloud accounts ls|rm|sync` and `--account LABEL` so finished coordinator sign-ins are saved, leased per coordinator, and reused across runs while sharing per-account usage limits.
+- Improved Instabox background-job output deduplication and automatic retries when an error lands at the end of a merged log.
+
+## 0.6.0 — 2026-11-26
+
+- **Isolated command execution:** added `cloudycloud exec` and the `cloud_exec` MCP tool to run literal argv commands in a fresh Linux sandbox with no model or GitHub credentials.
+- **CLI run and resume:** added `cloudycloud run` and `cloudycloud resume RUN-ID` alongside named sessions (`mcp-server --session NAME`) so separate connections can reconnect to active or cached runs.
+- **Per-coordinator login and peer messaging:** each cloud coordinator signs in to Claude independently via `cloudycloud coordinator login NAME [--code CODE]`, and coordinators on the same Claude account can coordinate through `ListAgents` / `SendMessage`.
+
+## 0.5.0 — 2026-11-26
+
+- **Multi-provider routing and failover:** added ordered `CLOUDY_CLOUD_PROVIDERS` selection with strict credential-model boundaries (proxy-only providers vs. consented token-on-box providers) and automatic failover on eligible creation failures.
+- **Recovery and introspection:** added `cloud_agent_recover` (checkpoint recovery across eligible providers), `cloud_agent_explain`, and `cloud_agent_capabilities`.
+- Added uncertain-creation reconciliation, provider-qualified machine selectors (`provider:id`), complete-inventory safety checks before deletes, and retention of uncommitted worker files on failed turns.
+
+## 0.4.0 — 2026-11-23
+
+- **One-command cloud sessions:** added `cloudycloud cloud` to start or reattach to a cloud coordinator for the current GitHub repository and branch in one step.
+- **Dotenv bridging:** added repeatable `--env FILE` (and `CLOUDY_CLOUD_ENV_FILES`) to pass environment variables to coordinators as proxy secrets or, with explicit consent, literal values in `env.local`.
+
+## 0.3.0 — 2026-11-23
+
+- **New sandbox providers:** added experimental `boat` (boat.dev VMs), `e2b` (E2B Firecracker microVMs), and `microsandbox` (local microVMs with `CLOUDY_CLOUD_EGRESS_ALLOW` egress allowlists).
+- **New commands and skills:** added `cloudycloud machines` (`ls` and `stop`), standalone `cloudycloud mcp-server --repo PATH`, the `cloud-dev` skill, and Remote Control links + terminal QR codes on coordinator start and status.
+- **Security hardening:** isolated the `npx` fallback in a clean temp directory with an allowlisted environment (preventing malicious repo `.npmrc` execution), hardened self-hosted consent isolation, and completed a code-to-docs audit.
+
+## 0.2.0 — 2026-11-18
+
+- **Multi-agent hosts and workers:** added `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi`, and `cloudycloud free-pi` main sessions, plus `codex`, `codex-chatgpt`, `codex-openrouter`, and `opencode-*` worker profiles.
+- **Agent-neutral setup:** setup now detects installed agents, supports `--default-profile`, and no longer requires a Claude token for non-Claude workflows.
+- **Autofix and worker controls:** added opt-in `autofix: true` PR/CI fix loops (with trusted-author review filtering), `base`, `issue`, `preview_port`, `fallback`, `preflight`, and `cloudycloud branches prune`.
+- Switched Claude workers to a single merged, owner-only MCP config with `--strict-mcp-config` so repo `.mcp.json` files are never loaded unexpectedly.
+
+## 0.1.4 — 2026-11-16
+
+- **Machine kinds:** added the `machine` parameter on `cloud_agent` (`linux`, `android`, `gpu`, `omarchy`, `macos`) with explicit cost consent via `CLOUDY_CLOUD_ALLOW_MACHINE_KINDS`.
+- **Inspect and interact with machines:** added `cloudycloud shell` (interactive shell or one-off command) and `cloudycloud display` (view-only or interactive desktop links and PNG screenshots).
+- Enabled cloud coordinator setup directly on npm installs (no git clone required).
+
+## 0.1.3 — 2026-11-16
+
+- **Self-hosted provider:** added Docker/Podman containers on your own machine over SSH (`cloudycloud setup --provider self-hosted` and `cloudycloud doctor`).
+- **Proxy secrets for all model keys:** moved Claude tokens, provider keys, and coordinator Instabox keys into Instabox proxy secrets (`CLOUDY_CLOUD_PROXY_SECRETS`) and refused plain keys on Instabox machines.
+- Added `cloudycloud protect` to create a no-bypass GitHub branch ruleset, live stream inspection and `--prune` in the dashboard, and the `omp` (oh-my-pi) worker harness.
+
+## 0.1.2 — 2026-11-10
+
+- **Opt-in MCP server sharing:** added `cloudycloud mcp add|ls|rm` to share selected remote HTTPS, `npx`, or `uvx` MCP servers with cloud workers using `MCP_<NAME>_TOKEN` proxy secrets (or confirmed `--allow-literal`).
+- Polished coordinator CLI output and expanded the README and documentation site.
+
+## 0.1.1 — 2026-11-09
+
+- Added `cloudycloud --help` and `--version`, documented `npx -y cloudycloud setup` and non-interactive `-p` usage with `--allowedTools`, and added automatic detection and cleanup of legacy `cloudy-cloud` global links during install.
+
+## 0.1.0 — 2026-11-09
+
+- Initial public release of `cloudycloud` on npm.
+- Run Claude Code subagents on isolated Instabox cloud machines with per-agent `cloudy-cloud/<id>` GitHub branches, MCP 2026-07-28 task progress (`/tasks`) and `cloud_agent_wait` fallback.
+- Included open-model worker profiles (`glm`, `deepseek`, `particle`, `openrouter`, and `pi-*`), nested and cloud coordinators, the local read-only dashboard (`cloudycloud dashboard`), `cloudycloud open` port forwarding and sharing, detached cleanup reaper, server-side delete deadlines, and the `cloud-fleet` skill.

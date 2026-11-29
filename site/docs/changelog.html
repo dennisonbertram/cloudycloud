@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog — Cloudy Cloud Docs</title>
+<meta name="description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.">
+<!--seo-->
+<link rel="canonical" href="https://cloudycloud.tech/docs/changelog.html">
+<link rel="alternate" type="text/markdown" href="https://cloudycloud.tech/docs/changelog.md">
+<meta property="og:site_name" content="Cloudy Cloud">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Changelog — Cloudy Cloud Docs">
+<meta property="og:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.">
+<meta property="og:url" content="https://cloudycloud.tech/docs/changelog.html">
+<meta property="og:image" content="https://cloudycloud.tech/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Cloudy Cloud: your subagents, up in the clouds">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
+<meta name="twitter:title" content="Changelog — Cloudy Cloud Docs">
+<meta name="twitter:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-11-28","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"},{"@type":"ListItem","position":3,"name":"Changelog","item":"https://cloudycloud.tech/docs/changelog.html"}]}</script>
+<!--/seo-->
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 18'%3E%3Cpath d='M7 17h13.5a5 5 0 0 0 .6-9.96A7 7 0 0 0 7.6 5.2 6 6 0 0 0 7 17Z' fill='%235867f0'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+  <div class="top-in">
+    <button class="menu-btn" id="menu" type="button" aria-expanded="false" aria-controls="side">Menu</button>
+    <a class="brand" href="/">
+      <svg viewBox="0 0 26 18" fill="none"><path d="M7 17h13.5a5 5 0 0 0 .6-9.96A7 7 0 0 0 7.6 5.2 6 6 0 0 0 7 17Z" stroke="url(#bg)" stroke-width="1.6"/><defs><linearGradient id="bg" x1="0" x2="26" y1="0" y2="0"><stop stop-color="#0087ff"/><stop offset="1" stop-color="#87ffff"/></linearGradient></defs></svg>
+      Cloudy Cloud
+    </a>
+    <span class="label">Docs</span>
+    <nav class="top-links" aria-label="Site">
+      <a class="hide-s" href="/">Homepage</a>
+      <a id="gh" href="https://github.com/dennisonbertram/cloudycloud" aria-label="GitHub repository"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.5 7.5 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span class="gh-t">GitHub</span><span class="gh-n" id="ghn" hidden><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .6l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L.8 5.9l5-.7L8 .6Z"/></svg><span id="ghc"></span></span></a>
+      <button class="theme" id="theme" type="button" aria-label="Switch to dark mode"><svg class="i-moon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z"/></svg><svg class="i-sun" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" hidden><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg></button>
+    </nav>
+  </div>
+</header>
+<div class="shell">
+  <aside class="side" id="side">
+    <nav aria-label="Docs">
+      <p class="side-h">Documentation</p>
+      <ul>
+        <li><a href="./" data-page="index">Getting started</a></li>
+        <li><a href="how-it-works.html" data-page="how-it-works">How it works</a></li>
+        <li><a href="models.html" data-page="models">Models and keys</a></li>
+        <li><a href="reference.html" data-page="reference">Command and tool reference</a></li>
+        <li><a href="fleets.html" data-page="fleets">Coordinators and fleets</a></li>
+        <li><a href="dashboard.html" data-page="dashboard">Dashboard and app previews</a></li>
+        <li><a href="mcp.html" data-page="mcp">MCP servers for subagents</a></li>
+        <li><a href="self-hosted.html" data-page="self-hosted">Run on your own machine</a></li>
+        <li><a href="troubleshooting.html" data-page="troubleshooting">Troubleshooting, security and FAQ</a></li>
+        <li><a href="what-is-cloudy-cloud.html" data-page="what-is-cloudy-cloud">What is Cloudy Cloud?</a></li>
+        <li><a href="faq.html" data-page="faq">FAQ</a></li>
+        <li><a href="glossary.html" data-page="glossary">Glossary</a></li>
+        <li><a href="changelog.html" data-page="changelog">Changelog</a></li>
+      </ul>
+    </nav>
+  </aside>
+  <main id="content" tabindex="-1">
+    <article>
+<h1>Changelog</h1>
+<p class="lede">Every published release of <a href="https://www.npmjs.com/package/cloudycloud"><code>cloudycloud</code> on npm</a>. Upgrade anytime with <code>npm install -g cloudycloud@latest</code>.</p>
+
+<h2 id="v0-7-2">0.7.2 — 2026-11-28</h2>
+<ul>
+<li>Completed a two-pass documentation and CLI help audit across the README, runbook, skills, built-in <code>--help</code> screens, and docs site.</li>
+<li>Aligned docs with actual code behavior for Instabox proxy-secret enforcement (<code>key_on_machine_refused</code>), <code>CLOUDY_CLOUD_EGRESS_ALLOW</code> on both <code>microsandbox</code> and <code>e2b</code>, coordinator peer-messaging ack rules, cross-session profile caps, and Boat/E2B preview links.</li>
+<li>Added missing CLI flags, MCP parameters (<code>cloud_agent_result</code>, <code>cloud_agent_stop</code> guards), and environment variables to the reference docs and CLI help.</li>
+<li>Restored exact internal identifier names where required (<code>cloudy-cloud</code> MCP server entry for <code>free-pi</code>, GitHub ruleset name, and the <code>cloudy-cloud</code> bin alias).</li>
+</ul>
+
+<h2 id="v0-7-1">0.7.1 — 2026-11-28</h2>
+<ul>
+<li>Standardized user-facing documentation and skills on <code>cloudycloud</code> (no hyphen) while keeping the <code>cloudy-cloud</code> command alias and runtime config paths intact.</li>
+<li>Sanitized pasted optional provider keys (<code>PARTICLE_API_KEY</code>, <code>OPENROUTER_API_KEY</code>, <code>OPENAI_API_KEY</code>) with <code>clean_paste</code> in <code>install.sh</code>.</li>
+<li>Set <code>ANTHROPIC_SMALL_FAST_MODEL</code> and <code>ANTHROPIC_DEFAULT_HAIKU_MODEL</code> for Anthropic-format profiles (such as <code>openrouter</code>).</li>
+</ul>
+
+<h2 id="v0-7-0">0.7.0 — 2026-11-27</h2>
+<ul>
+<li><strong>Live agent activity:</strong> added <code>cloudycloud watch</code>, <code>cloudycloud statusline</code> (for Claude Code's status line), the <code>cloud_agent_activity</code> MCP tool, and a compact live activity strip in the dashboard with coordinator transcript polling.</li>
+<li><strong>Zero-image coordinator starts:</strong> <code>cloudycloud cloud</code> and <code>coordinator start</code> now boot directly from the base template with Remote Control pre-enabled; <code>coordinator image</code> is optional.</li>
+<li><strong>Reusable coordinator Claude accounts:</strong> added <code>cloudycloud accounts ls|rm|sync</code> and <code>--account LABEL</code> so finished coordinator sign-ins are saved, leased per coordinator, and reused across runs while sharing per-account usage limits.</li>
+<li>Improved Instabox background-job output deduplication and automatic retries when an error lands at the end of a merged log.</li>
+</ul>
+
+<h2 id="v0-6-0">0.6.0 — 2026-11-26</h2>
+<ul>
+<li><strong>Isolated command execution:</strong> added <code>cloudycloud exec</code> and the <code>cloud_exec</code> MCP tool to run literal argv commands in a fresh Linux sandbox with no model or GitHub credentials.</li>
+<li><strong>CLI run and resume:</strong> added <code>cloudycloud run</code> and <code>cloudycloud resume RUN-ID</code> alongside named sessions (<code>mcp-server --session NAME</code>) so separate connections can reconnect to active or cached runs.</li>
+<li><strong>Per-coordinator login and peer messaging:</strong> each cloud coordinator signs in to Claude independently via <code>cloudycloud coordinator login NAME [--code CODE]</code>, and coordinators on the same Claude account can coordinate through <code>ListAgents</code> / <code>SendMessage</code>.</li>
+</ul>
+
+<h2 id="v0-5-0">0.5.0 — 2026-11-26</h2>
+<ul>
+<li><strong>Multi-provider routing and failover:</strong> added ordered <code>CLOUDY_CLOUD_PROVIDERS</code> selection with strict credential-model boundaries (proxy-only providers vs. consented token-on-box providers) and automatic failover on eligible creation failures.</li>
+<li><strong>Recovery and introspection:</strong> added <code>cloud_agent_recover</code> (checkpoint recovery across eligible providers), <code>cloud_agent_explain</code>, and <code>cloud_agent_capabilities</code>.</li>
+<li>Added uncertain-creation reconciliation, provider-qualified machine selectors (<code>provider:id</code>), complete-inventory safety checks before deletes, and retention of uncommitted worker files on failed turns.</li>
+</ul>
+
+<h2 id="v0-4-0">0.4.0 — 2026-11-23</h2>
+<ul>
+<li><strong>One-command cloud sessions:</strong> added <code>cloudycloud cloud</code> to start or reattach to a cloud coordinator for the current GitHub repository and branch in one step.</li>
+<li><strong>Dotenv bridging:</strong> added repeatable <code>--env FILE</code> (and <code>CLOUDY_CLOUD_ENV_FILES</code>) to pass environment variables to coordinators as proxy secrets or, with explicit consent, literal values in <code>env.local</code>.</li>
+</ul>
+
+<h2 id="v0-3-0">0.3.0 — 2026-11-23</h2>
+<ul>
+<li><strong>New sandbox providers:</strong> added experimental <code>boat</code> (boat.dev VMs), <code>e2b</code> (E2B Firecracker microVMs), and <code>microsandbox</code> (local microVMs with <code>CLOUDY_CLOUD_EGRESS_ALLOW</code> egress allowlists).</li>
+<li><strong>New commands and skills:</strong> added <code>cloudycloud machines</code> (<code>ls</code> and <code>stop</code>), standalone <code>cloudycloud mcp-server --repo PATH</code>, the <code>cloud-dev</code> skill, and Remote Control links + terminal QR codes on coordinator start and status.</li>
+<li><strong>Security hardening:</strong> isolated the <code>npx</code> fallback in a clean temp directory with an allowlisted environment (preventing malicious repo <code>.npmrc</code> execution), hardened self-hosted consent isolation, and completed a code-to-docs audit.</li>
+</ul>
+
+<h2 id="v0-2-0">0.2.0 — 2026-11-18</h2>
+<ul>
+<li><strong>Multi-agent hosts and workers:</strong> added <code>cloudycloud codex</code>, <code>cloudycloud opencode</code>, <code>cloudycloud pi</code>, and <code>cloudycloud free-pi</code> main sessions, plus <code>codex</code>, <code>codex-chatgpt</code>, <code>codex-openrouter</code>, and <code>opencode-*</code> worker profiles.</li>
+<li><strong>Agent-neutral setup:</strong> setup now detects installed agents, supports <code>--default-profile</code>, and no longer requires a Claude token for non-Claude workflows.</li>
+<li><strong>Autofix and worker controls:</strong> added opt-in <code>autofix: true</code> PR/CI fix loops (with trusted-author review filtering), <code>base</code>, <code>issue</code>, <code>preview_port</code>, <code>fallback</code>, <code>preflight</code>, and <code>cloudycloud branches prune</code>.</li>
+<li>Switched Claude workers to a single merged, owner-only MCP config with <code>--strict-mcp-config</code> so repo <code>.mcp.json</code> files are never loaded unexpectedly.</li>
+</ul>
+
+<h2 id="v0-1-4">0.1.4 — 2026-11-16</h2>
+<ul>
+<li><strong>Machine kinds:</strong> added the <code>machine</code> parameter on <code>cloud_agent</code> (<code>linux</code>, <code>android</code>, <code>gpu</code>, <code>omarchy</code>, <code>macos</code>) with explicit cost consent via <code>CLOUDY_CLOUD_ALLOW_MACHINE_KINDS</code>.</li>
+<li><strong>Inspect and interact with machines:</strong> added <code>cloudycloud shell</code> (interactive shell or one-off command) and <code>cloudycloud display</code> (view-only or interactive desktop links and PNG screenshots).</li>
+<li>Enabled cloud coordinator setup directly on npm installs (no git clone required).</li>
+</ul>
+
+<h2 id="v0-1-3">0.1.3 — 2026-11-16</h2>
+<ul>
+<li><strong>Self-hosted provider:</strong> added Docker/Podman containers on your own machine over SSH (<code>cloudycloud setup --provider self-hosted</code> and <code>cloudycloud doctor</code>).</li>
+<li><strong>Proxy secrets for all model keys:</strong> moved Claude tokens, provider keys, and coordinator Instabox keys into Instabox proxy secrets (<code>CLOUDY_CLOUD_PROXY_SECRETS</code>) and refused plain keys on Instabox machines.</li>
+<li>Added <code>cloudycloud protect</code> to create a no-bypass GitHub branch ruleset, live stream inspection and <code>--prune</code> in the dashboard, and the <code>omp</code> (oh-my-pi) worker harness.</li>
+</ul>
+
+<h2 id="v0-1-2">0.1.2 — 2026-11-10</h2>
+<ul>
+<li><strong>Opt-in MCP server sharing:</strong> added <code>cloudycloud mcp add|ls|rm</code> to share selected remote HTTPS, <code>npx</code>, or <code>uvx</code> MCP servers with cloud workers using <code>MCP_&lt;NAME&gt;_TOKEN</code> proxy secrets (or confirmed <code>--allow-literal</code>).</li>
+<li>Polished coordinator CLI output and expanded the README and documentation site.</li>
+</ul>
+
+<h2 id="v0-1-1">0.1.1 — 2026-11-09</h2>
+<ul>
+<li>Added <code>cloudycloud --help</code> and <code>--version</code>, documented <code>npx -y cloudycloud setup</code> and non-interactive <code>-p</code> usage with <code>--allowedTools</code>, and added automatic detection and cleanup of legacy <code>cloudy-cloud</code> global links during install.</li>
+</ul>
+
+<h2 id="v0-1-0">0.1.0 — 2026-11-09</h2>
+<ul>
+<li>Initial public release of <code>cloudycloud</code> on npm.</li>
+<li>Run Claude Code subagents on isolated Instabox cloud machines with per-agent <code>cloudy-cloud/&lt;id&gt;</code> GitHub branches, MCP 2026-07-28 task progress (<code>/tasks</code>) and <code>cloud_agent_wait</code> fallback.</li>
+<li>Included open-model worker profiles (<code>glm</code>, <code>deepseek</code>, <code>particle</code>, <code>openrouter</code>, and <code>pi-*</code>), nested and cloud coordinators, the local read-only dashboard (<code>cloudycloud dashboard</code>), <code>cloudycloud open</code> port forwarding and sharing, detached cleanup reaper, server-side delete deadlines, and the <code>cloud-fleet</code> skill.</li>
+</ul>
+    </article>
+    <nav class="pn" aria-label="Previous and next page">
+<a class="prev" href="glossary.html"><small>Previous</small><span>Glossary</span></a>
+    </nav>
+  </main>
+  <aside class="toc" id="toc" aria-label="On this page">
+    <p class="toc-h">On this page</p>
+    <ul id="toc-list"></ul>
+  </aside>
+</div>
+<footer class="foot">
+  <span>cloudycloud.tech</span>
+  <span>Not affiliated with Anthropic.</span>
+</footer>
+<div class="sr" id="live" aria-live="polite"></div>
+<script src="docs.js"></script>
+</body>
+</html>

@@ -23,6 +23,7 @@ Each page below also has its text as Markdown at its URL with `.html` replaced b
 - [FAQ](https://cloudycloud.tech/docs/faq.md): Short answers about what Cloudy Cloud does, what it needs, what it keeps and how to remove it.
 - [Glossary](https://cloudycloud.tech/docs/glossary.md): The terms used in the Cloudy Cloud docs, such as subagent, worker, coordinator, profile and delete deadline.
 - [Troubleshooting, security and FAQ](https://cloudycloud.tech/docs/troubleshooting.md): Fix common errors, see which credentials reach the cloud, and read answers to common questions.
+- [Changelog](https://cloudycloud.tech/docs/changelog.md): Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.
 
 ## Optional
 
