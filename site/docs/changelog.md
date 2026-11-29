@@ -6,6 +6,14 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
 
+## 0.7.3 — 2026-11-29
+
+- **Security & adversarial fuzzing fixes:** added an adversarial fuzz suite (`test/fuzz-adversarial.test.mjs`) and fixed 7 edge cases caught across the codebase.
+- Blocked case-variant `npm_config_*` variables in the dotenv bridge (`src/env-bridge.mjs`).
+- Blocked cloud metadata (`169.254.0.0/16`), CGNAT (`100.64.0.0/10`), `0.0.0.0/8`, `*.localhost`, and private IPv6 ranges in MCP URL validation (`src/mcpsync.mjs`), plus octal/hex/shorthand IPv4 and `*.localhost` bypasses in microsandbox egress validation (`src/providers/microsandbox.mjs`).
+- Replaced recursive JSON string redaction with an iterative walker (`src/stream.mjs`) so deeply nested JSON cannot overflow the stack and leak unicode-escaped secrets.
+- Stripped ANSI escapes before matching coordinator pane states (`src/pane-state.mjs`), fixed sticky `listIncomplete` recovery in multi-provider routing (`src/providers/index.mjs`), and canonicalized symlinked repo roots in `resolveWorkspace` (`src/run-subagent.mjs`).
+
 ## 0.7.2 — 2026-11-28
 
 - Completed a two-pass documentation and CLI help audit across the README, runbook, skills, built-in `--help` screens, and docs site.
