@@ -79,7 +79,7 @@ It shows what it will do and asks first (`--yes` answers for you). It uses your 
 
 If it stops: run `gh auth login` when `gh` is not signed in; ask a repo admin to run it when you are not one; a private repo on a plan without rulesets needs GitHub Pro or Team, or classic branch protection with "Do not allow bypassing the above settings".
 
-### 2.4 First run
+### 2.4.1 First run
 
 The repo you work in needs a GitHub `origin` that your token can push to:
 

@@ -174,8 +174,8 @@ cloudycloud open &lt;agent-id-or-machine&gt; &lt;port&gt; --unshare</code></pre>
 <thead><tr><th>Argument or flag</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>&lt;port&gt;</code></td><td>A port from 1 to 65535 on the machine. Write <code>LOCAL:REMOTE</code> to use a different port on your computer (not allowed with <code>--share</code> or <code>--unshare</code>).</td></tr>
-<tr><td><code>--share</code></td><td>Publish a private link, with a token in the URL, instead of a tunnel. Anyone who has the link can open the app until the machine is deleted or you unshare it. It never publishes publicly.</td></tr>
-<tr><td><code>--unshare</code></td><td>Remove the link for that port. Cannot be combined with <code>--share</code>.</td></tr>
+<tr><td><code>--share</code></td><td>Publish a share link instead of a tunnel (private link on Instabox, token-gated on Boat, public URL on E2B). Anyone with the link can open the app until the machine is deleted or you unshare it.</td></tr>
+<tr><td><code>--unshare</code></td><td>Remove the link for that port (where supported by the provider). Cannot be combined with <code>--share</code>.</td></tr>
 </tbody>
 </table>
 <p>Example:</p>
@@ -364,7 +364,7 @@ cloudycloud mcp rm NAME</code></pre>
 <tr><td><code>preflight</code></td><td>boolean</td><td>no</td><td><code>true</code></td><td>Set <code>false</code> to skip the one-token provider check that runs before the machine is created.</td></tr>
 <tr><td><code>subagent_type</code></td><td>string</td><td>no</td><td>none</td><td>The name of an agent to run, passed to Claude Code as <code>--agent</code> (Claude Code workers only). It may contain only letters, digits and <code>. _ : -</code>.</td></tr>
 <tr><td><code>issue</code></td><td>string</td><td>no</td><td>none</td><td>A GitHub issue in this repo's origin: a number like <code>"12"</code>, or a URL like <code>https://github.com/&lt;owner&gt;/&lt;repo&gt;/issues/&lt;n&gt;</code>. The title and body are fetched on your computer with <code>gh</code> and quoted into the prompt as untrusted text. The branch is <code>cloudy-cloud/issue-&lt;n&gt;-&lt;id&gt;</code>, and an autofix pull request body says <code>Fixes #&lt;n&gt;</code>, so merging it closes the issue. Workers only; needs <code>gh</code> signed in.</td></tr>
-<tr><td><code>preview_port</code></td><td>integer</td><td>no</td><td>none</td><td>A port from 1 to 65535 (a digit string also works) where the worker's app is already running on its machine. After a turn that pushed, a share link is published, the same as <code>cloudycloud open &lt;id&gt; &lt;port&gt; --share</code>, and the result shows <code>Preview: &lt;url&gt;</code>. The link is never posted to a pull request. Anyone with the link can open the app until the machine is deleted. Needs a provider that supports published links (Instabox); if publishing fails, the turn still succeeds and the result gives the manual command.</td></tr>
+<tr><td><code>preview_port</code></td><td>integer</td><td>no</td><td>none</td><td>A port from 1 to 65535 (a digit string also works) where the worker's app is already running on its machine. After a turn that pushed, a share link is published, the same as <code>cloudycloud open &lt;id&gt; &lt;port&gt; --share</code>, and the result shows <code>Preview: &lt;url&gt;</code>. The link is never posted to a pull request. Anyone with the link can open the app until the machine is deleted. Needs a provider that supports published links (Instabox, Boat or E2B; E2B URLs are public); if publishing fails, the turn still succeeds and the result gives the manual command.</td></tr>
 </tbody>
 </table>
 <p>When <code>~/.config/cloudy-cloud/mcp.json</code> holds at least one valid server, a Claude Code subagent (not a pi, omp, Codex or opencode worker) starts with <code>--mcp-config</code> for that file and <code>--strict-mcp-config</code>, so a repo's own <code>.mcp.json</code> is not loaded on the machine. pi, omp, Codex and opencode workers get the same servers in their own config files. The reply ends with an <code>MCP servers:</code> line. See <a href="mcp.html">MCP servers for subagents</a>.</p>
@@ -537,7 +537,7 @@ cloudycloud mcp rm NAME</code></pre>
 <tr><td><code>NO_COLOR</code>, <code>CLICOLOR=0</code>, <code>TERM=dumb</code></td><td>unset</td><td>Any of these turns off colour and the animated setup display. Output is plain text with the same messages.</td></tr>
 </tbody>
 </table>
-<div class="note"><p>You can set <code>CLOUDY_CLOUD_STARTS_PER_MIN</code>, <code>CLOUDY_CLOUD_MAX_INSTABOX_CALLS</code>, <code>CLOUDY_CLOUD_WORKER_HOURS</code>, <code>CLOUDY_CLOUD_TURN_MINUTES</code>, <code>CLOUDY_CLOUD_MAX_DEPTH</code>, <code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code>, <code>CLOUDY_CLOUD_PROXY_SECRETS</code> and <code>CLOUDY_CLOUD_APT_PACKAGES</code> in the config file as well as in the environment.</p></div>
+<div class="note"><p>You can set the keys and <code>CLOUDY_CLOUD_*</code> settings listed above in <code>~/.config/cloudy-cloud/env</code> as well as in the environment; environment variables take precedence.</p></div>
 
 <h3 id="files">Files</h3>
 <table>
