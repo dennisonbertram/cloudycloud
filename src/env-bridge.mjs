@@ -66,7 +66,7 @@ const DENIED_PREFIX = ['TMUX', 'LD_', 'DYLD_', 'NODE_', 'GIT_', 'SSH_', 'CLOUDY_
   'XDG_', 'INSTABOX_', 'npm_config_', 'NPM_CONFIG_', 'PYTHON', 'RUBY', 'PERL5', 'CURL_', 'SSL_CERT_', 'TERM'];
 // The proxy variables in any letter case: HTTP_PROXY, http_proxy, Https_Proxy, ...
 const DENIED_CASELESS = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY']);
-const deniedName = (name) => DENIED_EXACT.has(name) || DENIED_CASELESS.has(name.toUpperCase()) || DENIED_PREFIX.some((p) => name.startsWith(p));
+const deniedName = (name) => DENIED_EXACT.has(name) || DENIED_CASELESS.has(name.toUpperCase()) || name.toLowerCase().startsWith('npm_config_') || DENIED_PREFIX.some((p) => name.startsWith(p));
 
 // The consent file: { origins: { <origin url>: { NAME: <sha256 of the consented value> } } } — a name is
 // remembered together with a hash of the value it was consented for, never the value itself; a changed

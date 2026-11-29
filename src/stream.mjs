@@ -119,7 +119,32 @@ export function normalise(source, { harness = 'claude', turn, from = 0, seq = 0,
 
 export const streamsDir = (env = process.env) => env.CLOUDY_CLOUD_STREAMS || process.env.CLOUDY_CLOUD_STREAMS || join(homedir(), '.config/cloudy-cloud/streams');
 
-const mapStrings = (v, f) => (typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map((x) => mapStrings(x, f)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [f(k), mapStrings(x, f)])) : v);
+// Iterative string redactor: handles arbitrarily deep JSON without overflowing the call stack and falling back to raw unparsed text.
+function mapStrings(root, f) {
+  if (typeof root === 'string') return f(root);
+  if (!root || typeof root !== 'object') return root;
+  const out = Array.isArray(root) ? new Array(root.length) : {};
+  const stack = [[root, out]];
+  while (stack.length) {
+    const [src, dst] = stack.pop();
+    if (Array.isArray(src)) {
+      for (let i = 0; i < src.length; i++) {
+        const x = src[i];
+        if (typeof x === 'string') dst[i] = f(x);
+        else if (x && typeof x === 'object') { const child = Array.isArray(x) ? new Array(x.length) : {}; dst[i] = child; stack.push([x, child]); }
+        else dst[i] = x;
+      }
+    } else {
+      for (const [k, x] of Object.entries(src)) {
+        const nk = f(k);
+        if (typeof x === 'string') dst[nk] = f(x);
+        else if (x && typeof x === 'object') { const child = Array.isArray(x) ? new Array(x.length) : {}; dst[nk] = child; stack.push([x, child]); }
+        else dst[nk] = x;
+      }
+    }
+  }
+  return out;
+}
 // One raw line, redacted. A JSON line is redacted string by string, so it stays valid JSON.
 export function redactLine(line, scrub = (s) => s) {
   const f = (s) => redactText(scrub(s));

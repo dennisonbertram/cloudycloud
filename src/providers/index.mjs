@@ -160,7 +160,7 @@ export function combine(providers) {
     return rows;
   };
   const route = async (id) => {
-    let p = forMachine(id);
+    let p = listIncomplete ? undefined : forMachine(id);
     if (!p) {
       const errors = [];
       await list({ purpose: 'cloudy-cloud' }, { onError: (e) => errors.push(e) });

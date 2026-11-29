@@ -96,7 +96,11 @@ export function createProvider(env = process.env, deps = {}) {
     };
   }
 
-  const writeEnv = (sb, vars) => sb.files.write(SECRETS, Object.entries(vars).map(([k, v]) => `${k}=${q(v)}\n`).join(''));
+  const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  const writeEnv = (sb, vars) => sb.files.write(SECRETS, Object.entries(vars).map(([k, v]) => {
+    if (!ENV_NAME.test(k)) throw fail('invalid_env', `Refusing unsafe environment variable name for container: ${k}`);
+    return `${k}=${q(v)}\n`;
+  }).join(''));
 
   const api = {
     name: 'self-hosted',

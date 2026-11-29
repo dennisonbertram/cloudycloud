@@ -75,6 +75,15 @@
 <h1>Changelog</h1>
 <p class="lede">Every published release of <a href="https://www.npmjs.com/package/cloudycloud"><code>cloudycloud</code> on npm</a>. Upgrade anytime with <code>npm install -g cloudycloud@latest</code>.</p>
 
+<h2 id="v0-7-3">0.7.3 — 2026-11-29</h2>
+<ul>
+<li><strong>Security &amp; adversarial fuzzing fixes:</strong> added an adversarial fuzz suite (<code>test/fuzz-adversarial.test.mjs</code>) and fixed 7 edge cases caught across the codebase.</li>
+<li>Blocked case-variant <code>npm_config_*</code> variables in the dotenv bridge (<code>src/env-bridge.mjs</code>).</li>
+<li>Blocked cloud metadata (<code>169.254.0.0/16</code>), CGNAT (<code>100.64.0.0/10</code>), <code>0.0.0.0/8</code>, <code>*.localhost</code>, and private IPv6 ranges in MCP URL validation (<code>src/mcpsync.mjs</code>), plus octal/hex/shorthand IPv4 and <code>*.localhost</code> bypasses in microsandbox egress validation (<code>src/providers/microsandbox.mjs</code>).</li>
+<li>Replaced recursive JSON string redaction with an iterative walker (<code>src/stream.mjs</code>) so deeply nested JSON cannot overflow the stack and leak unicode-escaped secrets.</li>
+<li>Stripped ANSI escapes before matching coordinator pane states (<code>src/pane-state.mjs</code>), fixed sticky <code>listIncomplete</code> recovery in multi-provider routing (<code>src/providers/index.mjs</code>), and canonicalized symlinked repo roots in <code>resolveWorkspace</code> (<code>src/run-subagent.mjs</code>).</li>
+</ul>
+
 <h2 id="v0-7-2">0.7.2 — 2026-11-28</h2>
 <ul>
 <li>Completed a two-pass documentation and CLI help audit across the README, runbook, skills, built-in <code>--help</code> screens, and docs site.</li>
