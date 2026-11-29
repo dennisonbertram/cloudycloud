@@ -182,6 +182,7 @@ Usage: cloudy-cloud [command] [options]
   setup --default-profile NAME  Choose the default worker profile
   exec --repo PATH -- COMMAND [ARG ...]  Run a command on a temporary machine
   run --repo PATH [--profile NAME] -- PROMPT  Run one worker to completion
+  resume RUN-ID           Read a finished run result or reconnect to an active run
   cloud [options]         Start a cloud coordinator and attach to it
   coordinator             Manage always-on cloud coordinators
   accounts ls|rm|sync     Manage the saved Claude accounts coordinators use

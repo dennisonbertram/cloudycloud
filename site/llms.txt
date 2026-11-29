@@ -2,7 +2,7 @@
 
 > Cloudy Cloud is open-source software (MIT license, install with npx cloudycloud setup) that gives coding agents MCP tools for running workers in separate sandbox workspaces and Git branches.
 
-Cloudy Cloud is open source under the MIT license. The npm package is `cloudycloud` (version 0.6.0). Install and set up with `npx cloudycloud setup`. The code is at https://github.com/dennisonbertram/cloudycloud. You need an account with a configured cloud sandbox provider, credentials for the worker profiles you use, a GitHub repo you can push to, and Node.js 20 or later. Cloudy Cloud has no price of its own; you pay your own providers. A hosted version is coming.
+Cloudy Cloud is open source under the MIT license. The npm package is `cloudycloud` (version 0.7.2). Install and set up with `npx cloudycloud setup`. The code is at https://github.com/dennisonbertram/cloudycloud. You need an account with a configured cloud sandbox provider, credentials for the worker profiles you use, a GitHub repo you can push to, and Node.js 20 or later. Cloudy Cloud has no price of its own; you pay your own providers. A hosted version is coming.
 
 Each page below also has its text as Markdown at its URL with `.html` replaced by `.md`. [llms-full.txt](https://cloudycloud.tech/llms-full.txt) holds all of them in one file.
 
@@ -14,15 +14,16 @@ Each page below also has its text as Markdown at its URL with `.html` replaced b
 - [Models and keys](https://cloudycloud.tech/docs/models.md): Choose the agent and model for a subagent (Claude Code, pi, oh-my-pi, Codex or opencode) and set up the keys each one needs.
 - [Coordinators and fleets](https://cloudycloud.tech/docs/fleets.md): Run a cloud coordinator that manages many workers, and the limits that apply.
 - [Dashboard and app previews](https://cloudycloud.tech/docs/dashboard.md): Watch your cloud agents in a local web page and open apps running on their machines.
-- [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.md): Choose which of your MCP servers cloud subagents get with cloudy-cloud mcp add, what is allowed, and how tokens stay in Instabox.
+- [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.md): Choose which of your MCP servers cloud subagents get with cloudycloud mcp add, what is allowed, and how tokens stay in Instabox.
 - [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.md): Run Cloudy Cloud subagents in Docker containers on a Mac or Linux computer you own, reached over SSH or Tailscale.
 
 ## Reference
 
-- [Command and tool reference](https://cloudycloud.tech/docs/reference.md): Every cloudy-cloud command, MCP tool, option and environment variable.
+- [Command and tool reference](https://cloudycloud.tech/docs/reference.md): Every cloudycloud command, MCP tool, option and environment variable.
 - [FAQ](https://cloudycloud.tech/docs/faq.md): Short answers about what Cloudy Cloud does, what it needs, what it keeps and how to remove it.
 - [Glossary](https://cloudycloud.tech/docs/glossary.md): The terms used in the Cloudy Cloud docs, such as subagent, worker, coordinator, profile and delete deadline.
 - [Troubleshooting, security and FAQ](https://cloudycloud.tech/docs/troubleshooting.md): Fix common errors, see which credentials reach the cloud, and read answers to common questions.
+- [Changelog](https://cloudycloud.tech/docs/changelog.md): Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.
 
 ## Optional
 

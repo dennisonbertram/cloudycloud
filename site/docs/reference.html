@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Command and tool reference · Cloudy Cloud docs</title>
-<meta name="description" content="Every cloudy-cloud command, MCP tool, option and environment variable.">
+<meta name="description" content="Every cloudycloud command, MCP tool, option and environment variable.">
 <!--seo-->
 <link rel="canonical" href="https://cloudycloud.tech/docs/reference.html">
 <link rel="alternate" type="text/markdown" href="reference.md">
 <meta property="og:site_name" content="Cloudy Cloud">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Command and tool reference · Cloudy Cloud docs">
-<meta property="og:description" content="Every cloudy-cloud command, MCP tool, option and environment variable.">
+<meta property="og:description" content="Every cloudycloud command, MCP tool, option and environment variable.">
 <meta property="og:url" content="https://cloudycloud.tech/docs/reference.html">
 <meta property="og:image" content="https://cloudycloud.tech/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -20,8 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
 <meta name="twitter:title" content="Command and tool reference · Cloudy Cloud docs">
-<meta name="twitter:description" content="Every cloudy-cloud command, MCP tool, option and environment variable.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Command and tool reference","description":"Every cloudy-cloud command, MCP tool, option and environment variable.","url":"https://cloudycloud.tech/docs/reference.html","mainEntityOfPage":"https://cloudycloud.tech/docs/reference.html","inLanguage":"en","dateModified":"2026-11-09","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<meta name="twitter:description" content="Every cloudycloud command, MCP tool, option and environment variable.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Command and tool reference","description":"Every cloudycloud command, MCP tool, option and environment variable.","url":"https://cloudycloud.tech/docs/reference.html","mainEntityOfPage":"https://cloudycloud.tech/docs/reference.html","inLanguage":"en","dateModified":"2026-11-28","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"}
 ,{"@type":"ListItem","position":3,"name":"Command and tool reference","item":"https://cloudycloud.tech/docs/reference.html"}]}</script>
 <!--/seo-->
@@ -67,6 +67,7 @@
         <li><a href="what-is-cloudy-cloud.html" data-page="what-is-cloudy-cloud">What is Cloudy Cloud?</a></li>
         <li><a href="faq.html" data-page="faq">FAQ</a></li>
         <li><a href="glossary.html" data-page="glossary">Glossary</a></li>
+        <li><a href="changelog.html" data-page="changelog">Changelog</a></li>
       </ul>
     </nav>
   </aside>
@@ -75,70 +76,70 @@
 <h1>Command and tool reference</h1>
 <p class="lede">This page lists Cloudy Cloud's commands, MCP tools, environment variables and local files.</p>
 
-<p>The built-in host commands cover Claude Code (<code>cloudy-cloud</code>), Codex (<code>cloudy-cloud codex</code>), opencode (<code>cloudy-cloud opencode</code>), pi (<code>cloudy-cloud pi</code>) and free-pi (<code>cloudy-cloud free-pi</code>). Other MCP clients can connect through <code>cloudy-cloud mcp-server --repo PATH</code>. The <code>cloud_agent</code> <code>profile</code> argument picks the worker agent: Claude Code, pi, oh-my-pi, Codex or opencode. Live verification differs by client and worker; see <a href="models.html#verified">the status table</a>.</p>
+<p>The built-in host commands cover Claude Code (<code>cloudycloud</code>), Codex (<code>cloudycloud codex</code>), opencode (<code>cloudycloud opencode</code>), pi (<code>cloudycloud pi</code>) and free-pi (<code>cloudycloud free-pi</code>). Other MCP clients can connect through <code>cloudycloud mcp-server --repo PATH</code>. The <code>cloud_agent</code> <code>profile</code> argument picks the worker agent: Claude Code, pi, oh-my-pi, Codex or opencode. Live verification differs by client and worker; see <a href="models.html#verified">the status table</a>.</p>
 
 <h2 id="cli">Command line</h2>
-<p>These commands run on your computer. <code>cloudy-cloud</code> checks the first argument. If it is <code>help</code>, <code>codex</code>, <code>opencode</code>, <code>pi</code>, <code>free-pi</code>, <code>dashboard</code>, <code>open</code>, <code>shell</code>, <code>display</code>, <code>coordinator</code>, <code>cloud</code>, <code>setup</code>, <code>--setup</code>, <code>doctor</code>, <code>protect</code>, <code>machines</code>, <code>branches</code> or <code>mcp-server</code>, it runs that command. <code>mcp ls</code>, <code>mcp add NAME</code>, <code>mcp add NAME --allow-literal</code>, <code>mcp rm NAME</code> and bare <code>mcp</code> (which prints that command's usage) run <a href="#cli-mcp">cloudy-cloud mcp</a>; any other <code>mcp</code> arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example <code>cloudy-cloud ls</code>) is treated as a typo and fails with "is not a command", exit status 2.</p>
+<p>These commands run on your computer. <code>cloudycloud</code> checks the first argument. If it is <code>help</code>, <code>codex</code>, <code>opencode</code>, <code>pi</code>, <code>free-pi</code>, <code>dashboard</code>, <code>open</code>, <code>shell</code>, <code>display</code>, <code>coordinator</code>, <code>cloud</code>, <code>accounts</code>, <code>setup</code>, <code>--setup</code>, <code>doctor</code>, <code>protect</code>, <code>machines</code>, <code>branches</code>, <code>exec</code>, <code>run</code>, <code>resume</code>, <code>watch</code>, <code>statusline</code> or <code>mcp-server</code>, it runs that command. <code>mcp ls</code>, <code>mcp add NAME</code>, <code>mcp add NAME --allow-literal</code>, <code>mcp rm NAME</code> and bare <code>mcp</code> (which prints that command's usage) run <a href="#cli-mcp">cloudycloud mcp</a>; any other <code>mcp</code> arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example <code>cloudycloud ls</code>) is treated as a typo and fails with "is not a command", exit status 2.</p>
 
-<h3 id="cli-session">cloudy-cloud (Claude Code as the main session)</h3>
-<pre><code>cloudy-cloud [claude arguments]</code></pre>
-<p>The package installs the same command under two names, <code>cloudy-cloud</code> and <code>cloudycloud</code>; use either. Without a global install, <code>npx cloudycloud</code> runs the same command. Plain <code>claude</code> is not affected.</p>
+<h3 id="cli-session">cloudycloud (Claude Code as the main session)</h3>
+<pre><code>cloudycloud [claude arguments]</code></pre>
+<p>The package installs the same command under two names, <code>cloudycloud</code> and <code>cloudy-cloud</code>; use either. Without a global install, <code>npx cloudycloud</code> runs the same command. Plain <code>claude</code> is not affected.</p>
 <p>Starts a normal Claude Code session in the current folder. In that session the built-in <code>Agent</code> and <code>Workflow</code> tools are denied, and Claude starts subagents with the cloud tools described <a href="#tools">below</a>. Run it from inside a git repository that has a <code>github.com</code> origin, because each cloud agent pushes its work to a branch there.</p>
-<p>Every argument is passed to <code>claude</code> after the flags that <code>cloudy-cloud</code> adds itself (<code>--mcp-config</code>, <code>--settings</code> and <code>--append-system-prompt</code>). There are no <code>cloudy-cloud</code> flags of its own for a session.</p>
+<p>Every argument is passed to <code>claude</code> after the flags that <code>cloudycloud</code> adds itself (<code>--mcp-config</code>, <code>--settings</code> and <code>--append-system-prompt</code>). There are no <code>cloudycloud</code> flags of its own for a session.</p>
 <p>Before it starts Claude, the command checks three things:</p>
 <ul>
-<li>It needs an Instabox API key (from the environment or the config file) and a Claude token or Anthropic API key in the config file. If one is missing, it tells you. In a terminal it offers to run <code>cloudy-cloud setup</code> now. Outside a terminal it exits with status 1.</li>
+<li>It needs an Instabox API key (from the environment or the config file) and a Claude token or Anthropic API key in the config file. If one is missing, it tells you. In a terminal it offers to run <code>cloudycloud setup</code> now. Outside a terminal it exits with status 1.</li>
 <li>If the folder is not a git repository, it prints a warning that subagents cannot start.</li>
 <li>If the repository has no <code>github.com</code> origin, it prints a warning that subagents cannot push their work.</li>
 </ul>
 <p>Example:</p>
-<pre><code>cloudy-cloud --model opus</code></pre>
+<pre><code>cloudycloud --model opus</code></pre>
 <p>It also sets <code>MCP_TOOL_TIMEOUT</code> to 1800000 (30 minutes) unless you already set it.</p>
 
-<h3 id="cli-hosts">cloudy-cloud codex, opencode, pi and free-pi</h3>
-<pre><code>cloudy-cloud codex [codex arguments]
-cloudy-cloud opencode [opencode arguments]
-cloudy-cloud pi [pi arguments]
-cloudy-cloud free-pi [free-pi-cli arguments]</code></pre>
-<p>Each command starts another coding agent as your main session, with the same cloud tools. Every argument after the subcommand goes to that agent. They are subcommands, not a flag, because Claude Code already has its own <code>--agent</code> option. None of them needs a Claude token to start, and setup does not ask for one unless you choose claude. They check only that the Instabox key (or the self-hosted settings) is saved, and run from inside a git repository with a <code>github.com</code> origin like <code>cloudy-cloud</code>. Workers run Claude Code unless <code>cloud_agent</code> gets a <code>profile</code>, so when no Claude token is saved, the command prints the profile to pass (for example <code>codex</code>) and tells the agent to pass it. To install an agent first, use the command in the third column.</p>
+<h3 id="cli-hosts">cloudycloud codex, opencode, pi and free-pi</h3>
+<pre><code>cloudycloud codex [codex arguments]
+cloudycloud opencode [opencode arguments]
+cloudycloud pi [pi arguments]
+cloudycloud free-pi [free-pi-cli arguments]</code></pre>
+<p>Each command starts another coding agent as your main session, with the same cloud tools. Every argument after the subcommand goes to that agent. They are subcommands, not a flag, because Claude Code already has its own <code>--agent</code> option. None of them needs a Claude token to start, and setup does not ask for one unless you choose claude. They check only that the Instabox key (or the self-hosted settings) is saved, and run from inside a git repository with a <code>github.com</code> origin like <code>cloudycloud</code>. Workers run Claude Code unless <code>cloud_agent</code> gets a <code>profile</code>, so when no Claude token is saved, the command prints the profile to pass (for example <code>codex</code>) and tells the agent to pass it. To install an agent first, use the command in the third column.</p>
 <table>
 <thead><tr><th>Command</th><th>How the tools are added</th><th>If the agent is missing</th><th>Checked live</th></tr></thead>
 <tbody>
-<tr><td><code>cloudy-cloud codex</code></td><td>Codex <code>-c mcp_servers.cloud.*</code> overrides and <code>developer_instructions</code>. <code>~/.codex/config.toml</code> is not edited. The tools keep their names.</td><td>Prints <code>npm install -g @openai/codex</code>. Then sign in with <code>codex login</code>.</td><td>Yes. With codex-cli 0.166.0, <code>cloudy-cloud codex exec</code> listed the six cloud tools.</td></tr>
-<tr><td><code>cloudy-cloud opencode</code></td><td>One <code>OPENCODE_CONFIG_CONTENT</code> value for this session. Your <code>opencode.json</code> is not edited. opencode's own <code>task</code> tool is denied. The tools are named <code>cloud_cloud_agent</code> and so on.</td><td>Prints <code>npm install -g opencode-ai</code>. Then sign in the way you normally do.</td><td>Yes, by the opencode build.</td></tr>
-<tr><td><code>cloudy-cloud pi</code></td><td>A per-session pi extension that registers <code>node src/server.mjs</code> as an MCP server over stdio (the handlers do not run inside pi), and an appended system prompt.</td><td>Runs the pinned <code>@earendil-works/pi-coding-agent@1.5.0</code> with <code>npx</code>. To install it yourself: <code>npm install -g @earendil-works/pi-coding-agent</code>.</td><td>The MCP connection only. No model turn was run.</td></tr>
-<tr><td><code>cloudy-cloud free-pi</code></td><td>Writes a <code>cloudy-cloud</code> entry (a stdio server, <code>node src/server.mjs</code>, with a 1,800 s timeout) into <code>~/.free-pi/agent/mcp.json</code> on every start. Your own <code>cloud</code> entry is not touched. A <code>cloudy-cloud</code> entry that cloudy-cloud did not write is not replaced: remove it with <code>free-pi-cli mcp remove cloudy-cloud</code>.</td><td>Runs the pinned <code>free-pi-cli@0.6.23</code> with <code>npx</code>. To install it yourself: <code>npm install -g free-pi-cli</code>.</td><td><code>mcp list</code> only.</td></tr>
+<tr><td><code>cloudycloud codex</code></td><td>Codex <code>-c mcp_servers.cloud.*</code> overrides and <code>developer_instructions</code>. <code>~/.codex/config.toml</code> is not edited. The tools keep their names.</td><td>Prints <code>npm install -g @openai/codex</code>. Then sign in with <code>codex login</code>.</td><td>Yes. With codex-cli 0.166.0, <code>cloudycloud codex exec</code> listed the six cloud tools.</td></tr>
+<tr><td><code>cloudycloud opencode</code></td><td>One <code>OPENCODE_CONFIG_CONTENT</code> value for this session. Your <code>opencode.json</code> is not edited. opencode's own <code>task</code> tool is denied. The tools are named <code>cloud_cloud_agent</code> and so on.</td><td>Prints <code>npm install -g opencode-ai</code>. Then sign in the way you normally do.</td><td>Yes, by the opencode build.</td></tr>
+<tr><td><code>cloudycloud pi</code></td><td>A per-session pi extension that registers <code>node src/server.mjs</code> as an MCP server over stdio (the handlers do not run inside pi), and an appended system prompt.</td><td>Runs the pinned <code>@earendil-works/pi-coding-agent@1.5.0</code> with <code>npx</code>. To install it yourself: <code>npm install -g @earendil-works/pi-coding-agent</code>.</td><td>The MCP connection only. No model turn was run.</td></tr>
+<tr><td><code>cloudycloud free-pi</code></td><td>Writes a <code>cloudy-cloud</code> entry (a stdio server, <code>node src/server.mjs</code>, with a 1,800 s timeout) into <code>~/.free-pi/agent/mcp.json</code> on every start. Your own <code>cloud</code> entry is not touched. A <code>cloudy-cloud</code> entry that cloudycloud did not write is not replaced: remove it with <code>free-pi-cli mcp remove cloudy-cloud</code>.</td><td>Runs the pinned <code>free-pi-cli@0.6.23</code> with <code>npx</code>. To install it yourself: <code>npm install -g free-pi-cli</code>.</td><td><code>mcp list</code> only.</td></tr>
 </tbody>
 </table>
 <p>The Codex, opencode and pi hosts cannot receive MCP task results, so the session starts agents and then calls <code>cloud_agent_wait</code>. free-pi is a main session only. It cannot be a worker.</p>
 
-<h3 id="cli-help">cloudy-cloud --help and --version</h3>
-<pre><code>cloudy-cloud --help
-cloudy-cloud --version</code></pre>
-<p><code>--help</code> (also <code>-h</code> or <code>help</code>, when it is the only argument) prints Cloudy Cloud's own commands, then points to <code>claude --help</code> for Claude Code's options. <code>cloudy-cloud help &lt;command&gt;</code> and <code>cloudy-cloud &lt;command&gt; --help</code> print one command's help without running it. The host commands are the exception: <code>help codex</code> (or <code>opencode</code>, <code>pi</code>, <code>free-pi</code>) prints a short note, while <code>codex --help</code> starts the host launcher and passes <code>--help</code> to the agent. <code>--version</code> prints the Cloudy Cloud version. With any other arguments, everything goes to Claude Code, for example <code>cloudy-cloud -p "&lt;prompt&gt;" --allowedTools "Bash(git fetch *)"</code>; see <a href="./#no-interactive-ui">Run without the interactive UI</a>.</p>
+<h3 id="cli-help">cloudycloud --help and --version</h3>
+<pre><code>cloudycloud --help
+cloudycloud --version</code></pre>
+<p><code>--help</code> (also <code>-h</code> or <code>help</code>, when it is the only argument) prints Cloudy Cloud's own commands, then points to <code>claude --help</code> for Claude Code's options. <code>cloudycloud help &lt;command&gt;</code> and <code>cloudycloud &lt;command&gt; --help</code> print one command's help without running it. The host commands are the exception: <code>help codex</code> (or <code>opencode</code>, <code>pi</code>, <code>free-pi</code>) prints a short note, while <code>codex --help</code> starts the host launcher and passes <code>--help</code> to the agent. <code>--version</code> prints the Cloudy Cloud version. With any other arguments, everything goes to Claude Code, for example <code>cloudycloud -p "&lt;prompt&gt;" --allowedTools "Bash(git fetch *)"</code>; see <a href="./#no-interactive-ui">Run without the interactive UI</a>.</p>
 
-<h3 id="cli-setup">cloudy-cloud setup</h3>
-<pre><code>cloudy-cloud setup [--more] [--check-only] [--provider instabox|boat|e2b|self-hosted|microsandbox] [--default-profile NAME]</code></pre>
+<h3 id="cli-setup">cloudycloud setup</h3>
+<pre><code>cloudycloud setup [--more] [--check-only] [--provider instabox|boat|e2b|self-hosted|microsandbox] [--default-profile NAME]</code></pre>
 <p>Runs the bundled <code>install.sh</code>, whatever folder you are in. <code>cloudy-cloud --setup</code> does the same, and <code>npx -y cloudycloud setup</code> runs it without installing anything first (<code>-y</code> skips npm's "Ok to proceed?" question). Setup checks your tools, offers to install the <code>cloudy-cloud</code> command (<code>npm install -g cloudycloud</code>, or a link when you run it from a git clone), copies the Cloudy Cloud skills into <code>~/.claude/skills</code>, uses the saved agent list or the agents it finds on your PATH (a fresh install picks <code>claude</code> alone when it is found; it asks which agents you run only when it finds none, and <code>--more</code> asks anyway), and asks for your Instabox key and your GitHub token, plus a Claude token only if you chose claude or want Claude workers and an OpenAI key for codex workers (<code>--more</code> offers it when codex is chosen or installed; plain setup offers it when codex is chosen and no saved credential could start a first worker — a saved Codex login file counts as one, even one a worker would later reject). Plain setup asks for the other model keys only in that same no-credential case; <code>--more</code> adds those steps and the cloud coordinators. Setup exits with status 1 when it ends without any worker credential. If an older <code>cloudy-cloud</code> global command blocks the install, setup offers to replace it (<code>npm rm -g cloudy-cloud</code>, then <code>npm install -g cloudycloud</code>). Run it again to change a key. It needs a terminal because it asks for keys. See <a href="./">Getting started</a>.</p>
 <table>
 <thead><tr><th>Flag</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>--more</code></td><td>Add the optional steps: cloud coordinators, Instabox usage alert emails and the other model keys (<code>PARTICLE_API_KEY</code>, <code>OPENROUTER_API_KEY</code>, <code>OPENAI_API_KEY</code>).</td></tr>
 <tr><td><code>--provider instabox|boat|e2b|self-hosted|microsandbox</code></td><td>Choose the provider to configure. Feature support and credential handling vary by provider; see the provider guides. Any other value is refused.</td></tr>
-<tr><td><code>--default-profile NAME</code></td><td>Save the worker profile to use when a request or <code>cloudy-cloud run</code> does not name one. Claude Code remains the default unless a profile is selected.</td></tr>
+<tr><td><code>--default-profile NAME</code></td><td>Save the worker profile to use when a request or <code>cloudycloud run</code> does not name one. Claude Code remains the default unless a profile is selected.</td></tr>
 <tr><td><code>--check-only</code></td><td>Check the tools, the saved keys and the Instabox usage alert emails (on microsandbox: the <code>msb</code> binary, the worker image, the local keys and <code>CLOUDY_CLOUD_EGRESS_ALLOW</code> — an empty exported value with none saved in the env file is reported as unset, even though a worker rejects it), then exit. Does not need a terminal and changes nothing.</td></tr>
 </tbody>
 </table>
 <p>Example:</p>
-<pre><code>cloudy-cloud setup --check-only</code></pre>
+<pre><code>cloudycloud setup --check-only</code></pre>
 
-<h3 id="cli-doctor">cloudy-cloud doctor</h3>
-<pre><code>cloudy-cloud doctor</code></pre>
+<h3 id="cli-doctor">cloudycloud doctor</h3>
+<pre><code>cloudycloud doctor</code></pre>
 <p>Checks the machine that subagents run on when <code>CLOUDY_CLOUD_PROVIDER</code> is <code>self-hosted</code>: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints <code>ok</code>, <code>warn</code> or <code>fail</code> per check with a fix, and exits 1 if any check fails. With another provider it prints a one-line note. See <a href="self-hosted.html#doctor">Run on your own machine</a>.</p>
 
-<h3 id="cli-dashboard">cloudy-cloud dashboard</h3>
-<pre><code>cloudy-cloud dashboard [--demo] [--port N] [--no-open]
-cloudy-cloud dashboard --prune</code></pre>
+<h3 id="cli-dashboard">cloudycloud dashboard</h3>
+<pre><code>cloudycloud dashboard [--demo] [--port N] [--no-open]
+cloudycloud dashboard --prune</code></pre>
 <p>Starts a read-only web page on <code>127.0.0.1</code> that shows your cloud agents, coordinators and the messages between your session and them. It prints a link that contains a random token for this run, and opens it in your browser. Press Ctrl+C to stop it. See <a href="dashboard.html">Dashboard and app previews</a>.</p>
 <table>
 <thead><tr><th>Flag</th><th>Meaning</th></tr></thead>
@@ -150,46 +151,46 @@ cloudy-cloud dashboard --prune</code></pre>
 </tbody>
 </table>
 <p>Example:</p>
-<pre><code>cloudy-cloud dashboard --port 5000 --no-open</code></pre>
+<pre><code>cloudycloud dashboard --port 5000 --no-open</code></pre>
 
-<h3 id="cli-watch">cloudy-cloud watch and statusline</h3>
-<pre><code>cloudy-cloud watch [NAME|ID] [--json]
-cloudy-cloud statusline</code></pre>
+<h3 id="cli-watch">cloudycloud watch and statusline</h3>
+<pre><code>cloudycloud watch [NAME|ID] [--json]
+cloudycloud statusline</code></pre>
 <p><code>watch</code> follows what your running cloud agents do, like <code>tail -f</code>. It prints the current state of each agent when it starts, then one line per new step, each state change, and a warning when a working agent has had no step for 5 minutes. <code>NAME|ID</code> limits it to one agent. <code>--json</code> prints one JSON object per line. Press Ctrl+C to stop. Workers come from the local event log. Coordinators of this installation are read every 10 seconds from the transcript of the Claude session in their <code>claude</code> tmux pane, and only a short summary of each tool call is kept: the tool name, a file path, or the program name of a Bash command. Arguments and URLs are never kept.</p>
-<p><code>statusline</code> prints one line for a Claude Code status line, such as <code>☁ 2 working, 1 blocked · boss: Bash npm · 12s ago</code>, with a count for each state. It reads local files only and prints nothing when no agent runs. Add <code>{ "statusLine": { "type": "command", "command": "cloudy-cloud statusline" } }</code> to your Claude Code settings; cloudy-cloud does not edit them.</p>
+<p><code>statusline</code> prints one line for a Claude Code status line, such as <code>☁ 2 working, 1 blocked · boss: Bash npm · 12s ago</code>, with a count for each state. It reads local files only and prints nothing when no agent runs. Add <code>{ "statusLine": { "type": "command", "command": "cloudycloud statusline" } }</code> to your Claude Code settings; cloudycloud does not edit them.</p>
 
-<h3 id="cli-branches">cloudy-cloud branches</h3>
-<pre><code>cloudy-cloud branches prune [--yes] [--dry-run]</code></pre>
+<h3 id="cli-branches">cloudycloud branches</h3>
+<pre><code>cloudycloud branches prune [--yes] [--dry-run]</code></pre>
 <p>Run it inside your repository. It lists the <code>cloudy-cloud/&lt;8 hex characters&gt;</code> branches on origin (and <code>cloudy-cloud/issue-&lt;n&gt;-&lt;id&gt;</code> branches, for workers started from an issue) and compares each with origin's default branch. A branch that adds no commits to the default branch (it is empty, or already merged) is marked <code>prune</code>. A branch with commits not in the default branch is marked <code>keep</code>. It never touches a branch with another name.</p>
 <p>It is a dry run: nothing is deleted unless you pass <code>--yes</code>. <code>--dry-run</code> forces a dry run even with <code>--yes</code>.</p>
-<pre><code>cloudy-cloud branches prune
-cloudy-cloud branches prune --yes</code></pre>
+<pre><code>cloudycloud branches prune
+cloudycloud branches prune --yes</code></pre>
 
-<h3 id="cli-open">cloudy-cloud open</h3>
-<pre><code>cloudy-cloud open &lt;agent-id-or-machine&gt; &lt;port&gt; [--share]
-cloudy-cloud open &lt;agent-id-or-machine&gt; &lt;port&gt; --unshare</code></pre>
+<h3 id="cli-open">cloudycloud open</h3>
+<pre><code>cloudycloud open &lt;agent-id-or-machine&gt; &lt;port&gt; [--share]
+cloudycloud open &lt;agent-id-or-machine&gt; &lt;port&gt; --unshare</code></pre>
 <p>Reaches an app, such as a dev server, that runs on a cloud machine. The first argument is an agent id, a machine name or a machine id. Use <code>provider:id</code> or <code>provider:name</code> (for example <code>boat:abc123</code>) when selecting a machine across configured providers. A bare id or name is accepted only when it identifies one listed machine; ambiguous targets are refused. The machine must be running.</p>
 <p>With no flag, it opens a private tunnel from <code>http://127.0.0.1:&lt;port&gt;</code> on your computer to that port on the machine. It runs until you press Ctrl-C. Start the app in the background on the machine (for example <code>nohup npm run dev &gt; /tmp/dev.log 2&gt;&amp;1 &amp;</code>), because the foreground processes of a turn end with the turn. The tunnel and any shared link stop when the machine is deleted.</p>
 <table>
 <thead><tr><th>Argument or flag</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>&lt;port&gt;</code></td><td>A port from 1 to 65535 on the machine. Write <code>LOCAL:REMOTE</code> to use a different port on your computer (not allowed with <code>--share</code> or <code>--unshare</code>).</td></tr>
-<tr><td><code>--share</code></td><td>Publish a private link, with a token in the URL, instead of a tunnel. Anyone who has the link can open the app until the machine is deleted or you unshare it. It never publishes publicly.</td></tr>
-<tr><td><code>--unshare</code></td><td>Remove the link for that port. Cannot be combined with <code>--share</code>.</td></tr>
+<tr><td><code>--share</code></td><td>Publish a share link instead of a tunnel (private link on Instabox, token-gated on Boat, public URL on E2B). Anyone with the link can open the app until the machine is deleted or you unshare it.</td></tr>
+<tr><td><code>--unshare</code></td><td>Remove the link for that port (where supported by the provider). Cannot be combined with <code>--share</code>.</td></tr>
 </tbody>
 </table>
 <p>Example:</p>
-<pre><code>cloudy-cloud open 3f9a1c2e 5173</code></pre>
+<pre><code>cloudycloud open 3f9a1c2e 5173</code></pre>
 
-<h3 id="cli-shell">cloudy-cloud shell</h3>
-<pre><code>cloudy-cloud shell &lt;agent-id-or-machine&gt; [-- command [args...]]</code></pre>
+<h3 id="cli-shell">cloudycloud shell</h3>
+<pre><code>cloudycloud shell &lt;agent-id-or-machine&gt; [-- command [args...]]</code></pre>
 <p>Opens an interactive login shell on a cloud machine. With <code>-- command</code> it runs that command, streams its output and exits with the command's exit code. Each argument after <code>--</code> reaches the machine unchanged. Do not put secrets in the command. The first argument works as in <a href="#cli-open">open</a>, and the machine must be running. Without a command it needs a terminal.</p>
-<pre><code>cloudy-cloud shell 3f9a1c2e -- uname -a</code></pre>
+<pre><code>cloudycloud shell 3f9a1c2e -- uname -a</code></pre>
 
-<h3 id="cli-display">cloudy-cloud display</h3>
-<pre><code>cloudy-cloud display &lt;agent-id-or-machine&gt; [--control] [--ttl SECONDS]
-cloudy-cloud display &lt;agent-id-or-machine&gt; --screenshot FILE
-cloudy-cloud display &lt;agent-id-or-machine&gt; --unshare</code></pre>
+<h3 id="cli-display">cloudycloud display</h3>
+<pre><code>cloudycloud display &lt;agent-id-or-machine&gt; [--control] [--ttl SECONDS]
+cloudycloud display &lt;agent-id-or-machine&gt; --screenshot FILE
+cloudycloud display &lt;agent-id-or-machine&gt; --unshare</code></pre>
 <p>Prints a link to the desktop of a <code>linux</code>, <code>android</code>, <code>gpu</code> or <code>macos</code> machine (<code>macos</code> is not verified). The machine argument accepts an agent id, machine name or machine id; use <code>provider:id</code> or <code>provider:name</code> to identify a machine across providers. Bare ids and names must be unambiguous. Only the link goes to standard output. Anyone with the link can see the screen, so do not paste it into a PR, an issue or a report. An <code>omarchy</code> machine has no display. The first desktop start on a <code>gpu</code> machine takes about 2 minutes.</p>
 <table>
 <thead><tr><th>Flag</th><th>Meaning</th></tr></thead>
@@ -202,10 +203,10 @@ cloudy-cloud display &lt;agent-id-or-machine&gt; --unshare</code></pre>
 </tbody>
 </table>
 
-<h3 id="cli-machines">cloudy-cloud machines</h3>
-<pre><code>cloudy-cloud machines [ls]
-cloudy-cloud machines stop &lt;id-or-name&gt;
-cloudy-cloud machines stop --all [--yes]</code></pre>
+<h3 id="cli-machines">cloudycloud machines</h3>
+<pre><code>cloudycloud machines [ls]
+cloudycloud machines stop &lt;id-or-name&gt;
+cloudycloud machines stop --all [--yes]</code></pre>
 <p>Lists Cloudy Cloud machines from the configured providers and can delete one or all of them. On microsandbox, listing also removes expired microVMs as a side effect. In a terminal it prints NAME, PROVIDER, ROLE, STATE, AGE and DELETES; when piped it prints those fields plus STARTED and ID as tab-separated values. Provider listing errors are reported while results from providers that did respond are still shown. It prints <code>No Cloudy Cloud machines running.</code> when none are found.</p>
 <table>
 <thead><tr><th>Argument or flag</th><th>Meaning</th></tr></thead>
@@ -217,8 +218,8 @@ cloudy-cloud machines stop --all [--yes]</code></pre>
 </tbody>
 </table>
 
-<h3 id="cli-protect">cloudy-cloud protect</h3>
-<pre><code>cloudy-cloud protect [owner/repo] [--yes]</code></pre>
+<h3 id="cli-protect">cloudycloud protect</h3>
+<pre><code>cloudycloud protect [owner/repo] [--yes]</code></pre>
 <p>Creates a GitHub ruleset named "cloudy-cloud: protect the default branch" on the default branch: changes need a pull request (zero approvals required), force pushes and branch deletion are refused, and the ruleset has no bypass actors — nobody it covers can push around it, including you and the cloud agents, which push as you. A repo admin can still edit or disable the ruleset in the repo settings. If an equivalent ruleset or classic branch protection already covers the branch, the command says so and changes nothing. It uses your own <code>gh</code> sign-in and you must be a repo admin. Without <code>owner/repo</code> it uses the repo of the current folder. It asks for confirmation first and changes nothing without a yes. On a private repo whose GitHub plan has no rulesets it explains the options (upgrade, make the repo public, or classic branch protection).</p>
 <table>
 <thead><tr><th>Argument or flag</th><th>Meaning</th></tr></thead>
@@ -228,19 +229,19 @@ cloudy-cloud machines stop --all [--yes]</code></pre>
 </tbody>
 </table>
 
-<h3 id="cli-coordinator">cloudy-cloud coordinator</h3>
-<pre><code>cloudy-cloud coordinator image [--forget]
-cloudy-cloud coordinator start NAME --repo URL [--branch B] [--task TEXT | --task-file PATH] [--max-hours N] [--model NAME] [--env FILE]... [--account LABEL] [--json]
-cloudy-cloud coordinator login NAME [--code CODE] [--account LABEL]
-cloudy-cloud coordinator attach NAME
-cloudy-cloud coordinator ls
-cloudy-cloud coordinator status NAME [--json]
-cloudy-cloud coordinator stop NAME
-cloudy-cloud coordinator finish [--force]</code></pre>
+<h3 id="cli-coordinator">cloudycloud coordinator</h3>
+<pre><code>cloudycloud coordinator image [--forget]
+cloudycloud coordinator start NAME --repo URL [--branch B] [--task TEXT | --task-file PATH] [--max-hours N] [--model NAME] [--env FILE]... [--account LABEL] [--json]
+cloudycloud coordinator login NAME [--code CODE] [--account LABEL]
+cloudycloud coordinator attach NAME
+cloudycloud coordinator ls
+cloudycloud coordinator status NAME [--json]
+cloudycloud coordinator stop NAME
+cloudycloud coordinator finish [--force]</code></pre>
 <p>Manages cloud coordinators: long-lived Claude Code sessions that run on their own Instabox machines and start workers there. All subcommands except <code>finish</code> need your Instabox key. With any other first argument, or none, the command prints this usage line. See <a href="fleets.html">Coordinators and fleets</a> for when to use them.</p>
 
 <h4 id="coordinator-image">coordinator image</h4>
-<p>Optional and normally unnecessary: coordinators start from the base template when no image is saved. The command builds a saved image in one run (about 20 minutes). It creates an image machine (or reuses one you already started), installs cloudy-cloud on it, removes <code>~/.claude/.credentials.json</code> on the machine — the image never holds a Claude sign-in, because each coordinator signs in for itself when it starts — then saves a snapshot, stores its id as <code>CLOUDY_CLOUD_COORDINATOR_SNAPSHOT</code> in the config file, and deletes the image machine. It is safe to interrupt: run it again and it resumes the pending snapshot without starting a second one. The server deletes an unsaved image machine after 2 hours. Only one image machine can exist at a time.</p>
+<p>Optional and normally unnecessary: coordinators start from the base template when no image is saved. The command builds a saved image in one run (about 20 minutes). It creates an image machine (or reuses one you already started), installs cloudycloud on it, removes <code>~/.claude/.credentials.json</code> on the machine — the image never holds a Claude sign-in, because each coordinator signs in for itself when it starts — then saves a snapshot, stores its id as <code>CLOUDY_CLOUD_COORDINATOR_SNAPSHOT</code> in the config file, and deletes the image machine. It is safe to interrupt: run it again and it resumes the pending snapshot without starting a second one. The server deletes an unsaved image machine after 2 hours. Only one image machine can exist at a time.</p>
 <table>
 <thead><tr><th>Flag</th><th>Meaning</th></tr></thead>
 <tbody>
@@ -250,7 +251,7 @@ cloudy-cloud coordinator finish [--force]</code></pre>
 </table>
 
 <h4 id="coordinator-start">coordinator start</h4>
-<p>Starts a coordinator named NAME on a new machine from the saved clean image, or from the base template when none is saved. It sends this copy of cloudy-cloud (the checkout — a bundle of its committed state plus tracked uncommitted edits, leaving out files named like credentials, untracked files and staged additions — or the npm package's files), writes the coordinator's key file (mode 600), clones your repository to <code>~/repo</code>, and starts Claude Code in a <code>tmux</code> session called <code>claude</code> through a launcher (<code>~/.config/cloudy-cloud/launch.sh</code>) that runs <code>claude auth login</code> while the coordinator is not signed in, then execs the session with Remote Control under the name NAME. A fresh coordinator waits at the sign-in until you finish it with <code>coordinator login NAME</code> — waiting for sign-in is a normal state and the machine is never deleted for it; on a terminal <code>start</code> attaches you to that pane so you sign in there. The coordinator never pauses. The server deletes its machine after <code>--max-hours</code>. Once signed in you can reach it from claude.ai/code or the Claude app (pick the session named NAME) or from a terminal with <code>coordinator attach</code>. The coordinator's Claude runs with permission checks off, like a worker, and the machine is set up so the bypass-mode confirmation and the folder-trust dialog never appear. If one still waits on a prompt, <code>coordinator ls</code> and <code>coordinator status</code> show it, and you attach and answer it. The first time, attach once and accept any Remote Control prompt.</p>
+<p>Starts a coordinator named NAME on a new machine from the saved clean image, or from the base template when none is saved. It sends this copy of cloudycloud (the checkout — a bundle of its committed state plus tracked uncommitted edits, leaving out files named like credentials, untracked files and staged additions — or the npm package's files), writes the coordinator's key file (mode 600), clones your repository to <code>~/repo</code>, and starts Claude Code in a <code>tmux</code> session called <code>claude</code> through a launcher (<code>~/.config/cloudy-cloud/launch.sh</code>) that runs <code>claude auth login</code> while the coordinator is not signed in, then execs the session with Remote Control under the name NAME. A fresh coordinator waits at the sign-in until you finish it with <code>coordinator login NAME</code> — waiting for sign-in is a normal state and the machine is never deleted for it; on a terminal <code>start</code> attaches you to that pane so you sign in there. The coordinator never pauses. The server deletes its machine after <code>--max-hours</code>. Once signed in you can reach it from claude.ai/code or the Claude app (pick the session named NAME) or from a terminal with <code>coordinator attach</code>. The coordinator's Claude runs with permission checks off, like a worker, and the machine is set up so the bypass-mode confirmation and the folder-trust dialog never appear. If one still waits on a prompt, <code>coordinator ls</code> and <code>coordinator status</code> show it, and you attach and answer it. The first time, attach once and accept any Remote Control prompt.</p>
 <table>
 <thead><tr><th>Argument or flag</th><th>Default</th><th>Meaning</th></tr></thead>
 <tbody>
@@ -266,40 +267,40 @@ cloudy-cloud coordinator finish [--force]</code></pre>
 <tr><td><code>--json</code></td><td>off</td><td>Print one line of JSON with <code>name</code>, <code>machine</code>, <code>remoteControlName</code>, <code>attach</code> and <code>started</code> (<code>true</code>) instead of the usual text. A coordinator waiting for sign-in adds <code>needsLogin</code>, <code>loginUrl</code> (the <code>claude.ai</code>, <code>claude.com</code> or <code>platform.claude.com</code> URL the pane shows — never any other pane text) and <code>next</code>; one on a saved account adds <code>account</code>.</td></tr>
 </tbody>
 </table>
-<p>About 5 seconds after starting the session, the command reads its screen. If it shows a spend or usage limit or an invalid key, the command deletes the machine and fails with that line. If it waits on a trust, MCP approval or Remote Control prompt, the machine stays and the output (and <code>waiting</code> in <code>--json</code>) says to run <code>coordinator attach NAME</code> and accept it. A coordinator waiting at <code>claude auth login</code> is a normal state: the machine stays, the output says to run <code>coordinator login NAME</code>, and once you sign in (in the attached pane, or in your browser plus <code>--code</code>) the session starts. The session runs with <code>--strict-mcp-config</code> and has <code>cloudy-cloud</code> on <code>PATH</code>. If neither <code>--task</code> nor <code>--task-file</code> is given, the coordinator starts without a task. A coordinator always runs Claude Code.</p>
+<p>About 5 seconds after starting the session, the command reads its screen. If it shows a spend or usage limit or an invalid key, the command deletes the machine and fails with that line. If it waits on a trust, MCP approval or Remote Control prompt, the machine stays and the output (and <code>waiting</code> in <code>--json</code>) says to run <code>coordinator attach NAME</code> and accept it. A coordinator waiting at <code>claude auth login</code> is a normal state: the machine stays, the output says to run <code>coordinator login NAME</code>, and once you sign in (in the attached pane, or in your browser plus <code>--code</code>) the session starts. The session runs with <code>--strict-mcp-config</code> and has <code>cloudycloud</code> on <code>PATH</code>. If neither <code>--task</code> nor <code>--task-file</code> is given, the coordinator starts without a task. A coordinator always runs Claude Code.</p>
 <p>Example:</p>
-<pre><code>cloudy-cloud coordinator start docs-fleet --repo https://github.com/OWNER/REPO --task-file task.md --max-hours 8</code></pre>
+<pre><code>cloudycloud coordinator start docs-fleet --repo https://github.com/OWNER/REPO --task-file task.md --max-hours 8</code></pre>
 
-<h4 id="cloud">cloudy-cloud cloud</h4>
-<p><code>cloudy-cloud cloud [--name N] [--branch B] [--max-hours H] [--model M] [--env FILE]... [--account LABEL] [--no-attach] [--json]</code> is the one-command form of <code>coordinator start</code> plus <code>coordinator attach</code>: run inside a git clone whose origin is on github.com, it takes the repo from the origin URL, the branch from the checkout, and names the coordinator an <code>&lt;owner&gt;-&lt;repo&gt;-&lt;branch&gt;-&lt;hash&gt;</code> slug (<code>--name</code> overrides; the 7-character hash of owner/repo@branch always rides along so two different repos — or the same repo on two branches — can never collide, and a slug over 40 characters is truncated keeping the hash). If local <code>&lt;branch&gt;</code> has commits <code>origin/&lt;branch&gt;</code> does not (it is fetched first), or tracked files have uncommitted edits, it warns that the cloud clone comes from GitHub and will not have them — on a terminal it asks <code>Start anyway? [y/N]</code>; off one it refuses and names the push command. Untracked files only warn. It never pushes for you. An already-running coordinator of that name is reattached to (<code>Reattaching to NAME</code>) only when its machine is running and its <code>install</code>, <code>repo</code> and <code>branch</code> labels all match this checkout — a machine whose <code>install</code> label names a different cloudy-cloud installation, or that has no <code>install</code> label at all (made before coordinators carried one), is refused with the conflict named and <code>--name</code> or <code>coordinator attach</code> suggested. <code>--env</code> on a reattach does nothing (env files apply at start only) and says so. Otherwise it starts the coordinator exactly like <code>coordinator start</code> and, on a terminal, attaches; <code>--no-attach</code>, <code>--json</code> or a pipe prints the start output only, which includes the attach command.</p>
+<h4 id="cloud">cloudycloud cloud</h4>
+<p><code>cloudycloud cloud [--name N] [--branch B] [--max-hours H] [--model M] [--env FILE]... [--account LABEL] [--no-attach] [--json]</code> is the one-command form of <code>coordinator start</code> plus <code>coordinator attach</code>: run inside a git clone whose origin is on github.com, it takes the repo from the origin URL, the branch from the checkout, and names the coordinator an <code>&lt;owner&gt;-&lt;repo&gt;-&lt;branch&gt;-&lt;hash&gt;</code> slug (<code>--name</code> overrides; the 7-character hash of owner/repo@branch always rides along so two different repos — or the same repo on two branches — can never collide, and a slug over 40 characters is truncated keeping the hash). If local <code>&lt;branch&gt;</code> has commits <code>origin/&lt;branch&gt;</code> does not (it is fetched first), or tracked files have uncommitted edits, it warns that the cloud clone comes from GitHub and will not have them — on a terminal it asks <code>Start anyway? [y/N]</code>; off one it refuses and names the push command. Untracked files only warn. It never pushes for you. An already-running coordinator of that name is reattached to (<code>Reattaching to NAME</code>) only when its machine is running and its <code>install</code>, <code>repo</code> and <code>branch</code> labels all match this checkout — a machine whose <code>install</code> label names a different cloudycloud installation, or that has no <code>install</code> label at all (made before coordinators carried one), is refused with the conflict named and <code>--name</code> or <code>coordinator attach</code> suggested. <code>--env</code> on a reattach does nothing (env files apply at start only) and says so. Otherwise it starts the coordinator exactly like <code>coordinator start</code> and, on a terminal, attaches; <code>--no-attach</code>, <code>--json</code> or a pipe prints the start output only, which includes the attach command.</p>
 
 <h4 id="env-bridge">Bridged env variables</h4>
-<p><code>coordinator start --env FILE</code> and <code>cloud --env FILE</code> copy variables from a dotenv-style file to the machine (repeatable; the <code>CLOUDY_CLOUD_ENV_FILES</code> comma list in <code>~/.config/cloudy-cloud/env</code> adds more). A variable whose name is already listed in your <code>CLOUDY_CLOUD_PROXY_SECRETS</code> is attached by name like any other custom proxy secret — the bridge never writes provider secrets. Any other variable needs per-repo consent (<code>y</code> for once, <code>a</code> remembered per origin in <code>env-consent.json</code>, which stores a SHA-256 of the value so a changed value asks again) and is then written <code>NAME='value'</code> into <code>~/.config/cloudy-cloud/env.local</code> (mode 600, uploaded through the file route, never a command line) and sourced into the session's environment when tmux starts Claude. Names that could override the machine's own configuration or credentials (<code>PATH</code>, <code>HOME</code>, <code>GIT_*</code>, <code>NODE_*</code>, <code>CLOUDY_CLOUD_*</code>, <code>CLAUDE_*</code>, <code>ANTHROPIC_*</code>, <code>XDG_*</code>, <code>INSTABOX_*</code>, <code>npm_config_*</code>/<code>NPM_CONFIG_*</code>, <code>PYTHON*</code>, <code>RUBY*</code>, <code>PERL5*</code>, <code>JAVA_TOOL_OPTIONS</code>, <code>_JAVA_OPTIONS</code>, <code>HTTP_PROXY</code>/<code>HTTPS_PROXY</code>/<code>ALL_PROXY</code>/<code>NO_PROXY</code> in any case, <code>CURL_*</code>, <code>SSL_CERT_*</code>, <code>REQUESTS_CA_BUNDLE</code>, <code>EDITOR</code>, <code>VISUAL</code>, <code>PAGER</code>, <code>BROWSER</code>, <code>TERM*</code>, <code>TMPDIR</code> and the like) are always refused. On a provider without proxy secrets every variable needs consent. Variables cloudy-cloud already sends are always skipped. The summary names the proxied, copied and skipped variables with reasons, never values; a malformed line is reported by file and line number only, and an unterminated quote ends parsing there — nothing from that line onward is used; without a terminal unconsented variables are skipped.</p>
+<p><code>coordinator start --env FILE</code> and <code>cloud --env FILE</code> copy variables from a dotenv-style file to the machine (repeatable; the <code>CLOUDY_CLOUD_ENV_FILES</code> comma list in <code>~/.config/cloudy-cloud/env</code> adds more). A variable whose name is already listed in your <code>CLOUDY_CLOUD_PROXY_SECRETS</code> is attached by name like any other custom proxy secret — the bridge never writes provider secrets. Any other variable needs per-repo consent (<code>y</code> for once, <code>a</code> remembered per origin in <code>env-consent.json</code>, which stores a SHA-256 of the value so a changed value asks again) and is then written <code>NAME='value'</code> into <code>~/.config/cloudy-cloud/env.local</code> (mode 600, uploaded through the file route, never a command line) and sourced into the session's environment when tmux starts Claude. Names that could override the machine's own configuration or credentials (<code>PATH</code>, <code>HOME</code>, <code>GIT_*</code>, <code>NODE_*</code>, <code>CLOUDY_CLOUD_*</code>, <code>CLAUDE_*</code>, <code>ANTHROPIC_*</code>, <code>XDG_*</code>, <code>INSTABOX_*</code>, <code>npm_config_*</code>/<code>NPM_CONFIG_*</code>, <code>PYTHON*</code>, <code>RUBY*</code>, <code>PERL5*</code>, <code>JAVA_TOOL_OPTIONS</code>, <code>_JAVA_OPTIONS</code>, <code>HTTP_PROXY</code>/<code>HTTPS_PROXY</code>/<code>ALL_PROXY</code>/<code>NO_PROXY</code> in any case, <code>CURL_*</code>, <code>SSL_CERT_*</code>, <code>REQUESTS_CA_BUNDLE</code>, <code>EDITOR</code>, <code>VISUAL</code>, <code>PAGER</code>, <code>BROWSER</code>, <code>TERM*</code>, <code>TMPDIR</code> and the like) are always refused. On a provider without proxy secrets every variable needs consent. Variables cloudycloud already sends are always skipped. The summary names the proxied, copied and skipped variables with reasons, never values; a malformed line is reported by file and line number only, and an unterminated quote ends parsing there — nothing from that line onward is used; without a terminal unconsented variables are skipped.</p>
 <p>A coordinator machine also runs a deadline watchdog in a detached tmux session <code>cc-watchdog</code> (script <code>~/watchdog.sh</code>, log <code>~/watchdog.log</code>), started with <code>CLOUDY_CLOUD_COORDINATOR=1</code> and <code>CLOUDY_CLOUD_DELETE_AT</code> set to the deadline the provider reported for the machine. The deadline reminder reaches the Claude session through a Claude Code command hook (<code>bin/deadline-hook.sh</code>, wired for <code>UserPromptSubmit</code> and <code>PostToolUse</code> in the launcher's <code>--settings</code>): inside the last 30 minutes it emits <code>additionalContext</code> telling the session the delete time and to commit and push to a work branch — the watchdog never types into the session. Starting 5 minutes before deletion until the last minute the watchdog saves leftover work in <code>~/repo</code> every poll: <code>git add -u</code> stages tracked edits only (untracked files are logged by name and count, never staged; files already added to the index are unstaged, logged by name and never committed — a staged credential file must not ride a WIP commit), a <code>WIP: automatic save before the machine is deleted</code> commit is made when needed (a failed commit is retried each poll and never pushed), then the current branch is pushed — done means a clean tree AND <code>HEAD</code> on <code>origin/&lt;branch&gt;</code> (fetched each poll; a failed fetch counts as unpushed). It never pushes to the push remote's default branch (a configured <code>remote.origin.pushurl</code> is asked with <code>git ls-remote --symref &lt;pushurl&gt; HEAD</code>; an unreadable remote means "protected"), to <code>main</code>, <code>master</code> or a <code>release*</code> branch, or while HEAD is detached — protected work goes to <code>cloudy-cloud/wip-&lt;timestamp&gt;</code> instead. It never force-pushes and never deletes anything; after a successful save it keeps polling and saves again only when something new appears, a push rejected at the branch destination is not retried there but lands on a fresh <code>cloudy-cloud/wip-&lt;timestamp&gt;</code>, and work still unsaved at the deadline exits non-zero. On the machine, the coordinator session may also use the built-in <code>Agent</code> tool for small tasks on its own machine; parallel or heavy work still goes to <code>cloud_agent</code>.</p>
 
 <h4 id="coordinator-attach">coordinator attach</h4>
-<p>Opens the coordinator's <code>tmux</code> session over SSH. On a terminal it opens the session itself. When the output is piped it prints <code>cloudy-cloud coordinator attach NAME</code> instead, and you run that in your own terminal. <code>coordinator start</code> and <code>coordinator status</code> show this same command, never the provider's own. It refuses a coordinator whose <code>install</code> label names a different cloudy-cloud installation; a coordinator with no <code>install</code> label (made before coordinators carried one) is still attached by name.</p>
-<pre><code>cloudy-cloud coordinator attach docs-fleet</code></pre>
+<p>Opens the coordinator's <code>tmux</code> session over SSH. On a terminal it opens the session itself. When the output is piped it prints <code>cloudycloud coordinator attach NAME</code> instead, and you run that in your own terminal. <code>coordinator start</code> and <code>coordinator status</code> show this same command, never the provider's own. It refuses a coordinator whose <code>install</code> label names a different cloudycloud installation; a coordinator with no <code>install</code> label (made before coordinators carried one) is still attached by name.</p>
+<pre><code>cloudycloud coordinator attach docs-fleet</code></pre>
 
 <h4 id="coordinator-login">coordinator login</h4>
 <p>Finishes a coordinator's Claude sign-in — each coordinator signs in for itself, and a fresh one waits at <code>claude auth login</code> until this runs. Without <code>--code</code> it attaches to the <code>claude</code> pane so you sign in there; a terminal is required (off one it prints an error pointing at <code>--code</code>), and when the pane shows <code>Login expired</code> or <code>/login</code> it prints <code>Type /login and sign in.</code> first. With <code>--code</code> — the way an agent finishes a sign-in the user did in a browser — it types the code (1–512 characters of letters, digits, <code>#</code>, <code>_</code>, <code>-</code>; anything else is rejected) into the pane's sign-in prompt, presses Enter, and waits up to 60 seconds for <code>claude auth status</code> to report the sign-in. It refuses <code>--code</code> when the pane is not showing the sign-in code prompt. A finished sign-in is saved on the laptop as an account — labeled <code>--account LABEL</code> if given, else the sign-in's email, else <code>account-N</code> — and the next coordinator that takes it starts already signed in; <code>--account LABEL</code> leased by a different coordinator is refused, naming it.</p>
-<pre><code>cloudy-cloud coordinator login docs-fleet
-cloudy-cloud coordinator login docs-fleet --code OK-code_#9</code></pre>
+<pre><code>cloudycloud coordinator login docs-fleet
+cloudycloud coordinator login docs-fleet --code OK-code_#9</code></pre>
 
 <h4 id="coordinator-ls">coordinator ls</h4>
 <p>Lists your coordinators in a table with the columns NAME, STATE, STARTED (CREATED when the output is not a terminal), MACHINE and DELETES, plus a WAITING (SCREEN in a terminal) column when a screen needs a look. It reads each running coordinator's screen once: <code>waiting for Claude sign-in</code> means the pane waits at <code>claude auth login</code> (finish it with <code>coordinator login NAME</code>), <code>waiting on a prompt: &lt;line&gt;</code> means a prompt needs an answer, <code>screen not read</code> means the screen could not be read. It prints <code>No coordinators.</code> when there are none.</p>
-<pre><code>cloudy-cloud coordinator ls</code></pre>
+<pre><code>cloudycloud coordinator ls</code></pre>
 <p>When the output is piped, it prints tab-separated NAME, STATE, CREATED, MACHINE, DELETES and WAITING.</p>
 
 <h4 id="coordinator-status">coordinator status</h4>
 <p>Read-only. Prints the coordinator's state, <code>waiting for Claude sign-in</code> when the pane waits at the sign-in (with the sign-in URL when the pane shows one), the prompt line it is waiting on (if any, with keys removed), the Remote Control link once Remote Control is connected (with a QR code on a terminal, to scan with a phone) and the attach command — or <code>coordinator login NAME</code> while it waits for sign-in. It reads the screen once. <code>--json</code> prints <code>name</code>, <code>machine</code>, <code>state</code>, <code>screenRead</code>, <code>waiting</code>, <code>needsLogin</code>, <code>loginUrl</code>, <code>remoteControlUrl</code>, <code>account</code> and <code>attach</code> (<code>waiting</code>, <code>needsLogin</code>, <code>loginUrl</code>, <code>remoteControlUrl</code> and <code>account</code> only when set; <code>next</code> names the finish-sign-in command while it waits). <code>coordinator start</code> prints the same link, and the QR code on a terminal, when Remote Control has connected by the end of the start wait; otherwise run <code>coordinator status NAME</code> later.</p>
-<pre><code>cloudy-cloud coordinator status NAME [--json]</code></pre>
+<pre><code>cloudycloud coordinator status NAME [--json]</code></pre>
 <p>Example:</p>
-<pre><code>cloudy-cloud coordinator status docs-fleet</code></pre>
+<pre><code>cloudycloud coordinator status docs-fleet</code></pre>
 
 <h4 id="coordinator-stop">coordinator stop</h4>
 <p>Deletes the coordinator's machine now. When the machine holds a saved-account lease, its newest credential is first synced back to the laptop and the lease released. Its workers are deleted by the coordinator's cleanup process, or at their own deadline (6 hours by default). Anything the coordinator did not push to GitHub is lost.</p>
-<pre><code>cloudy-cloud coordinator stop docs-fleet</code></pre>
+<pre><code>cloudycloud coordinator stop docs-fleet</code></pre>
 
 <h4 id="coordinator-finish">coordinator finish</h4>
 <p>Runs on the coordinator machine, started by the coordinator itself when its work is done. It checks that the working tree in <code>~/repo</code> is clean, that the current branch and every <code>fleet/*</code> branch are pushed to their upstream, and that none of the coordinator's workers are still running. If all checks pass, it deletes its own machine. If a check fails, it lists the problems and deletes nothing. It refuses to run on a machine that is not a coordinator.</p>
@@ -311,37 +312,37 @@ cloudy-cloud coordinator login docs-fleet --code OK-code_#9</code></pre>
 </table>
 <div class="warn"><p><code>--force</code> can delete work that has not been pushed. Use it only when you accept losing that work.</p></div>
 
-<h3 id="cli-accounts">cloudy-cloud accounts</h3>
-<pre><code>cloudy-cloud accounts ls [--json]
-cloudy-cloud accounts rm LABEL
-cloudy-cloud accounts sync [--watch]</code></pre>
+<h3 id="cli-accounts">cloudycloud accounts</h3>
+<pre><code>cloudycloud accounts ls [--json]
+cloudycloud accounts rm LABEL
+cloudycloud accounts sync [--watch]</code></pre>
 <p>Manages the saved Claude accounts that coordinators sign in with. A finished <code>coordinator login</code> sign-in is saved automatically under <code>~/.config/cloudy-cloud/accounts/</code> (mode 700; each <code>&lt;label&gt;.json</code> is the machine's credential file at mode 600; <code>index.json</code> tracks labels, emails, leases and usage limits — never a token). One account serves one coordinator at a time: <code>coordinator start</code> leases it to the new machine and delivers its credential before the session starts.</p>
-<p><code>ls</code> prints LABEL, EMAIL, STATE (<code>free</code>, <code>used by NAME</code>, <code>limited until T</code> or <code>needs sign-in</code>) and LAST USED; <code>--json</code> prints the same rows as JSON. <code>rm LABEL</code> forgets a saved account — it refuses while a coordinator holds the lease, deletes only this laptop's saved file and index entry, and leaves the Claude account itself unaffected. <code>sync</code> copies each leased machine's newest credential back to the laptop now; <code>sync --watch</code> keeps doing it every 30 minutes (and once more about 10 minutes before a machine's delete deadline) until no leased coordinator remains — <code>coordinator start</code> launches it automatically, running it twice is harmless, and a cloudy-cloud command resumes it after a laptop sleep. See <a href="fleets.html#accounts">Saved Claude accounts</a>.</p>
+<p><code>ls</code> prints LABEL, EMAIL, STATE (<code>free</code>, <code>used by NAME</code>, <code>limited until T</code> or <code>needs sign-in</code>) and LAST USED; <code>--json</code> prints the same rows as JSON. <code>rm LABEL</code> forgets a saved account — it refuses while a coordinator holds the lease, deletes only this laptop's saved file and index entry, and leaves the Claude account itself unaffected. <code>sync</code> copies each leased machine's newest credential back to the laptop now; <code>sync --watch</code> keeps doing it every 30 minutes (and once more about 10 minutes before a machine's delete deadline) until no leased coordinator remains — <code>coordinator start</code> launches it automatically, running it twice is harmless, and a cloudycloud command resumes it after a laptop sleep. See <a href="fleets.html#accounts">Saved Claude accounts</a>.</p>
 
-<h3 id="cli-mcp">cloudy-cloud mcp</h3>
-<pre><code>cloudy-cloud mcp add NAME [--allow-literal]
-cloudy-cloud mcp ls
-cloudy-cloud mcp rm NAME</code></pre>
+<h3 id="cli-mcp">cloudycloud mcp</h3>
+<pre><code>cloudycloud mcp add NAME [--allow-literal]
+cloudycloud mcp ls
+cloudycloud mcp rm NAME</code></pre>
 <p>Chooses which of your Claude Code MCP servers cloud subagents get. <code>add</code> copies one server from your Claude Code settings (local, project or user scope) to <code>~/.config/cloudy-cloud/mcp.json</code>, replaces a secret value with <code>${MCP_&lt;NAME&gt;_TOKEN}</code> and prints the <code>npx --yes instabox@latest secrets set ... --host ...</code> command that stores the value once in Instabox. <code>ls</code> lists the saved servers and the secrets they need. <code>rm</code> removes one. Only <code>https</code> servers on public hosts and <code>npx</code> or <code>uvx</code> servers are accepted; a refused server prints <code>Not added: REASON</code> and exits with status 1. <code>--allow-literal</code> asks you to confirm and then copies the real token to the machines — into the worker's own config file — instead of using an Instabox secret. All of this is described in <a href="mcp.html">MCP servers for subagents</a>.</p>
 
-<h3 id="cli-mcp-server">cloudy-cloud mcp-server</h3>
-<pre><code>cloudy-cloud mcp-server --repo PATH [--session NAME]</code></pre>
+<h3 id="cli-mcp-server">cloudycloud mcp-server</h3>
+<pre><code>cloudycloud mcp-server --repo PATH [--session NAME]</code></pre>
 <p>Runs the Cloudy Cloud MCP server on stdio for an MCP client configured outside the built-in host commands. Bind it to the repository the client is allowed to use with <code>--repo</code>. An optional <code>--session</code> names a local owner so separate client connections can reconnect to its workers; without it, the server uses the normal ephemeral lifetime. The server reads its keys from <code>~/.config/cloudy-cloud/env</code>. The reported MCP server version comes from this package's version.</p>
 
-<h3 id="cli-run">cloudy-cloud run</h3>
-<pre><code>cloudy-cloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--description TEXT] [--model NAME] [--issue N] [--base REF] [--explain] [--json] -- PROMPT</code></pre>
-<p>Runs one worker to completion in the required repository, which must be a git repository with a <code>github.com</code> origin. The profile is optional; <code>--workspace</code> selects a directory within the bound repository. <code>--session</code> attaches to a named MCP owner session; without it, the command creates a temporary owner. <code>--explain</code> asks for a local launch preview and exits without starting a worker. The preview reports locally eligible and rejected providers, plus checks that remain unknown until a real launch, such as current capacity, provider acceptance, and model preflight. It does not create a machine or call a model provider. <code>--json</code> writes the structured result to stdout; any legacy-configuration migration notice and run ID are written to stderr. For a real run, the ID is printed after worker admission and private record persistence, before waiting for the result. Use <code>cloudy-cloud resume RUN-ID</code> to reconnect after interruption. The command waits for the worker, stops it after collecting the result, and exits nonzero when startup or the worker turn fails. Use <code>cloudy-cloud setup --default-profile NAME</code> to set the default worker profile; without that setting, Claude Code remains the default.</p>
+<h3 id="cli-run">cloudycloud run</h3>
+<pre><code>cloudycloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--description TEXT] [--model NAME] [--issue N] [--base REF] [--explain] [--json] -- PROMPT</code></pre>
+<p>Runs one worker to completion in the required repository, which must be a git repository with a <code>github.com</code> origin. The profile is optional; <code>--workspace</code> selects a directory within the bound repository. <code>--session</code> attaches to a named MCP owner session; without it, the command creates a temporary owner. <code>--explain</code> asks for a local launch preview and exits without starting a worker. The preview reports locally eligible and rejected providers, plus checks that remain unknown until a real launch, such as current capacity, provider acceptance, and model preflight. It does not create a machine or call a model provider. <code>--json</code> writes the structured result to stdout; any legacy-configuration migration notice and run ID are written to stderr. For a real run, the ID is printed after worker admission and private record persistence, before waiting for the result. Use <code>cloudycloud resume RUN-ID</code> to reconnect after interruption. The command waits for the worker, stops it after collecting the result, and exits nonzero when startup or the worker turn fails. Use <code>cloudycloud setup --default-profile NAME</code> to set the default worker profile; without that setting, Claude Code remains the default.</p>
 
-<h3 id="cli-resume">cloudy-cloud resume</h3>
-<pre><code>cloudy-cloud resume RUN-ID [--json] [--timeout SECONDS]</code></pre>
-<p>Resumes a <code>cloudy-cloud run</code> as the same local user, using its saved repository from any current directory. The private record in <code>~/.config/cloudy-cloud/runs</code> includes the original agent and turn IDs. If the run completed and its result was cached, resume returns that result even after the owner exits. Active or incomplete work needs the original owner to still be running; a missing or stale owner fails closed. Resume only collects or stops the recorded turn, never a newer concurrent turn, and never creates a replacement owner or worker. The default timeout is 2100 seconds; the maximum is 86400.</p>
+<h3 id="cli-resume">cloudycloud resume</h3>
+<pre><code>cloudycloud resume RUN-ID [--json] [--timeout SECONDS]</code></pre>
+<p>Resumes a <code>cloudycloud run</code> as the same local user, using its saved repository from any current directory. The private record in <code>~/.config/cloudy-cloud/runs</code> includes the original agent and turn IDs. If the run completed and its result was cached, resume returns that result even after the owner exits. Active or incomplete work needs the original owner to still be running; a missing or stale owner fails closed. Resume only collects or stops the recorded turn, never a newer concurrent turn, and never creates a replacement owner or worker. The default timeout is 2100 seconds; the maximum is 86400.</p>
 
-<h3 id="cli-exec">cloudy-cloud exec</h3>
-<pre><code>cloudy-cloud exec --repo PATH [--timeout SECONDS] [--json] -- COMMAND [ARG ...]</code></pre>
-<p>Runs literal command arguments in a fresh Linux sandbox seeded from the tracked index and working-tree state of a local Git root with at least one commit. A GitHub origin is not required. Untracked files are omitted. It does not send model or GitHub credentials. The command runs outside your local working tree. The default timeout is 2100 seconds (35 minutes), minimum 1 second and maximum 86400 seconds. A verified clean, unchanged workspace is deleted even after a nonzero command exit; the exact exit code is reported. Dirty or changed state, uncertain transport, or failed inspection retains the sandbox and returns a provider-qualified owner selector and an inspection command. The CLI streams stdout and stderr where supported; buffered providers return both at completion. Example: <code>cloudy-cloud exec --repo . -- npm test</code>.</p>
+<h3 id="cli-exec">cloudycloud exec</h3>
+<pre><code>cloudycloud exec --repo PATH [--timeout SECONDS] [--json] -- COMMAND [ARG ...]</code></pre>
+<p>Runs literal command arguments in a fresh Linux sandbox seeded from the tracked index and working-tree state of a local Git root with at least one commit. A GitHub origin is not required. Untracked files are omitted. It does not send model or GitHub credentials. The command runs outside your local working tree. The default timeout is 2100 seconds (35 minutes), minimum 1 second and maximum 86400 seconds. A verified clean, unchanged workspace is deleted even after a nonzero command exit; the exact exit code is reported. Dirty or changed state, uncertain transport, or failed inspection retains the sandbox and returns a provider-qualified owner selector and an inspection command. The CLI streams stdout and stderr where supported; buffered providers return both at completion. Example: <code>cloudycloud exec --repo . -- npm test</code>.</p>
 
 <h2 id="tools">Tools the session uses (MCP)</h2>
-<p><code>cloudy-cloud</code> adds an MCP server named <code>cloud</code> to the session. Claude sees its tools as <code>mcp__cloud__cloud_agent</code> and so on. The server includes worker lifecycle tools, capability discovery and checkpoint recovery. Recovery is available only from a confirmed pushed checkpoint and starts a fresh worker conversation on a configured alternate provider. The launcher configures its host tools and turns off local built-in subagents. This section describes the MCP arguments.</p>
+<p><code>cloudycloud</code> adds an MCP server named <code>cloud</code> to the session. Claude sees its tools as <code>mcp__cloud__cloud_agent</code> and so on. The server includes worker lifecycle tools, capability discovery and checkpoint recovery. Recovery is available only from a confirmed pushed checkpoint and starts a fresh worker conversation on a configured alternate provider. The launcher configures its host tools and turns off local built-in subagents. This section describes the MCP arguments.</p>
 <p>In a terminal Claude Code session that supports MCP tasks, <code>cloud_agent</code> and <code>cloud_agent_message</code> run as background tasks. Their progress shows in <code>/tasks</code> and the result arrives on its own with the agent id, so Claude does not need <code>cloud_agent_wait</code>. In other clients these two tools return an agent id at once and Claude calls <code>cloud_agent_wait</code>. The server also answers the task methods <code>tasks/get</code> and <code>tasks/cancel</code>.</p>
 
 <h3 id="tool-cloud-agent">cloud_agent</h3>
@@ -355,7 +356,7 @@ cloudy-cloud mcp rm NAME</code></pre>
 <tr><td><code>model</code></td><td>string</td><td>no</td><td>the Claude default</td><td>A Claude model name, such as <code>haiku</code>. For a non-Claude model, use <code>profile</code> instead. It is needed with a profile only for <code>openrouter</code>, <code>codex-openrouter</code> and <code>opencode-openrouter</code>, which have no built-in model. It may contain only letters, digits and <code>. _ : -</code>. When <code>profile</code> is also set, <code>/</code> is allowed too.</td></tr>
 <tr><td><code>profile</code></td><td>string</td><td>no</td><td>saved default profile; Claude Code if unset</td><td>Runs the worker on another agent or model. A per-call value overrides the saved default profile. Built in: <code>glm</code>, <code>deepseek</code>, <code>particle</code> and <code>openrouter</code> (Claude Code on another model); <code>pi-glm</code>, <code>pi-deepseek</code> and <code>pi-particle</code> (pi); <code>omp-glm</code>, <code>omp-deepseek</code> and <code>omp-particle</code> (oh-my-pi); <code>codex</code>, <code>codex-chatgpt</code> and <code>codex-openrouter</code> (Codex); <code>opencode-glm</code>, <code>opencode-deepseek</code>, <code>opencode-particle</code> and <code>opencode-openrouter</code> (opencode). You can add names in <code>profiles.json</code>, where each entry's <code>harness</code> (<code>claude</code>, <code>pi</code>, <code>omp</code>, <code>codex</code> or <code>opencode</code>) says which agent runs the worker. An unknown name, or a profile whose key is missing, makes the call fail at once. See <a href="models.html">Models and keys</a>.</td></tr>
 <tr><td><code>workspace</code></td><td>string</td><td>no</td><td>bound repository root</td><td>Directory for this worker, relative to the repository bound when the MCP server started. An absolute path is also accepted if it resolves inside that repository. Paths outside the bound repository are refused.</td></tr>
-<tr><td><code>role</code></td><td>string, <code>worker</code> or <code>coordinator</code></td><td>no</td><td><code>worker</code></td><td>A worker does the task. A coordinator also gets cloudy-cloud installed and can start its own cloud agents, limited by <code>CLOUDY_CLOUD_MAX_DEPTH</code> (default 3). A coordinator always runs Claude Code, so it cannot use a pi, omp, Codex or opencode profile.</td></tr>
+<tr><td><code>role</code></td><td>string, <code>worker</code> or <code>coordinator</code></td><td>no</td><td><code>worker</code></td><td>A worker does the task. A coordinator also gets cloudycloud installed and can start its own cloud agents, limited by <code>CLOUDY_CLOUD_MAX_DEPTH</code> (default 3). A coordinator always runs Claude Code, so it cannot use a pi, omp, Codex or opencode profile.</td></tr>
 <tr><td><code>machine</code></td><td>string</td><td>no</td><td><code>linux</code></td><td>The kind of machine: <code>linux</code>, <code>android</code>, <code>omarchy</code>, <code>gpu</code>, <code>gpu:TYPE</code>, <code>gpu:TYPE:COUNT</code> (COUNT 1 to 4 for any GPU type), <code>macos</code> or <code>macos:MODEL</code>. <code>gpu</code> and <code>macos</code> cost much more (GPU: from $0.765 per GPU-hour; Mac: $0.45 to $1.25 per hour with a 24-hour minimum) and are refused until <code>CLOUDY_CLOUD_ALLOW_MACHINE_KINDS</code> in <code>~/.config/cloudy-cloud/env</code> names them (for example <code>gpu,macos</code>). Only on Instabox.</td></tr>
 <tr><td><code>size</code></td><td>string</td><td>no</td><td><code>4x8</code></td><td>Machine size as VCPUSxGIB, for example <code>2x4</code>, <code>4x8</code> or <code>8x16</code>. Your Instabox plan decides which sizes are allowed; a size no plan lists is refused.</td></tr>
 <tr><td><code>autofix</code></td><td>boolean</td><td>no</td><td><code>false</code></td><td>After the worker pushes, the server opens a pull request for its branch and keeps the worker fixing failed checks, review comments and merge conflicts, for at most <code>CLOUDY_CLOUD_AUTOFIX_ROUNDS</code> rounds, before the task ends. The result says whether the pull request is clean. Not for coordinators.</td></tr>
@@ -364,7 +365,7 @@ cloudy-cloud mcp rm NAME</code></pre>
 <tr><td><code>preflight</code></td><td>boolean</td><td>no</td><td><code>true</code></td><td>Set <code>false</code> to skip the one-token provider check that runs before the machine is created.</td></tr>
 <tr><td><code>subagent_type</code></td><td>string</td><td>no</td><td>none</td><td>The name of an agent to run, passed to Claude Code as <code>--agent</code> (Claude Code workers only). It may contain only letters, digits and <code>. _ : -</code>.</td></tr>
 <tr><td><code>issue</code></td><td>string</td><td>no</td><td>none</td><td>A GitHub issue in this repo's origin: a number like <code>"12"</code>, or a URL like <code>https://github.com/&lt;owner&gt;/&lt;repo&gt;/issues/&lt;n&gt;</code>. The title and body are fetched on your computer with <code>gh</code> and quoted into the prompt as untrusted text. The branch is <code>cloudy-cloud/issue-&lt;n&gt;-&lt;id&gt;</code>, and an autofix pull request body says <code>Fixes #&lt;n&gt;</code>, so merging it closes the issue. Workers only; needs <code>gh</code> signed in.</td></tr>
-<tr><td><code>preview_port</code></td><td>integer</td><td>no</td><td>none</td><td>A port from 1 to 65535 (a digit string also works) where the worker's app is already running on its machine. After a turn that pushed, a share link is published, the same as <code>cloudy-cloud open &lt;id&gt; &lt;port&gt; --share</code>, and the result shows <code>Preview: &lt;url&gt;</code>. The link is never posted to a pull request. Anyone with the link can open the app until the machine is deleted. Needs a provider that supports published links (Instabox); if publishing fails, the turn still succeeds and the result gives the manual command.</td></tr>
+<tr><td><code>preview_port</code></td><td>integer</td><td>no</td><td>none</td><td>A port from 1 to 65535 (a digit string also works) where the worker's app is already running on its machine. After a turn that pushed, a share link is published, the same as <code>cloudycloud open &lt;id&gt; &lt;port&gt; --share</code>, and the result shows <code>Preview: &lt;url&gt;</code>. The link is never posted to a pull request. Anyone with the link can open the app until the machine is deleted. Needs a provider that supports published links (Instabox, Boat or E2B; E2B URLs are public); if publishing fails, the turn still succeeds and the result gives the manual command.</td></tr>
 </tbody>
 </table>
 <p>When <code>~/.config/cloudy-cloud/mcp.json</code> holds at least one valid server, a Claude Code subagent (not a pi, omp, Codex or opencode worker) starts with <code>--mcp-config</code> for that file and <code>--strict-mcp-config</code>, so a repo's own <code>.mcp.json</code> is not loaded on the machine. pi, omp, Codex and opencode workers get the same servers in their own config files. The reply ends with an <code>MCP servers:</code> line. See <a href="mcp.html">MCP servers for subagents</a>.</p>
@@ -423,14 +424,16 @@ cloudy-cloud mcp rm NAME</code></pre>
 <p>Lists every agent with its id, description, status, idle minutes and progress (tool uses, tokens, elapsed time and current step). The tool is read-only. With <code>all: true</code> it instead lists every machine on the provider labelled <code>purpose=cloudy-cloud</code> (other sessions and coordinators included), grouped by its <code>parent</code> label. Each worker machine carries the labels <code>role</code>, <code>profile</code> (<code>claude</code> for the default), <code>parent</code>, <code>agent</code> and a short redacted <code>description</code>.</p>
 
 <h3 id="tool-cloud-agent-activity">cloud_agent_activity</h3>
-<p>Shows what running agents do now: state, current step and the last 10 steps of each worker and coordinator, with a quiet warning after 5 minutes without a step. The optional <code>agent</code> argument is a name or id. The tool is read-only and reads local files only. Coordinator steps are available while <code>cloudy-cloud watch</code> or the dashboard runs.</p>
+<p>Shows what running agents do now: state, current step and the last 10 steps of each worker and coordinator, with a quiet warning after 5 minutes without a step. The optional <code>agent</code> argument is a name or id. The tool is read-only and reads local files only. Coordinator steps are available while <code>cloudycloud watch</code> or the dashboard runs.</p>
 
 <h3 id="tool-cloud-agent-stop">cloud_agent_stop</h3>
 <p>Stops agents owned by this MCP server and deletes their sandboxes. A successful result means the provider confirmed deletion or confirmed that the machine was already absent. If deletion fails transiently, the agent remains tracked as <code>stop-pending</code> and the result gives retry guidance. Stop agents when they are finished, because they otherwise remain open until stopped or idle for 60 minutes.</p>
 <table>
 <thead><tr><th>Parameter</th><th>Type</th><th>Required</th><th>Default</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>agent_ids</code></td><td>array of strings</td><td>yes</td><td>none</td><td>The agent ids owned by this server session. Machine IDs and provider-qualified machine selectors are for the <code>cloudy-cloud machines</code> command, not this MCP tool.</td></tr>
+<tr><td><code>agent_ids</code></td><td>array of strings</td><td>yes</td><td>none</td><td>The agent ids owned by this server session. Machine IDs and provider-qualified machine selectors are for the <code>cloudycloud machines</code> command, not this MCP tool.</td></tr>
+<tr><td><code>expected_turn_id</code></td><td>string</td><td>no</td><td>none</td><td>Optional guard: only stop when the agent's current turn id matches.</td></tr>
+<tr><td><code>expected_status</code></td><td>string</td><td>no</td><td>none</td><td>Optional guard: only stop when the agent's current status matches.</td></tr>
 </tbody>
 </table>
 
@@ -439,7 +442,7 @@ cloudy-cloud mcp rm NAME</code></pre>
 <li>An agent that is idle for 60 minutes is stopped. Default ephemeral sessions stop their agents when the session ends; named MCP sessions can reconnect to a local owner while that owner is running.</li>
 <li>A single task is stopped after 29 minutes.</li>
 <li>Machines start at most <code>CLOUDY_CLOUD_STARTS_PER_MIN</code> times a minute. Agents waiting for a machine show the status <code>queued</code>.</li>
-<li>Instabox deletes every machine the tool creates after <code>CLOUDY_CLOUD_WORKER_HOURS</code> hours, even if <code>cloudy-cloud</code> has died.</li>
+<li>Instabox deletes every machine the tool creates after <code>CLOUDY_CLOUD_WORKER_HOURS</code> hours, even if <code>cloudycloud</code> has died.</li>
 </ul>
 
 <h2 id="machine-kinds">Kinds of machines</h2>
@@ -454,7 +457,7 @@ cloudy-cloud mcp rm NAME</code></pre>
 <tr><td><code>macos</code></td><td>A Mac, for Xcode builds. Experimental, not yet run live.</td><td>$0.45 to $1.25 per hour, 24-hour minimum lease</td><td>yes</td><td>not verified</td></tr>
 </tbody>
 </table>
-<p>See <a href="#cli-shell">cloudy-cloud shell</a> and <a href="#cli-display">cloudy-cloud display</a> to look at a machine.</p>
+<p>See <a href="#cli-shell">cloudycloud shell</a> and <a href="#cli-display">cloudycloud display</a> to look at a machine.</p>
 
 <h2 id="environment">Environment variables and files</h2>
 <p>Environment variables win over values in the config file. An empty value counts as unset.</p>
@@ -464,6 +467,8 @@ cloudy-cloud mcp rm NAME</code></pre>
 <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>INSTABOX_API_KEY</code></td><td>none</td><td>Your Instabox API key. Read from the environment or the config file.</td></tr>
+<tr><td><code>BOAT_API_KEY</code></td><td>none</td><td>Your boat.dev API key (when using the <code>boat</code> provider).</td></tr>
+<tr><td><code>E2B_API_KEY</code></td><td>none</td><td>Your E2B API key (when using the <code>e2b</code> provider).</td></tr>
 <tr><td><code>CLAUDE_CODE_OAUTH_TOKEN</code></td><td>none</td><td>The long-lived token from <code>claude setup-token</code>. Cloud agents use it to sign in to Claude.</td></tr>
 <tr><td><code>GH_TOKEN</code></td><td>none</td><td>Your GitHub token. On a self-hosted machine it is read from the config file and placed in each worker container if you allowed that. See <a href="self-hosted.html#github-token">Run on your own machine</a>.</td></tr>
 <tr><td><code>ANTHROPIC_API_KEY</code></td><td>none</td><td>An Anthropic API key, used by cloud agents when there is no Claude token. It is billed separately.</td></tr>
@@ -471,7 +476,7 @@ cloudy-cloud mcp rm NAME</code></pre>
 <tr><td><code>OPENAI_API_KEY</code></td><td>none</td><td>Your OpenAI API key, for the <code>codex</code> profile. Setup asks for it when you choose codex. See <a href="models.html#codex-profiles">The codex profiles</a>.</td></tr>
 </tbody>
 </table>
-<div class="note"><p>The launcher only checks the config file for the Claude token, not the environment, so save it there with <code>cloudy-cloud setup</code>. The Instabox key can come from either place.</p></div>
+<div class="note"><p>The launcher only checks the config file for the Claude token, not the environment, so save it there with <code>cloudycloud setup</code>. The Instabox key can come from either place.</p></div>
 
 <h3 id="env-settings">Settings</h3>
 <table>
@@ -483,16 +488,16 @@ cloudy-cloud mcp rm NAME</code></pre>
 <tr><td><code>CLOUDY_CLOUD_PROVIDER</code></td><td><code>instabox</code></td><td>Legacy single-provider setting used when <code>CLOUDY_CLOUD_PROVIDERS</code> is unset or empty. Providers currently include <code>instabox</code>, <code>boat</code>, <code>e2b</code>, <code>self-hosted</code> and <code>microsandbox</code>.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_MSB_BIN</code></td><td><code>~/.local/bin/msb</code>, then <code>msb</code> on PATH</td><td>Microsandbox: path of the <code>msb</code> program.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_MSB_SLOTS</code></td><td>2</td><td>Microsandbox: how many microVMs run at once.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_EGRESS_ALLOW</code></td><td>unset</td><td>Hosts a worker machine may connect to, separated by commas or spaces; <code>*.example.com</code> covers the domain and its subdomains. The worker can also always reach <code>github.com</code>, <code>api.github.com</code>, its model host and every configured <code>https</code> MCP server host, plus DNS. <code>off</code> (or <code>none</code>) sets no policy on purpose. Only the <code>microsandbox</code> provider enforces the list; on another provider <code>cloud_agent</code> refuses to start while it is set, and a set-but-empty value is an error. Workers only, and only Claude Code workers that reach their model host directly. See <a href="troubleshooting.html">Troubleshooting</a>.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_EGRESS_ALLOW</code></td><td>unset</td><td>Hosts a worker machine may connect to, separated by commas or spaces; <code>*.example.com</code> covers the domain and its subdomains. The worker can also always reach <code>github.com</code>, <code>api.github.com</code>, its model host and every configured <code>https</code> MCP server host, plus DNS. <code>off</code> (or <code>none</code>) sets no policy on purpose. The <code>microsandbox</code> and <code>e2b</code> providers enforce the list; on another provider <code>cloud_agent</code> refuses to start while it is set, and a set-but-empty value is an error. Workers only, and only Claude Code workers that reach their model host directly. See <a href="troubleshooting.html">Troubleshooting</a>.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_NO_UPDATE_CHECK</code></td><td>unset</td><td>Set to <code>1</code> to turn off the update notice. The check for a newer version runs once a day; a notice already in the cache can print on every launch.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_SELF_HOSTED_COORDINATORS</code></td><td>unset</td><td>Self-hosted, written by setup: <code>yes</code> means coordinators on your machine may start containers through Docker.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_SELF_HOSTED_LOCAL</code></td><td>unset</td><td>Self-hosted, set on a coordinator container: workers start as sibling containers on the same machine instead of over SSH.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_SELF_HOSTED_CONSENT_HOST</code></td><td>unset</td><td>Self-hosted, written by setup: the machine the GitHub-token and Docker consents apply to.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_DOCKER_SOCKET</code></td><td><code>/var/run/docker.sock</code></td><td>Self-hosted local mode: path of the Docker socket on the machine.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_CLAUDE_JSON</code></td><td><code>~/.claude.json</code></td><td>The Claude Code settings file <code>cloudy-cloud mcp add</code> reads servers from.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_CLAUDE_JSON</code></td><td><code>~/.claude.json</code></td><td>The Claude Code settings file <code>cloudycloud mcp add</code> reads servers from.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_STREAMS</code></td><td><code>~/.config/cloudy-cloud/streams</code></td><td>Folder of the redacted per-agent stream copies the dashboard reads. Pruning (<code>dashboard --prune</code>, and once at each agent's first turn) deletes any file in it by age and size, not only stream files.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_STREAM_THINKING</code></td><td>unset</td><td>The stored streams keep the redacted raw lines either way; set to <code>1</code> where the dashboard runs to show thinking text instead of only its length.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_OPENCODE_BIN</code></td><td><code>opencode</code></td><td>Program <code>cloudy-cloud opencode</code> runs.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_OPENCODE_BIN</code></td><td><code>opencode</code></td><td>Program <code>cloudycloud opencode</code> runs.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_CODEX_AUTH</code></td><td><code>~/.config/cloudy-cloud/codex-auth.json</code></td><td>Path of the ChatGPT login file the <code>codex-chatgpt</code> profile copies to a machine.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_DOCTOR_SLOW_MS</code></td><td>5000</td><td>Milliseconds before the SSH probe in <code>doctor</code> and self-hosted setup is reported as slow.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_INSTABOX_API_KEY</code></td><td>unset</td><td>Set on a coordinator machine: a placeholder for the Instabox key, which the launcher reads when <code>INSTABOX_API_KEY</code> is not set. You do not set it.</td></tr>
@@ -507,17 +512,24 @@ cloudy-cloud mcp rm NAME</code></pre>
 <tr><td><code>CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX</code></td><td>unset</td><td>Self-hosted: <code>yes</code> means you allowed the GitHub token inside worker containers on your machine. Without it, workers do not start.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_PROFILES</code></td><td><code>~/.config/cloudy-cloud/profiles.json</code></td><td>Path of the file that adds or overrides model profiles. Each entry can set <code>harness</code> to choose the agent (<code>claude</code>, <code>pi</code>, <code>omp</code>, <code>codex</code> or <code>opencode</code>), <code>fallback</code> (profile names to try in order) and <code>maxConcurrent</code> (a positive whole number).</td></tr>
 <tr><td><code>CLOUDY_CLOUD_MCP</code></td><td><code>~/.config/cloudy-cloud/mcp.json</code></td><td>Path of the file that lists the MCP servers cloud subagents get. If the file is missing, no servers are sent.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_EVENTS</code></td><td><code>~/.config/cloudy-cloud/events.jsonl</code></td><td>Path of the event log that the dashboard reads. Set it in the environment before you start <code>cloudy-cloud</code> and the dashboard.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_EVENTS</code></td><td><code>~/.config/cloudy-cloud/events.jsonl</code></td><td>Path of the event log that the dashboard reads. Set it in the environment before you start <code>cloudycloud</code> and the dashboard.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_WORKER_HOURS</code></td><td>6</td><td>Hours until the server deletes a worker or nested coordinator machine. At most 24. A value that is not a positive number uses 6.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_STARTS_PER_MIN</code></td><td>25</td><td>The most machine starts per minute. Extra agents wait in the queue.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_MAX_INSTABOX_CALLS</code></td><td>24</td><td>The most Instabox command and file requests that run at once. Instabox's own limit is 32.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_TURN_MINUTES</code></td><td>29</td><td>The most minutes one agent turn may run. A whole number from 5 to the provider's machine lifetime in minutes minus 30; any other value is refused with the allowed range. The server sets <code>CLOUDY_CLOUD_TURN_DEADLINE</code> (the turn's end time) inside the worker command. You do not set it.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_PROVIDER_RETRIES</code></td><td>3</td><td>How many times a pi, omp, Codex or opencode turn is retried after a transient provider error (model not found, 429, 5xx or a connection error). Errors such as 400, 401 and 403 are not retried.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_PROFILE_MAX</code></td><td>no cap</td><td>The default most agents one profile may run at once. A profile's <code>maxConcurrent</code> in <code>profiles.json</code> overrides it. Agents over the cap wait in the queue and say why in <code>cloud_agent_list</code>. The count covers this server's own agents only.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_PROFILE_MAX</code></td><td>no cap</td><td>The default most agents one profile may run at once. A profile's <code>maxConcurrent</code> in <code>profiles.json</code> overrides it. Agents over the cap wait in the queue and say why in <code>cloud_agent_list</code>. The count checks both this server's agents and running machines listed by the provider with that profile label.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_AUTOFIX_ROUNDS</code></td><td>3</td><td>The most fix rounds <code>autofix</code> runs on a pull request (0 to 10).</td></tr>
 <tr><td><code>CLOUDY_CLOUD_MAX_DEPTH</code></td><td>3</td><td>How many levels of coordinators can exist below your session. Starting a coordinator past this is refused. Workers do not add depth. Passed down to child coordinators.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code></td><td>200</td><td>How many agents one cloudy-cloud session may start. Passed down to child coordinators.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_PROXY_SECRETS</code></td><td>empty</td><td>Comma-separated names of Instabox secrets that hold your Claude token and provider keys, for example <code>CLAUDE_CODE_OAUTH_TOKEN,PARTICLE_API_KEY,OPENROUTER_API_KEY</code>. A worker that needs a listed key gets the secret by name, so no key value reaches its environment. A key not listed is still copied to the machine, and the agent reply says so. Has no effect on providers without proxy secrets.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code></td><td>200</td><td>How many agents one cloudycloud session may start. Passed down to child coordinators.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_PROXY_SECRETS</code></td><td>empty</td><td>Comma-separated names of Instabox secrets that hold your Claude token and provider keys, for example <code>CLAUDE_CODE_OAUTH_TOKEN,PARTICLE_API_KEY,OPENROUTER_API_KEY</code>. A worker that needs a listed key gets the secret by name, so no key value reaches its environment. On Instabox, a key not listed here is refused (<code>key_on_machine_refused</code>) rather than copied to the machine. Has no effect on providers without proxy secrets.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_DEFAULT_PROFILE</code></td><td>unset (Claude Code)</td><td>Default worker profile when <code>cloud_agent</code> does not pass <code>profile</code>. Set with <code>cloudycloud setup --default-profile NAME</code>.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX</code></td><td>unset</td><td>Boat provider: <code>yes</code> consents to placing credential values on boat.dev worker VMs. Without it, workers do not start.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_E2B_TOKEN_ON_BOX</code></td><td>unset</td><td>E2B provider: <code>yes</code> consents to placing credential values in E2B sandboxes. Without it, workers do not start.</td></tr>
+<tr><td><code>E2B_TEMPLATE</code></td><td><code>base</code></td><td>E2B provider: sandbox template name or id.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_ENV_FILES</code></td><td>unset</td><td>Comma-separated dotenv file paths bridged onto cloud coordinators (same as repeatable <code>--env FILE</code>).</td></tr>
+<tr><td><code>CLOUDY_CLOUD_ACTIVITY</code></td><td><code>~/.config/cloudy-cloud/activity</code></td><td>Folder for live activity snapshots read by <code>watch</code>, <code>statusline</code>, <code>dashboard</code> and <code>cloud_agent_activity</code>.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_SESSION_HOME</code></td><td><code>~/.config/cloudy-cloud/sessions</code></td><td>Folder for named session state used by <code>mcp-server --session</code>, <code>run</code> and <code>resume</code>.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_APT_PACKAGES</code></td><td>empty</td><td>Space-separated Debian package names (for example <code>ffmpeg postgresql-client</code>) that each worker installs with <code>sudo -n apt-get install</code> after its repo is set up. A name with other characters is refused when the agent starts.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_AGENTS</code></td><td>none</td><td>The agents you chose in setup, comma-separated (<code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>pi</code>, <code>free-pi</code>). <code>setup --check-only</code> reads it; when it is not set, claude is assumed.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_CHECK_SECONDS</code></td><td>60</td><td>Setup only: how long to wait for the test request that checks your Claude token.</td></tr>
@@ -526,16 +538,16 @@ cloudy-cloud mcp rm NAME</code></pre>
 <tr><td><code>NO_COLOR</code>, <code>CLICOLOR=0</code>, <code>TERM=dumb</code></td><td>unset</td><td>Any of these turns off colour and the animated setup display. Output is plain text with the same messages.</td></tr>
 </tbody>
 </table>
-<div class="note"><p>You can set <code>CLOUDY_CLOUD_STARTS_PER_MIN</code>, <code>CLOUDY_CLOUD_MAX_INSTABOX_CALLS</code>, <code>CLOUDY_CLOUD_WORKER_HOURS</code>, <code>CLOUDY_CLOUD_TURN_MINUTES</code>, <code>CLOUDY_CLOUD_MAX_DEPTH</code>, <code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code>, <code>CLOUDY_CLOUD_PROXY_SECRETS</code> and <code>CLOUDY_CLOUD_APT_PACKAGES</code> in the config file as well as in the environment.</p></div>
+<div class="note"><p>You can set the keys and <code>CLOUDY_CLOUD_*</code> settings listed above in <code>~/.config/cloudy-cloud/env</code> as well as in the environment; environment variables take precedence.</p></div>
 
 <h3 id="files">Files</h3>
 <table>
 <thead><tr><th>Path</th><th>What it holds</th></tr></thead>
 <tbody>
-<tr><td><code>~/.config/cloudy-cloud/env</code></td><td>The config file. One <code>NAME=value</code> per line, mode 600. <code>cloudy-cloud setup</code> writes it. Only the settings and keys listed above are read from it, plus <code>CLOUDY_CLOUD_COORDINATOR_SNAPSHOT</code>, which <code>coordinator image</code> writes (optional). Change the location with <code>CLOUDY_CLOUD_CONFIG</code>.</td></tr>
+<tr><td><code>~/.config/cloudy-cloud/env</code></td><td>The config file. One <code>NAME=value</code> per line, mode 600. <code>cloudycloud setup</code> writes it. Only the settings and keys listed above are read from it, plus <code>CLOUDY_CLOUD_COORDINATOR_SNAPSHOT</code>, which <code>coordinator image</code> writes (optional). Change the location with <code>CLOUDY_CLOUD_CONFIG</code>.</td></tr>
 <tr><td><code>~/.config/cloudy-cloud/codex-auth.json</code></td><td>Optional. A copy of <code>~/.codex/auth.json</code> (mode 600) for the <code>codex-chatgpt</code> profile. Create it with <code>install -m 600 ~/.codex/auth.json ~/.config/cloudy-cloud/codex-auth.json</code>. Set <code>CLOUDY_CLOUD_CODEX_AUTH</code> to use another path.</td></tr>
 <tr><td><code>~/.config/cloudy-cloud/profiles.json</code></td><td>Optional. Adds or overrides model profiles, including each profile's <code>harness</code>. See <a href="models.html">Models and keys</a>.</td></tr>
-<tr><td><code>~/.config/cloudy-cloud/mcp.json</code></td><td>Optional. The MCP servers that cloud subagents get, in Claude Code's <code>mcpServers</code> format, mode 600. <code>cloudy-cloud mcp add</code> writes it. Secret values are stored as <code>${MCP_&lt;NAME&gt;_TOKEN}</code> references unless you used <code>--allow-literal</code>. See <a href="mcp.html">MCP servers for subagents</a>.</td></tr>
+<tr><td><code>~/.config/cloudy-cloud/mcp.json</code></td><td>Optional. The MCP servers that cloud subagents get, in Claude Code's <code>mcpServers</code> format, mode 600. <code>cloudycloud mcp add</code> writes it. Secret values are stored as <code>${MCP_&lt;NAME&gt;_TOKEN}</code> references unless you used <code>--allow-literal</code>. See <a href="mcp.html">MCP servers for subagents</a>.</td></tr>
 <tr><td><code>~/.config/cloudy-cloud/events.jsonl</code></td><td>The event log. The MCP server appends one JSON line per agent event (agent, message, machine, status, progress, reply). The file has mode 600 inside a folder with mode 700. It holds your prompts and replies, so it stays on your computer. Key-shaped text is redacted before writing, and each text is cut at 20,000 characters. It is never rotated: delete it to clear the history. The dashboard reads the newest 16 MB.</td></tr>
 <tr><td><code>~/.config/cloudy-cloud/owner</code></td><td>An id the MCP server writes next to the config file, so <code>coordinator finish</code> can tell which running machines are its workers. You do not need to edit it.</td></tr>
 </tbody>

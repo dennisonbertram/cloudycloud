@@ -4,17 +4,17 @@
 
 Source: https://cloudycloud.tech/docs/how-it-works.html
 
-The `cloudy-cloud` command starts your coding agent with its built-in subagents turned off. Every subagent runs on its own cloud machine and pushes its work to a branch on GitHub.
+The `cloudycloud` command starts your coding agent with its built-in subagents turned off. Every subagent runs on its own cloud machine and pushes its work to a branch on GitHub.
 
 The built-in host commands cover Claude Code, Codex, opencode, pi and free-pi; other MCP clients can use the standalone server. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. Live verification differs by client and worker; see [the status table](https://cloudycloud.tech/docs/models.html#verified).
 
 ## One subagent, start to finish
 
-1. **You start Cloudy Cloud in a git repo.** The built-in host commands launch Claude Code, Codex, opencode, pi or free-pi with Cloudy Cloud's MCP tools. Another MCP client can connect to `cloudy-cloud mcp-server --repo PATH`. The repository is bound when that server starts; a call's `workspace` can select a directory only inside that repository. A named server session uses `--session NAME` to let separate MCP connections reconnect to the same local worker owner.
+1. **You start Cloudy Cloud in a git repo.** The built-in host commands launch Claude Code, Codex, opencode, pi or free-pi with Cloudy Cloud's MCP tools. Another MCP client can connect to `cloudycloud mcp-server --repo PATH`. The repository is bound when that server starts; a call's `workspace` can select a directory only inside that repository. A named server session uses `--session NAME` to let separate MCP connections reconnect to the same local worker owner.
 2. **The main session calls `cloud_agent`** (Claude Code, Codex, opencode or pi, whichever you started) with a prompt and a short description. The call returns at once while the machine starts.
 3. **A snapshot of your repo is made.** It holds the committed files plus your uncommitted edits to tracked files. It is made without touching your working tree or index.
 4. **A provider is selected** from the configured provider order. The first provider eligible for the request is tried. If creation fails in a recoverable way, Cloudy Cloud may try the next eligible provider; it does not start a second worker after a machine has been returned. Ambiguous creation results are reconciled before proceeding.
-5. **The snapshot is uploaded** as a git bundle and checked out on a new branch, `cloudy-cloud/<id>`. The branch is pushed to your `origin` remote right away. If the bundle is over about 9 MB, only the commits GitHub does not already have are uploaded. If that is still too large, the start fails and asks you to push the branch first.
+5. **The snapshot is uploaded** as a git bundle and checked out on a new branch, `cloudy-cloud/<id>`. Setup verifies GitHub access (`git ls-remote origin HEAD`) and configures branch tracking without pushing an empty branch (so a worker that makes no commits leaves no branch behind). If the bundle is over about 9 MB, only the commits GitHub does not already have are uploaded. If that is still too large, the start fails and asks you to push the branch first.
 6. **The selected worker agent runs on the machine** in the repo folder. The saved default is Claude Code unless setup changed it. A per-request `profile` overrides that default and can select `pi --mode json`, `omp -p --mode json` (oh-my-pi), `codex exec --json` or `opencode run --format json`. Each is installed on the machine from a pinned version when it is not part of the image. The subagent is told to commit after each meaningful step and to push to its own branch only.
 7. **After the turn, the tool pushes once more** in case the subagent forgot (and retries once if GitHub rejects it). It never commits for the subagent. If files were left uncommitted, the reply lists them.
 8. **The result comes back** with the branch name and commit, and token and tool-use totals.
@@ -84,7 +84,7 @@ Output shown to you is scrubbed of known key values. See [Troubleshooting, secur
 
 - Nothing is copied into your local repo. Your branch, working tree and index are not changed. You fetch the branch yourself.
 - Untracked files are not sent. If a subagent needs a new file, `git add` it first (staging counts as tracked) or commit it.
-- Your local MCP servers are not available on the machine, except the ones you copy with `cloudy-cloud mcp add` (remote `https` servers and `npx` or `uvx` servers). See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
+- Your local MCP servers are not available on the machine, except the ones you copy with `cloudycloud mcp add` (remote `https` servers and `npx` or `uvx` servers). See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
 - Your settings and agents from `~/.claude/agents` are not available on the machine.
 - A subagent's own subagents run inside the same machine, not on new ones.
 

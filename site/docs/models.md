@@ -18,7 +18,7 @@ You pay your providers directly. Cloudy Cloud does not resell model access, and 
 
 Applies to workers whose selected profile runs Claude Code (including the saved default when it resolves to Claude), and to a Claude Code main session. Workers on pi, omp, Codex or opencode profiles do not use it. Setup asks for it if you choose Claude workers. See [Getting started](https://cloudycloud.tech/docs/index.html#agent-credentials).
 
-Claude Code subagents need one Claude credential. The setup step (`cloudy-cloud setup`) asks for it when you choose claude (or want Claude workers); it does not ask if you run only Codex, opencode or pi. Two kinds work:
+Claude Code subagents need one Claude credential. The setup step (`cloudycloud setup`) asks for it when you choose claude (or want Claude workers); it does not ask if you run only Codex, opencode or pi. Two kinds work:
 
 - **A token from `claude setup-token`** (starts with `sk-ant-oat01-`). This uses your Claude subscription. At the Claude step, press Enter and setup runs `claude setup-token` for you, or paste a token you made yourself. Setup checks the token with one small Claude request. It is saved as `CLAUDE_CODE_OAUTH_TOKEN`.
 - **An Anthropic API key** (`ANTHROPIC_API_KEY`). Setup does not ask for it. Add the line `ANTHROPIC_API_KEY=...` to the env file yourself (see below). Usage is billed per use.
@@ -29,7 +29,7 @@ Setup saves all keys to `~/.config/cloudy-cloud/env`. Setup creates the folder w
 
 ## Default model and choosing another
 
-When a request has no `profile`, Cloudy Cloud uses the saved default worker profile. It is Claude Code unless you set another profile with `cloudy-cloud setup --default-profile NAME`. To pick a Claude model, pass the optional `model` argument of `cloud_agent`, for example `haiku`.
+When a request has no `profile`, Cloudy Cloud uses the saved default worker profile. It is Claude Code unless you set another profile with `cloudycloud setup --default-profile NAME`. To pick a Claude model, pass the optional `model` argument of `cloud_agent`, for example `haiku`.
 
 To run a subagent on another agent or a non-Claude model, pass the `profile` argument of `cloud_agent`. Do not use `model` for non-Claude models, except as noted for `openrouter`, `codex-openrouter` and `opencode-openrouter`. You can ask in plain language, for example "use a glm subagent for this". Follow-up messages to that subagent reuse its profile.
 
@@ -84,21 +84,21 @@ A profile worker receives only its own provider key. It never receives your Clau
 
 ### The pi profiles
 
-The `pi-*` profiles run the [pi coding agent](https://pi.dev) in the worker instead of Claude Code. They use none of your Claude allowance. Results from pi workers have no cost line. They get the MCP servers from `cloudy-cloud mcp add`, except `sse` servers, because pi has no SSE transport. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
+The `pi-*` profiles run the [pi coding agent](https://pi.dev) in the worker instead of Claude Code. They use none of your Claude allowance. Results from pi workers have no cost line. They get the MCP servers from `cloudycloud mcp add`, except `sse` servers, because pi has no SSE transport. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
 
 ### The omp profiles
 
 The `omp-*` profiles run [oh-my-pi](https://github.com/can1357/oh-my-pi) (the `omp` command) in the worker instead of Claude Code. oh-my-pi is a fork of pi rewritten as a coding-first agent. It adds LSP support, persistent Python and Bun kernels, subagents and many providers. The profiles use the same three Particle.ai models as the pi profiles, and none of your Claude allowance.
 
-Each omp worker installs the pinned oh-my-pi release v18.18.7 with the official installer, which checks the binary's SHA-256. The binary is about 243 MB and is downloaded on every omp worker, so an omp worker starts slower than a pi or Claude worker. In one live check the whole omp worker setup (clone, first push, omp install and config) took about 20 seconds from machine creation to running, against 11 seconds for a pi worker started at the same time (one run each). Results from omp workers have no cost line. A follow-up resumes the same omp session. omp workers get the servers from `cloudy-cloud mcp add`, including `sse` servers.
+Each omp worker installs the pinned oh-my-pi release v18.18.7 with the official installer, which checks the binary's SHA-256. The binary is about 243 MB and is downloaded on every omp worker, so an omp worker starts slower than a pi or Claude worker. In one live check the whole omp worker setup (clone, first push, omp install and config) took about 20 seconds from machine creation to running, against 11 seconds for a pi worker started at the same time (one run each). Results from omp workers have no cost line. A follow-up resumes the same omp session. omp workers get the servers from `cloudycloud mcp add`, including `sse` servers.
 
 ### The codex profiles
 
-The `codex`, `codex-chatgpt` and `codex-openrouter` profiles run the [Codex CLI](https://github.com/openai/codex) in the worker. Cloudy Cloud installs the pinned `@openai/codex@0.166.0` under `~/.local` and runs `codex exec --json` with `CODEX_HOME=~/codex-home`. Follow-up messages use `codex exec resume ID`. Servers from `cloudy-cloud mcp add` go into `~/codex-home/config.toml`, except `sse` servers and entries that Codex cannot read a secret from. Skipped servers are named in the reply.
+The `codex`, `codex-chatgpt` and `codex-openrouter` profiles run the [Codex CLI](https://github.com/openai/codex) in the worker. Cloudy Cloud installs the pinned `@openai/codex@0.166.0` under `~/.local` and runs `codex exec --json` with `CODEX_HOME=~/codex-home`. Follow-up messages use `codex exec resume ID`. Servers from `cloudycloud mcp add` go into `~/codex-home/config.toml`, except `sse` servers and entries that Codex cannot read a secret from. Skipped servers are named in the reply.
 
 Codex only speaks the Responses API, and Particle.ai does not offer it, so there is no `codex-glm`. Set up the credential for the profile you use:
 
-**`codex` (OpenAI API key).** Create a key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys). `cloudy-cloud setup --more` asks for it when codex is chosen or installed (plain setup asks when codex is chosen and no other worker credential is saved), and stores it as an Instabox secret. To do it by hand on Instabox, store it as a proxy secret limited to OpenAI, then add the name to `CLOUDY_CLOUD_PROXY_SECRETS` in `~/.config/cloudy-cloud/env`:
+**`codex` (OpenAI API key).** Create a key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys). `cloudycloud setup --more` asks for it when codex is chosen or installed (plain setup asks when codex is chosen and no other worker credential is saved), and stores it as an Instabox secret. To do it by hand on Instabox, store it as a proxy secret limited to OpenAI, then add the name to `CLOUDY_CLOUD_PROXY_SECRETS` in `~/.config/cloudy-cloud/env`:
 
 ```
 printf %s "$OPENAI_API_KEY" | npx --yes instabox@latest secrets set OPENAI_API_KEY --host api.openai.com
@@ -119,7 +119,7 @@ install -m 600 ~/.codex/auth.json ~/.config/cloudy-cloud/codex-auth.json
 
 ### The opencode profiles
 
-The `opencode-*` profiles run [opencode](https://opencode.ai) in the worker. Cloudy Cloud installs the pinned `opencode-ai@1.18.31` with npm under `~/.local` and runs `opencode run --format json --model worker/MODEL`. A follow-up passes `--session ses_...`. The configuration is `~/opencode-agent/opencode.json` (mode 600). It holds key names such as `{env:PARTICLE_API_KEY}` for the model provider — never the model key itself — plus the servers from `cloudy-cloud mcp add`; an MCP header or env value you consented to copy with `--allow-literal` is written into this file as a real value. Keys: `opencode-glm`, `opencode-deepseek` and `opencode-particle` use `PARTICLE_API_KEY`, and `opencode-openrouter` uses `OPENROUTER_API_KEY` and needs `model`. Both are set up with `cloudy-cloud setup --more` (see OpenRouter for the second).
+The `opencode-*` profiles run [opencode](https://opencode.ai) in the worker. Cloudy Cloud installs the pinned `opencode-ai@1.18.31` with npm under `~/.local` and runs `opencode run --format json --model worker/MODEL`. A follow-up passes `--session ses_...`. The configuration is `~/opencode-agent/opencode.json` (mode 600). It holds key names such as `{env:PARTICLE_API_KEY}` for the model provider — never the model key itself — plus the servers from `cloudycloud mcp add`; an MCP header or env value you consented to copy with `--allow-literal` is written into this file as a real value. Keys: `opencode-glm`, `opencode-deepseek` and `opencode-particle` use `PARTICLE_API_KEY`, and `opencode-openrouter` uses `OPENROUTER_API_KEY` and needs `model`. Both are set up with `cloudycloud setup --more` (see OpenRouter for the second).
 
 No profile uses opencode's own login, because that would copy a login to the machine.
 
@@ -130,7 +130,7 @@ No profile uses opencode's own login, because that would copy a login to the mac
 To use OpenRouter:
 
 1. Create a key at [openrouter.ai/keys](https://openrouter.ai/keys).
-2. Run `cloudy-cloud setup --more` and paste it at the OpenRouter step. It is saved as `OPENROUTER_API_KEY`.
+2. Run `cloudycloud setup --more` and paste it at the OpenRouter step. It is saved as `OPENROUTER_API_KEY`.
 3. Start a subagent with `profile: "openrouter"` (Claude Code), `"codex-openrouter"` (Codex) or `"opencode-openrouter"` (opencode), and pass the OpenRouter model id in `model`. These are the cases where `model` goes with a non-Claude model, because the profiles have no built-in model.
 
 If you pass no model, the call fails with "needs a model". To avoid passing it every time, set a `model` for `openrouter` in `profiles.json` (below).
@@ -165,8 +165,8 @@ Two more optional fields on any profile:
 
 ## Adding or changing keys later
 
-- Run `cloudy-cloud setup` again (`--more` for the Particle.ai and OpenRouter steps). It shows each saved key masked and asks before replacing it. The optional steps can be skipped with Enter. `setup --more` asks for `OPENAI_API_KEY` when codex is chosen or installed; plain setup asks for it when codex is chosen and no other worker credential is saved. Setup does not set up the Codex login file: see The codex profiles.
+- Run `cloudycloud setup` again (`--more` for the Particle.ai and OpenRouter steps). It shows each saved key masked and asks before replacing it. The optional steps can be skipped with Enter. `setup --more` asks for `OPENAI_API_KEY` when codex is chosen or installed; plain setup asks for it when codex is chosen and no other worker credential is saved. Setup does not set up the Codex login file: see The codex profiles.
 - Or edit `~/.config/cloudy-cloud/env` directly. Keep the file private. To remove all saved keys, delete it.
-- Restart `cloudy-cloud` afterwards. It reads keys once at start, so a running session keeps the old ones.
+- Worker and profile keys in `~/.config/cloudy-cloud/env` reload before each new worker. Replacing the provider API key (such as `INSTABOX_API_KEY`) requires restarting `cloudycloud`.
 
-> Warning: A provider key is stored on each worker machine that uses that profile. A prompt-injected worker could read it. Use keys you can revoke.
+> Warning: On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, e2b), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.

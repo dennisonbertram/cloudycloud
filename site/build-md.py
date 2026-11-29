@@ -12,16 +12,16 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parent
 PACKAGE_VERSION = json.loads((SITE.parent / 'package.json').read_text())['version']
 BASE = 'https://cloudycloud.tech'
-LASTMOD = '2026-11-09'
+LASTMOD = '2026-11-28'
 DEFINITION = ('Cloudy Cloud is open-source software (MIT license, install with npx cloudycloud setup) that gives '
               'coding agents MCP tools for running workers in separate sandbox workspaces and Git branches.')
 GH = 'https://github.com/dennisonbertram/cloudycloud'
 NPM = 'https://www.npmjs.com/package/cloudycloud'
 DOC_SLUGS = ['index', 'how-it-works', 'models', 'reference', 'fleets', 'dashboard', 'mcp', 'self-hosted', 'troubleshooting',
-             'what-is-cloudy-cloud', 'faq', 'glossary']
+             'what-is-cloudy-cloud', 'faq', 'glossary', 'changelog']
 # llms.txt sections: heading -> slugs ('home' is the homepage)
 SECTIONS = [('Docs', ['index', 'what-is-cloudy-cloud', 'how-it-works', 'models', 'fleets', 'dashboard', 'mcp', 'self-hosted']),
-            ('Reference', ['reference', 'faq', 'glossary', 'troubleshooting']),
+            ('Reference', ['reference', 'faq', 'glossary', 'troubleshooting', 'changelog']),
             ('Optional', ['home'])]
 
 SKIP_TAGS = {'svg', 'script', 'style', 'button', 'canvas', 'nav'}

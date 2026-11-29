@@ -37,16 +37,17 @@ export function render({ desc, usages, rows = [], note }) {
 const ID = '<agent-id-or-machine>';
 const WHERE = 'The id is the agent_id from cloud_agent or cloud_agent_list, or shown in the dashboard. Use provider:id or provider:name to select a machine when needed.';
 const cmds = {
-  cloud: { desc: 'Start a cloud coordinator for this repository and attach to its Claude session, in one command. Run inside a git clone whose origin is on github.com.', usages: [['cloud', '[--name N]', '[--branch B]', '[--max-hours H]', '[--model M]', '[--env FILE]...', '[--no-attach]', '[--json]']], rows: [
+  cloud: { desc: 'Start a cloud coordinator for this repository and attach to its Claude session, in one command. Run inside a git clone whose origin is on github.com.', usages: [['cloud', '[--name N]', '[--branch B]', '[--max-hours H]', '[--model M]', '[--env FILE]...', '[--account LABEL]', '[--no-attach]', '[--json]']], rows: [
     ['--name N', 'Coordinator name (default: <owner>-<repo>-<branch> as a slug)'],
     ['--branch B', 'Branch to clone (default: the current branch)'],
     ['--max-hours H', 'Delete the machine after H hours (up to 24, the default)'],
     ['--model M', 'Claude Code model for the session'],
     ['--env FILE', 'Bridge variables from a dotenv file (repeatable)'],
+    ['--account LABEL', 'Use a specific saved Claude account for this coordinator'],
     ['--no-attach', 'Start the coordinator without attaching'],
     ['--json', 'Print the start result as JSON'],
   ], note: 'The repo is the origin URL and the machine clones from GitHub, so local commits and uncommitted edits are flagged first — on a terminal you confirm, off one the command refuses and names the push command. A running coordinator of the same name whose repo and branch match is reattached to instead of restarted.' },
-  setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider instabox|self-hosted|microsandbox']], rows: [
+  setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider instabox|self-hosted|microsandbox|boat|e2b']], rows: [
     ['--more', 'Add coordinators, usage alerts and other model keys'],
     ['--check-only', 'Check everything and change nothing'],
     ['--provider NAME', 'Check or configure one provider: instabox, self-hosted, microsandbox, boat or e2b'],
@@ -67,8 +68,8 @@ const cmds = {
   open: { desc: "Reach an app (for example a dev server) running on a cloud agent's machine.", usages: [['open', ID, '<port>', '[--share]'], ['open', ID, '<port>', '--unshare']], rows: [
     ['<port>', 'App port on the machine, or LOCAL:REMOTE to use another port on your computer'],
     ['(default)', 'Private tunnel to http://127.0.0.1:<port> until you press Ctrl-C'],
-    ['--share', 'Publish a private link (token in the URL) that anyone holding it can open (Instabox only)'],
-    ['--unshare', 'Remove that link'],
+    ['--share', 'Publish a share link (private link on Instabox, token-gated on Boat, public URL on E2B)'],
+    ['--unshare', 'Remove that link (where supported by the provider)'],
   ], note: "Start the app in the background on the machine (nohup npm run dev > /tmp/dev.log 2>&1 &), because a turn's foreground processes end with the turn. The tunnel and link stop when the machine is deleted." },
   mcp: { desc: 'Choose which MCP servers cloud subagents get.', usages: [['mcp', 'add', '<name>', '[--allow-literal]'], ['mcp', 'ls'], ['mcp', 'rm', '<name>']], rows: [
     ['add <name>', 'Give subagents the MCP server <name> from your Claude Code settings'],

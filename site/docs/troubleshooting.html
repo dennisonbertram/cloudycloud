@@ -21,7 +21,7 @@
 <meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
 <meta name="twitter:title" content="Troubleshooting, security and FAQ · Cloudy Cloud docs">
 <meta name="twitter:description" content="Fix common errors, see which credentials reach the cloud, and read answers to common questions.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Troubleshooting, security and FAQ","description":"Fix common errors, see which credentials reach the cloud, and read answers to common questions.","url":"https://cloudycloud.tech/docs/troubleshooting.html","mainEntityOfPage":"https://cloudycloud.tech/docs/troubleshooting.html","inLanguage":"en","dateModified":"2026-11-09","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Troubleshooting, security and FAQ","description":"Fix common errors, see which credentials reach the cloud, and read answers to common questions.","url":"https://cloudycloud.tech/docs/troubleshooting.html","mainEntityOfPage":"https://cloudycloud.tech/docs/troubleshooting.html","inLanguage":"en","dateModified":"2026-11-28","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"}
 ,{"@type":"ListItem","position":3,"name":"Troubleshooting, security and FAQ","item":"https://cloudycloud.tech/docs/troubleshooting.html"}]}</script>
 <!--/seo-->
@@ -67,6 +67,7 @@
         <li><a href="what-is-cloudy-cloud.html" data-page="what-is-cloudy-cloud">What is Cloudy Cloud?</a></li>
         <li><a href="faq.html" data-page="faq">FAQ</a></li>
         <li><a href="glossary.html" data-page="glossary">Glossary</a></li>
+        <li><a href="changelog.html" data-page="changelog">Changelog</a></li>
       </ul>
     </nav>
   </aside>
@@ -78,30 +79,30 @@
 <h2 id="troubleshooting">Troubleshooting</h2>
 <p>This page applies to every main session (Claude Code, Codex, opencode, pi, free-pi) and every worker agent (Claude Code, pi, oh-my-pi, Codex, opencode). Entries that apply to one agent say so.</p>
 
-<h3 id="not-set-up">"cloudy-cloud is not set up yet"</h3>
-<p>A key is missing from <code>~/.config/cloudy-cloud/env</code>. In a terminal, <code>cloudy-cloud</code> asks <code>Run setup now? [Y/n]</code>. Without a terminal it exits with status 1. Run setup yourself:</p>
-<pre><code>cloudy-cloud setup</code></pre>
-<p>If you changed a key but the session still uses the old one, restart <code>cloudy-cloud</code>. Provider keys and <code>CLOUDY_CLOUD_PROXY_SECRETS</code> are re-read from the env file before each new subagent, but the Instabox key is read once, at start.</p>
+<h3 id="not-set-up">"cloudycloud is not set up yet"</h3>
+<p>A key is missing from <code>~/.config/cloudy-cloud/env</code>. In a terminal, <code>cloudycloud</code> asks <code>Run setup now? [Y/n]</code>. Without a terminal it exits with status 1. Run setup yourself:</p>
+<pre><code>cloudycloud setup</code></pre>
+<p>If you changed a key but the session still uses the old one, restart <code>cloudycloud</code>. Provider keys and <code>CLOUDY_CLOUD_PROXY_SECRETS</code> are re-read from the env file before each new subagent, but the Instabox key is read once, at start.</p>
 
 <h3 id="key-rejected">The installer rejects a key</h3>
 <ul>
 <li><code>Got 103 of 108 characters, so it looks cut off</code>: the Claude token was cut short when pasted. Press Enter at the Claude step so the installer gets the token itself, or copy the whole token again.</li>
 <li><code>Got N of 56 characters</code> or <code>starts like an Instabox key</code>: the Instabox key is incomplete or has a typo. The dashboard shows a key only once. If you lost it, create a new one at https://dashboard.instabox.sh/dashboard/api-keys.</li>
-<li><code>Claude rejected this token</code>: the token is revoked or from another login. Run <code>cloudy-cloud setup</code> and press Enter at the Claude step.</li>
-<li><code>Stopped the ... step after 3 tries</code>: nothing was changed and the saved key stays. Run <code>cloudy-cloud setup</code> again.</li>
+<li><code>Claude rejected this token</code>: the token is revoked or from another login. Run <code>cloudycloud setup</code> and press Enter at the Claude step.</li>
+<li><code>Stopped the ... step after 3 tries</code>: nothing was changed and the saved key stays. Run <code>cloudycloud setup</code> again.</li>
 </ul>
 
 <h3 id="instabox-401">"malformed API key" or 401 from Instabox</h3>
-<p>The Instabox key is wrong or revoked. Run <code>cloudy-cloud setup</code>, replace the key, and restart <code>cloudy-cloud</code>.</p>
+<p>The Instabox key is wrong or revoked. Run <code>cloudycloud setup</code>, replace the key, and restart <code>cloudycloud</code>.</p>
 
 <h3 id="npm-eexist"><code>npm install -g cloudycloud</code> fails with EEXIST</h3>
 <p>The package was renamed from <code>cloudy-cloud</code> to <code>cloudycloud</code>. The old package can leave a <code>cloudy-cloud</code> link in npm's global <code>bin</code> folder that points nowhere, and npm refuses to install over it. The error names the file, for example <code>EEXIST: file already exists, symlink ... /bin/cloudy-cloud</code>. Remove that file, then install again:</p>
 <pre><code>rm &lt;the path shown in the error&gt;
 npm install -g cloudycloud</code></pre>
-<p><code>cloudy-cloud setup</code> finds this link and offers to remove it for you.</p>
+<p><code>cloudycloud setup</code> finds this link and offers to remove it for you.</p>
 
 <h3 id="no-github-origin">No git repository, or no github.com origin</h3>
-<p>The launcher warns <code>This folder is not a git repository, so subagents can't start here.</code> or <code>This repo has no github.com origin, so subagents can't push their work.</code> Run <code>cloudy-cloud</code> from inside a repo and add an origin:</p>
+<p>The launcher warns <code>This folder is not a git repository, so subagents can't start here.</code> or <code>This repo has no github.com origin, so subagents can't push their work.</code> Run <code>cloudycloud</code> from inside a repo and add an origin:</p>
 <pre><code>git remote add origin https://github.com/OWNER/REPO.git</code></pre>
 <p>Your GitHub token must also include that repository.</p>
 
@@ -109,9 +110,9 @@ npm install -g cloudycloud</code></pre>
 <p>Each turn is limited to 29 minutes by default (<code>CLOUDY_CLOUD_TURN_MINUTES</code>, a whole number from 5). If a turn fails or hits the limit after the agent has started, the agent stays <code>idle</code> with its session and the machine. The result is marked as an error. Send <code>cloud_agent_message</code> with a message such as "continue where you stopped". A Codex or opencode first turn that times out still fails, because those agents do not report their session id early.</p>
 
 <h3 id="push-failed">The GitHub access check failed, or "Push failed"</h3>
-<p><code>The GitHub access check for origin cloudy-cloud/&lt;id&gt; failed</code> (the setup check runs <code>git ls-remote origin HEAD</code>) usually means the <code>GH_TOKEN</code> Instabox secret is missing or the token cannot write to this repo. Run <code>cloudy-cloud setup</code>, replace the GitHub token, and check the token's repository list. The secret must be named exactly <code>GH_TOKEN</code>. The same fix applies to <code>The GH_TOKEN Instabox secret could not be attached</code>.</p>
+<p><code>The GitHub access check for origin cloudy-cloud/&lt;id&gt; failed</code> (the setup check runs <code>git ls-remote origin HEAD</code>) usually means the <code>GH_TOKEN</code> Instabox secret is missing or the token cannot write to this repo. Run <code>cloudycloud setup</code>, replace the GitHub token, and check the token's repository list. The secret must be named exactly <code>GH_TOKEN</code>. The same fix applies to <code>The GH_TOKEN Instabox secret could not be attached</code>.</p>
 <p>If the worker committed nothing, no branch is pushed and the result says <code>No changes, no branch pushed.</code> That is not a failure.</p>
-<p>After each task, <code>cloudy-cloud</code> pushes once more, retrying once after five seconds. If that fails, the result says <code>Push failed: ...; the agent is still open, ask it to push.</code> It may also list <code>Uncommitted changes left in the sandbox</code>. The tool never commits for the agent. While the agent is open, ask it to commit and push.</p>
+<p>After each task, <code>cloudycloud</code> pushes once more, retrying once after five seconds. If that fails, the result says <code>Push failed: ...; the agent is still open, ask it to push.</code> It may also list <code>Uncommitted changes left in the sandbox</code>. The tool never commits for the agent. While the agent is open, ask it to commit and push.</p>
 
 <h3 id="sandbox-unreachable">"The sandbox could not be reached to push"</h3>
 <p>The machine is gone or not answering. The result continues: <code>Only work the agent already pushed to origin cloudy-cloud/&lt;id&gt; survives.</code> Fetch that branch:</p>
@@ -120,18 +121,18 @@ npm install -g cloudycloud</code></pre>
 
 <h3 id="subagent-failed">"Subagent failed, exit code N"</h3>
 <p>The agent run on the machine exited with an error. The paragraph below is for Claude Code workers; for Codex see <a href="#codex-problems">Codex problems</a> for opencode, pi and omp see <a href="#other-agent-problems">opencode, pi and oh-my-pi problems</a>.</p>
-<p>For a Claude Code worker, the run exited with an error. The result includes its error output, the push status and the token totals. If the output says <code>Not logged in · Please run /login</code> or shows a 401, no valid Claude token reached the machine. Run <code>claude setup-token</code>, then <code>cloudy-cloud setup</code> and replace the Claude token, then restart. This also happens if you only export <code>ANTHROPIC_API_KEY</code>, because wrappers such as cmux's <code>claude</code> remove it.</p>
+<p>For a Claude Code worker, the run exited with an error. The result includes its error output, the push status and the token totals. If the output says <code>Not logged in · Please run /login</code> or shows a 401, no valid Claude token reached the machine. Run <code>claude setup-token</code>, then <code>cloudycloud setup</code> and replace the Claude token, then restart. This also happens if you only export <code>ANTHROPIC_API_KEY</code>, because wrappers such as cmux's <code>claude</code> remove it.</p>
 
-<h3 id="host-missing">The agent for <code>cloudy-cloud codex</code>, <code>opencode</code>, <code>pi</code> or <code>free-pi</code> is not found</h3>
+<h3 id="host-missing">The agent for <code>cloudycloud codex</code>, <code>opencode</code>, <code>pi</code> or <code>free-pi</code> is not found</h3>
 <ul>
 <li>Codex: <code>the codex command was not found.</code> Run <code>npm install -g @openai/codex</code>.</li>
 <li>opencode: <code>opencode is not installed.</code> Run <code>npm install -g opencode-ai</code>.</li>
 <li>pi and free-pi: if <code>pi</code> or <code>free-pi-cli</code> is not on your PATH, Cloudy Cloud runs a pinned copy through <code>npx</code>, so Node.js and network access are needed. If registering the tools fails it prints <code>Could not register the cloud tools with free-pi</code> with the command to retry.</li>
-<li>All four need the Instabox key (or the self-hosted settings). Without it they print <code>cloudy-cloud is not set up yet</code> and tell you to run <code>cloudy-cloud setup</code>.</li>
+<li>All four need the Instabox key (or the self-hosted settings). Without it they print <code>cloudycloud is not set up yet</code> and tell you to run <code>cloudycloud setup</code>.</li>
 </ul>
 
 <h3 id="profile-key">"Profile NAME needs KEY, which is not set"</h3>
-<p>The profile's provider key is missing: <code>PARTICLE_API_KEY</code> for the pi, omp and opencode profiles, <code>OPENROUTER_API_KEY</code> for the OpenRouter profiles, <code>OPENAI_API_KEY</code> for <code>codex</code>. Add it with <code>cloudy-cloud setup</code> (Particle.ai and OpenRouter) or as described in <a href="models.html#codex-profiles">The codex profiles</a> (OpenAI). If the message says the key is set as a real value, not as a proxy secret, store it as an Instabox secret: on Instabox a real key is never copied to a machine.</p>
+<p>The profile's provider key is missing: <code>PARTICLE_API_KEY</code> for the pi, omp and opencode profiles, <code>OPENROUTER_API_KEY</code> for the OpenRouter profiles, <code>OPENAI_API_KEY</code> for <code>codex</code>. Add it with <code>cloudycloud setup</code> (Particle.ai and OpenRouter) or as described in <a href="models.html#codex-profiles">The codex profiles</a> (OpenAI). If the message says the key is set as a real value, not as a proxy secret, store it as an Instabox secret: on Instabox a real key is never copied to a machine.</p>
 
 <h3 id="codex-problems">Codex problems</h3>
 <ul>
@@ -145,7 +146,7 @@ npm install -g cloudycloud</code></pre>
 
 <h3 id="queued">A subagent stays "queued"</h3>
 <p>Starts are paced (<code>CLOUDY_CLOUD_STARTS_PER_MIN</code>, default 25 a minute), or your Instabox plan's machine limit is full (<code>quota_exceeded</code>). Paused machines count toward the limit. A subagent blocked by the quota retries every 60 seconds for up to 30 minutes, then fails with Instabox's message. Stop subagents you do not need, delete leftover machines (below), or upgrade the plan.</p>
-<p>If you see <code>rate_limited</code> after 5 tries, lower <code>CLOUDY_CLOUD_STARTS_PER_MIN</code> and restart <code>cloudy-cloud</code>.</p>
+<p>If you see <code>rate_limited</code> after 5 tries, lower <code>CLOUDY_CLOUD_STARTS_PER_MIN</code> and restart <code>cloudycloud</code>.</p>
 
 <h3 id="idle-stopped">An agent was stopped for being idle</h3>
 <p>An agent with nothing to do is stopped after 60 minutes and its machine is deleted. A message to it then returns <code>Agent &lt;id&gt; is not open. It may have been stopped, been idle for 60 minutes, or never existed.</code> A single task is also stopped after 29 minutes. Start a new subagent from the branch the old one pushed.</p>
@@ -157,10 +158,10 @@ npm install -g cloudycloud</code></pre>
 <p>When a session ends, a separate cleanup process deletes that session's machines, even after a hard kill. It deletes only machines labelled with that session's id, so it never touches coordinators. Instabox also deletes every machine at its delete deadline (6 hours by default for workers, 24 at most). To check by hand:</p>
 <pre><code>npx instabox@latest ls
 npx instabox@latest rm &lt;name&gt;</code></pre>
-<p>Machines made by this tool have the label <code>purpose=cloudy-cloud</code>. To stop a cloud coordinator, run <code>cloudy-cloud coordinator stop NAME</code>.</p>
+<p>Machines made by this tool have the label <code>purpose=cloudy-cloud</code>. To stop a cloud coordinator, run <code>cloudycloud coordinator stop NAME</code>.</p>
 
 <h3 id="cloud-image">What is on the cloud machine</h3>
-<p>Machines start from Instabox's <code>agent-browser</code> image. cloudy-cloud does not build it. Present: Chromium at <code>/usr/bin/chromium</code>, Docker, Node, pnpm, git and gh. Absent: <code>ffmpeg</code>, <code>psql</code> and <code>agent-browser</code>. The disk is 20 GB, with about 16 GB free after the image.</p>
+<p>Machines start from Instabox's <code>agent-browser</code> image. cloudycloud does not build it. Present: Chromium at <code>/usr/bin/chromium</code>, Docker, Node, pnpm, git and gh. Absent: <code>ffmpeg</code>, <code>psql</code> and <code>agent-browser</code>. The disk is 20 GB, with about 16 GB free after the image.</p>
 <ul>
 <li><strong>Extra packages.</strong> Set <code>CLOUDY_CLOUD_APT_PACKAGES="ffmpeg postgresql-client"</code> in <code>~/.config/cloudy-cloud/env</code>. Each new worker then runs one <code>sudo -n apt-get install</code> for those names after the repo is set up. Names must match <code>[a-z0-9][a-z0-9.+-]*</code>, or the agent is refused at start. With the setting empty, nothing extra runs.</li>
 <li><strong>Chromium with Playwright.</strong> Launch it with <code>executablePath: "/usr/bin/chromium"</code> and the argument <code>--no-sandbox</code>.</li>
@@ -168,12 +169,12 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 </ul>
 
 <h3 id="agent-unavailable">The session says the built-in Agent tool is unavailable</h3>
-<p>This is expected. <code>cloudy-cloud</code> turns off Claude Code's built-in <code>Agent</code> and <code>Workflow</code> tools. Ask for "a subagent" and it uses <code>cloud_agent</code>. Plain <code>claude</code> keeps its built-in tools.</p>
+<p>This is expected. <code>cloudycloud</code> turns off Claude Code's built-in <code>Agent</code> and <code>Workflow</code> tools. Ask for "a subagent" and it uses <code>cloud_agent</code>. Plain <code>claude</code> keeps its built-in tools.</p>
 
 <h3 id="dashboard-problems">Dashboard problems</h3>
 <ul>
-<li><code>This dashboard link is missing its access key, or it is from an earlier run.</code> (a plain 401 page), or the heading <code>This link is from an earlier run</code> on an open dashboard page: you opened an old or edited link, or the dashboard was restarted. Open the newest link that <code>cloudy-cloud dashboard</code> printed, or run it again. The token changes on every run.</li>
-<li><code>The dashboard cannot reach its server</code>, or the banner <code>The dashboard server is not answering</code> (the list may be out of date): the dashboard process stopped. Run <code>cloudy-cloud dashboard</code> again and open the new link.</li>
+<li><code>This dashboard link is missing its access key, or it is from an earlier run.</code> (a plain 401 page), or the heading <code>This link is from an earlier run</code> on an open dashboard page: you opened an old or edited link, or the dashboard was restarted. Open the newest link that <code>cloudycloud dashboard</code> printed, or run it again. The token changes on every run.</li>
+<li><code>The dashboard cannot reach its server</code>, or the banner <code>The dashboard server is not answering</code> (the list may be out of date): the dashboard process stopped. Run <code>cloudycloud dashboard</code> again and open the new link.</li>
 <li><code>Live machines unavailable.</code>: the page could not list machines from Instabox. Check your connection and that <code>INSTABOX_API_KEY</code> in <code>~/.config/cloudy-cloud/env</code> is still valid. Session history still shows.</li>
 </ul>
 <p>See <a href="dashboard.html">Dashboard and app previews</a> for the full dashboard guide.</p>
@@ -181,7 +182,7 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 <h3 id="mcp-problems">MCP server problems</h3>
 <ul>
 <li><code>The Instabox secret MCP_..._TOKEN could not be attached</code>: the secret does not exist. Create it with <code>printf %s "$TOKEN" | npx --yes instabox@latest secrets set MCP_NAME_TOKEN --host HOST</code>. Creating a secret needs your <code>instabox login</code> session, not the API key.</li>
-<li><code>MCP servers skipped: NAME (REASON)</code> at the end of a reply: the entry in <code>mcp.json</code> did not pass the checks for that worker's agent. Fix the entry (in Claude Code's settings, then <code>cloudy-cloud mcp add NAME</code> again) and see <a href="mcp.html#files">MCP servers</a> for each agent's rules: Codex skips <code>sse</code> servers and entries that put a secret reference inside a longer value; opencode skips entries that contain <code>{env:...}</code> or <code>{file:...}</code>; pi skips <code>sse</code> servers; omp skips values that start with <code>!</code> or are a bare variable name.</li>
+<li><code>MCP servers skipped: NAME (REASON)</code> at the end of a reply: the entry in <code>mcp.json</code> did not pass the checks for that worker's agent. Fix the entry (in Claude Code's settings, then <code>cloudycloud mcp add NAME</code> again) and see <a href="mcp.html#files">MCP servers</a> for each agent's rules: Codex skips <code>sse</code> servers and entries that put a secret reference inside a longer value; opencode skips entries that contain <code>{env:...}</code> or <code>{file:...}</code>; pi skips <code>sse</code> servers; omp skips values that start with <code>!</code> or are a bare variable name.</li>
 <li><code>MCP servers: ... (failed: NAME)</code>: the server was sent but did not connect on the machine. Check the token, the host in <code>--host</code> and the server's address.</li>
 <li><code>Could not read FILE: ...</code>: <code>mcp.json</code> is not valid JSON. Fix or delete the file.</li>
 </ul>
@@ -195,21 +196,21 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 <li>opencode, a provider key is missing: opencode reads its key name from <code>~/opencode-agent/opencode.json</code> on the worker. The profile needs <code>PARTICLE_API_KEY</code> (<code>opencode-glm</code>, <code>opencode-deepseek</code>, <code>opencode-particle</code>) or <code>OPENROUTER_API_KEY</code> (<code>opencode-openrouter</code>, which also needs <code>model</code>). See <a href="#profile-key">Profile NAME needs KEY</a>.</li>
 <li>A follow-up to an opencode, pi, omp or Codex worker fails, or the result says <code>No valid session_id came back, so the agent cannot be resumed</code>: a first turn that failed has no session to continue. Start a new agent instead of sending a message.</li>
 <li>pi and omp workers: read the error text in the result. If the <code>MCP servers skipped</code> line names a server, see <a href="mcp.html#files">MCP servers</a> for why.</li>
-<li><code>free-pi</code> stops at its first-run consent prompt: <code>free-pi-cli</code> asks for consent the first time it runs, and that needs an interactive terminal. Start it once yourself in a terminal, answer the prompt, then use <code>cloudy-cloud free-pi</code>.</li>
+<li><code>free-pi</code> stops at its first-run consent prompt: <code>free-pi-cli</code> asks for consent the first time it runs, and that needs an interactive terminal. Start it once yourself in a terminal, answer the prompt, then use <code>cloudycloud free-pi</code>.</li>
 </ul>
 <h3 id="what-runs-where">What runs where</h3>
-<p>Your main session (Claude Code, Codex, opencode, pi or free-pi) and the <code>cloudy-cloud</code> tool server run on your machine. Each subagent runs its agent (<code>claude -p</code> by default, or pi, omp, Codex or opencode for a profile) on its own Instabox machine, on a snapshot of your repo's tracked files. Subagents run with permission checks off, so protect your main branch with a GitHub ruleset that blocks direct pushes. The GitHub token can push to any branch it reaches.</p>
+<p>Your main session (Claude Code, Codex, opencode, pi or free-pi) and the <code>cloudycloud</code> tool server run on your machine. Each subagent runs its agent (<code>claude -p</code> by default, or pi, omp, Codex or opencode for a profile) on its own Instabox machine, on a snapshot of your repo's tracked files. Subagents run with permission checks off, so protect your main branch with a GitHub ruleset that blocks direct pushes. The GitHub token can push to any branch it reaches.</p>
 
 <h3 id="credentials">Which credentials reach the cloud machine</h3>
 <ul>
 <li><strong>Worker credential:</strong> Cloudy Cloud provides the credential required by the selected profile (and a Claude credential to cloud coordinators). Which credential is needed depends on the worker profile and configured sandbox provider.</li>
 <li><strong>Claude token:</strong> placed on each Claude Code worker without a profile (and sent to cloud coordinators for their workers, where the launcher keeps it out of the coordinator's own session). It can only make model requests. Workers on pi, omp, Codex or opencode do not get it.</li>
-<li><strong>Coordinator sign-in:</strong> a cloud coordinator's own Claude login (<code>~/.claude/.credentials.json</code>) is created on its machine when you finish <code>cloudy-cloud coordinator login NAME</code>. The coordinator image never holds it — the credential file is removed before the image is saved. It is a real login; use an account you can revoke.</li>
+<li><strong>Coordinator sign-in:</strong> a cloud coordinator's own Claude login (<code>~/.claude/.credentials.json</code>) is created on its machine when you finish <code>cloudycloud coordinator login NAME</code>. The coordinator image never holds it — the credential file is removed before the image is saved. It is a real login; use an account you can revoke.</li>
 <li><strong>GitHub token:</strong> never reaches the machine. Instabox stores it as the secret <code>GH_TOKEN</code>. The machine sees a placeholder that Instabox's proxy replaces on requests to <code>github.com</code> and <code>api.github.com</code>.</li>
 <li><strong>Instabox key:</strong> stays in <code>~/.config/cloudy-cloud/env</code> (readable only by you) and in the tool server. It is never put in process arguments.</li>
-<li><strong>MCP server tokens:</strong> only for servers you added with <code>cloudy-cloud mcp add</code>. The token stays in Instabox as <code>MCP_&lt;NAME&gt;_TOKEN</code>, and the machine sees a placeholder that Instabox replaces in request headers to the host you named. The subagent can use the token against that host but cannot read it. Never create the secret without <code>--host</code>. With <code>--allow-literal</code> the real token is on the machine. See <a href="mcp.html">MCP servers for subagents</a>.</li>
+<li><strong>MCP server tokens:</strong> only for servers you added with <code>cloudycloud mcp add</code>. The token stays in Instabox as <code>MCP_&lt;NAME&gt;_TOKEN</code>, and the machine sees a placeholder that Instabox replaces in request headers to the host you named. The subagent can use the token against that host but cannot read it. Never create the secret without <code>--host</code>. With <code>--allow-literal</code> the real token is on the machine. See <a href="mcp.html">MCP servers for subagents</a>.</li>
 <li><strong>ChatGPT login file</strong> (<code>codex-chatgpt</code> only): your <code>codex-auth.json</code> is written to the worker machine, even on Instabox, because it cannot be a proxy secret. Its tokens are scrubbed from replies. Revoke it by signing out in your ChatGPT account.</li>
-<li><strong>Provider keys</strong> (for example Particle, OpenRouter, OpenAI): setup stores Particle.ai and OpenRouter keys as Instabox proxy secrets, so workers see a placeholder. A key you chose to keep in the env file sits on the worker machines that use it. See <a href="models.html">Models and keys</a>.</li>
+<li><strong>Provider keys</strong> (for example Particle, OpenRouter, OpenAI): on Instabox, setup stores provider keys as proxy secrets so workers see only a placeholder (a plain value in the env file is refused with <code>key_on_machine_refused</code>). On providers without proxy secrets (self-hosted, boat, e2b), keys are written to the worker machine only with your consent. See <a href="models.html">Models and keys</a>.</li>
 </ul>
 <p>Create the GitHub token as a fine-grained token, limited to the repos you use, with Contents read and write, Pull requests read and write, Workflows read and write (to push files under <code>.github/workflows</code>), and Actions and Commit statuses read (so subagents and Autofix can see CI results).</p>
 
@@ -220,10 +221,10 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 <p>The tool server appends one JSON line per event to <code>~/.config/cloudy-cloud/events.jsonl</code> (folder mode 700, file mode 600). Prompts can contain code, so the file stays on your machine. Exact secret values are scrubbed and key-shaped text is redacted before writing. The file is never rotated. Delete it to clear history.</p>
 
 <h3 id="revoking-keys">Revoking keys</h3>
-<p>Revoke the Instabox key in the Instabox dashboard, the GitHub token at https://github.com/settings/personal-access-tokens, the Claude token by revoking it in your Claude account, and any OpenAI, Particle.ai or OpenRouter key in that provider's dashboard. If you used <code>codex-chatgpt</code>, sign out in your ChatGPT account and delete the copy <code>~/.config/cloudy-cloud/codex-auth.json</code>, because that file is sent to worker machines. Then run <code>cloudy-cloud setup</code> to enter new ones. To remove saved keys from your machine:</p>
+<p>Revoke the Instabox key in the Instabox dashboard, the GitHub token at https://github.com/settings/personal-access-tokens, the Claude token by revoking it in your Claude account, and any OpenAI, Particle.ai or OpenRouter key in that provider's dashboard. If you used <code>codex-chatgpt</code>, sign out in your ChatGPT account and delete the copy <code>~/.config/cloudy-cloud/codex-auth.json</code>, because that file is sent to worker machines. Then run <code>cloudycloud setup</code> to enter new ones. To remove saved keys from your machine:</p>
 <pre><code>rm ~/.config/cloudy-cloud/env</code></pre>
 
-<div class="warn"><p>On a cloud coordinator, <code>~/.config/cloudy-cloud/env</code> holds the real Instabox key, the Claude token and your provider keys, and <code>~/.claude/.credentials.json</code> holds its own Claude sign-in. Anyone who can SSH into the coordinator can read them. Use keys and an account you can revoke.</p></div>
+<div class="warn"><p>On an Instabox cloud coordinator, <code>~/.config/cloudy-cloud/env</code> holds only secret names and settings while Instabox attaches placeholders for <code>CLOUDY_CLOUD_INSTABOX_API_KEY</code>, your Claude token and provider keys; <code>~/.claude/.credentials.json</code> holds the coordinator's own Claude sign-in. On a self-hosted coordinator, the real keys are written to the container. Anyone who can SSH into the coordinator can use those credentials, so use keys and an account you can revoke.</p></div>
 
 <h2 id="faq">FAQ</h2>
 
@@ -231,7 +232,7 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 <p>The tool itself has no price in this repo. You pay for your Instabox plan, your Claude subscription or API usage, and any open-model provider you use. The free Instabox plan is too small for more than a few subagents at once. Results end with a token total, and a cost when Claude reports one.</p>
 
 <h3 id="faq-models">Which models can subagents use?</h3>
-<p>Workers use the saved default profile (Claude Code unless changed with <code>cloudy-cloud setup --default-profile NAME</code>). A request can select a profile for one worker. See <a href="models.html">Models and keys</a>.</p>
+<p>Workers use the saved default profile (Claude Code unless changed with <code>cloudycloud setup --default-profile NAME</code>). A request can select a profile for one worker. See <a href="models.html">Models and keys</a>.</p>
 
 <h3 id="faq-untracked">Does it copy untracked files?</h3>
 <p>No. A subagent gets files tracked by git, including uncommitted edits to them. Add a new file with <code>git add</code> if the subagent needs it.</p>
@@ -243,7 +244,7 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 <p>Only work pushed to GitHub on branch <code>cloudy-cloud/&lt;id&gt;</code>. The machine is deleted.</p>
 
 <h3 id="faq-plain-claude">Does it change plain <code>claude</code>?</h3>
-<p>No. Only sessions you start with <code>cloudy-cloud</code> use the cloud.</p>
+<p>No. Only sessions you start with <code>cloudycloud</code> use the cloud.</p>
 
 <h3 id="faq-uninstall">How do I uninstall it?</h3>
 <p>Delete leftover machines first (see above). If you installed with <code>npx cloudycloud setup</code>, run:</p>
@@ -251,7 +252,7 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 rm -rf ~/.config/cloudy-cloud ~/.claude/skills/cloud-fleet ~/.claude/skills/cloudy-cloud-setup ~/.claude/skills/cloud-dev</code></pre>
 <p>Remove a skill folder only if setup installed it (a copy it made); keep one you made yourself.</p>
 <p>If you installed from a git clone, run <code>npm unlink -g cloudycloud</code> instead (also <code>npm unlink -g cloudy-cloud</code> for a clone from before the package was renamed), then delete the clone.</p>
-<p>To delete only the empty or merged subagent branches on GitHub, run <code>cloudy-cloud branches prune</code> in your repo (a dry run), then <code>cloudy-cloud branches prune --yes</code>. To delete all of them, run this in your repo:</p>
+<p>To delete only the empty or merged subagent branches on GitHub, run <code>cloudycloud branches prune</code> in your repo (a dry run), then <code>cloudycloud branches prune --yes</code>. To delete all of them, run this in your repo:</p>
 <pre><code>git ls-remote --heads origin 'cloudy-cloud/*' | awk '{print $2}' | xargs -n 50 git push origin --delete</code></pre>
 
 <h3 id="faq-affiliation">Is it affiliated with Anthropic?</h3>

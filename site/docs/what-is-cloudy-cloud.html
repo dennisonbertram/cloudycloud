@@ -21,7 +21,7 @@
 <meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
 <meta name="twitter:title" content="What is Cloudy Cloud? · Cloudy Cloud docs">
 <meta name="twitter:description" content="What Cloudy Cloud is, how it differs from running subagents locally, who it is for and what it costs.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"What is Cloudy Cloud?","description":"What Cloudy Cloud is, how it differs from running subagents locally, who it is for and what it costs.","url":"https://cloudycloud.tech/docs/what-is-cloudy-cloud.html","mainEntityOfPage":"https://cloudycloud.tech/docs/what-is-cloudy-cloud.html","inLanguage":"en","dateModified":"2026-11-09","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"What is Cloudy Cloud?","description":"What Cloudy Cloud is, how it differs from running subagents locally, who it is for and what it costs.","url":"https://cloudycloud.tech/docs/what-is-cloudy-cloud.html","mainEntityOfPage":"https://cloudycloud.tech/docs/what-is-cloudy-cloud.html","inLanguage":"en","dateModified":"2026-11-28","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"}
 ,{"@type":"ListItem","position":3,"name":"What is Cloudy Cloud?","item":"https://cloudycloud.tech/docs/what-is-cloudy-cloud.html"}]}</script>
 <!--/seo-->
@@ -67,6 +67,7 @@
         <li><a href="what-is-cloudy-cloud.html" data-page="what-is-cloudy-cloud" aria-current="page">What is Cloudy Cloud?</a></li>
         <li><a href="faq.html" data-page="faq">FAQ</a></li>
         <li><a href="glossary.html" data-page="glossary">Glossary</a></li>
+        <li><a href="changelog.html" data-page="changelog">Changelog</a></li>
       </ul>
     </nav>
   </aside>
@@ -74,17 +75,17 @@
     <article>
 <h1>What is Cloudy Cloud?</h1>
 <p class="lede">Cloudy Cloud is open-source software (MIT license, install with npx cloudycloud setup) that gives every subagent of your coding agent its own cloud machine, a copy of your repo, and its own branch.</p>
-<p>Built-in launchers support Claude Code, Codex, opencode, pi and free-pi as the main session; other MCP clients can connect to the standalone server. Workers support Claude Code, pi, oh-my-pi, Codex and opencode. The <code>cloudy-cloud</code> launcher starts Claude Code, and Claude Code is the initial worker profile default; free-pi can only be a main session.</p>
+<p>Built-in launchers support Claude Code, Codex, opencode, pi and free-pi as the main session; other MCP clients can connect to the standalone server. Workers support Claude Code, pi, oh-my-pi, Codex and opencode. The <code>cloudycloud</code> launcher starts Claude Code, and Claude Code is the initial worker profile default; free-pi can only be a main session.</p>
 
 <h2 id="what-is-it">What is Cloudy Cloud?</h2>
 <p>Cloudy Cloud provides built-in launchers for several coding agents and a standalone MCP server for other MCP clients. When your session hands work to a subagent, Cloudy Cloud creates a machine on an eligible configured provider, uploads a snapshot of your repo, runs the selected worker profile (Claude Code by default), and pushes the result to a branch named <code>cloudy-cloud/&lt;id&gt;</code> on your GitHub repo.</p>
-<p>In a <code>cloudy-cloud</code> session, the built-in <code>Agent</code> and <code>Workflow</code> tools are turned off, so subagents run in the cloud and not on your laptop. Sessions you start with plain <code>claude</code> are not changed. See <a href="how-it-works.html">How it works</a> for each step.</p>
+<p>In a <code>cloudycloud</code> session, the built-in <code>Agent</code> and <code>Workflow</code> tools are turned off, so subagents run in the cloud and not on your laptop. Sessions you start with plain <code>claude</code> are not changed. See <a href="how-it-works.html">How it works</a> for each step.</p>
 
 <h2 id="vs-local">How is it different from running subagents locally?</h2>
 <p>Subagents that run on your laptop share its CPU, memory and battery with you, so their builds and tests can slow your session down. With Cloudy Cloud you still start and steer everything from your laptop, but each subagent runs on its own machine in the cloud.</p>
 <ul>
 <li><strong>Where it runs:</strong> on a cloud machine, one per subagent.</li>
-<li><strong>What it sees:</strong> files tracked by git in your repo, including uncommitted edits. It cannot see untracked files or your personal Claude settings. It has your MCP servers only if you copy them with <code>cloudy-cloud mcp add</code>.</li>
+<li><strong>What it sees:</strong> files tracked by git in your repo, including uncommitted edits. It cannot see untracked files or your personal Claude settings. It has your MCP servers only if you copy them with <code>cloudycloud mcp add</code>.</li>
 <li><strong>What you get back:</strong> a git branch per subagent, <code>cloudy-cloud/&lt;id&gt;</code>, pushed to your GitHub repo, plus a reply with the branch, commit and token totals.</li>
 <li><strong>How long it lives:</strong> a subagent stops after 60 idle minutes. In default ephemeral mode it also stops when the host session ends. A named MCP session lets separate client connections reconnect to one local owner while it is running. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.</li>
 </ul>
@@ -100,18 +101,18 @@
 <li>A GitHub repo you can push to.</li>
 <li>Node.js 20 or later.</li>
 </ul>
-<p>Workers use the saved default profile (Claude Code unless you set another one with <code>cloudy-cloud setup --default-profile NAME</code>). A request can select a profile for one worker. Profiles choose the worker agent and model. See <a href="models.html">Models and keys</a>.</p>
+<p>Workers use the saved default profile (Claude Code unless you set another one with <code>cloudycloud setup --default-profile NAME</code>). A request can select a profile for one worker. Profiles choose the worker agent and model. See <a href="models.html">Models and keys</a>.</p>
 
 <h2 id="cost">What does it cost?</h2>
 <p>Cloudy Cloud is open source under the MIT license, and the tool itself has no price in this repo. You pay your own providers: your Instabox plan, your Claude subscription or API usage, and any other provider (OpenAI, open-model hosts) you use. The free Instabox plan is too small for more than a few subagents at once.</p>
 
 <h2 id="start">How do I start it?</h2>
-<p>In a terminal, inside a git repo with a GitHub remote, run the command for your agent where you would run that agent: <code>cloudy-cloud</code> for Claude Code, <code>cloudy-cloud codex</code>, <code>cloudy-cloud opencode</code>, <code>cloudy-cloud pi</code> or <code>cloudy-cloud free-pi</code>. Other MCP clients can use <code>cloudy-cloud mcp-server --repo PATH</code>. A worker runs on its own cloud machine and pushes its work to a branch on GitHub. <code>cloudycloud</code> is the same command, and <code>npx cloudycloud</code> works without a global install.</p>
+<p>In a terminal, inside a git repo with a GitHub remote, run the command for your agent where you would run that agent: <code>cloudycloud</code> for Claude Code, <code>cloudycloud codex</code>, <code>cloudycloud opencode</code>, <code>cloudycloud pi</code> or <code>cloudycloud free-pi</code>. Other MCP clients can use <code>cloudycloud mcp-server --repo PATH</code>. A worker runs on its own cloud machine and pushes its work to a branch on GitHub. <code>cloudy-cloud</code> is the same command, and <code>npx cloudycloud</code> works without a global install.</p>
 
 <h2 id="install">How do I install it?</h2>
 <p>Run this once in a terminal:</p>
 <pre><code>npx -y cloudycloud setup</code></pre>
-<p>It checks your tools, offers to install the <code>cloudy-cloud</code> command, and asks for your keys. The steps are in <a href="./">Getting started</a>. The source is on <a href="https://github.com/dennisonbertram/cloudycloud">GitHub</a> and the package is <a href="https://www.npmjs.com/package/cloudycloud">cloudycloud on npm</a>.</p>
+<p>It checks your tools, offers to install the <code>cloudycloud</code> command, and asks for your keys. The steps are in <a href="./">Getting started</a>. The source is on <a href="https://github.com/dennisonbertram/cloudycloud">GitHub</a> and the package is <a href="https://www.npmjs.com/package/cloudycloud">cloudycloud on npm</a>.</p>
 
 <h2 id="more">Where to read next</h2>
 <ul>

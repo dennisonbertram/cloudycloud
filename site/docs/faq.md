@@ -14,7 +14,7 @@ When your coding agent (Claude Code, Codex, opencode, pi or free-pi) hands a pie
 
 ### How do I start Cloudy Cloud?
 
-Run `cloudy-cloud` instead of `claude`, from inside a git repo with a GitHub remote. It starts a normal Claude Code session in which every subagent runs on its own cloud machine. To use another main session, run `cloudy-cloud codex`, `cloudy-cloud opencode`, `cloudy-cloud pi` or `cloudy-cloud free-pi`. `cloudycloud` is the same command; if you skipped the global install, use `npx cloudycloud`. Set it up first with `npx -y cloudycloud setup`.
+Run `cloudycloud` instead of `claude`, from inside a git repo with a GitHub remote. It starts a normal Claude Code session in which every subagent runs on its own cloud machine. To use another main session, run `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. `cloudy-cloud` is the same command; if you skipped the global install, use `npx cloudycloud`. Set it up first with `npx -y cloudycloud setup`.
 
 ### What do I need?
 
@@ -22,15 +22,15 @@ An account with a configured sandbox provider, a GitHub repo you can push to, No
 
 ### What can a subagent see?
 
-Files tracked by git in your repo, including uncommitted edits. It can't see untracked files or your personal agent settings (for example your Claude settings). It has MCP servers only if you copy them with `cloudy-cloud mcp add`. Add a new file with `git add` if the subagent needs it.
+Files tracked by git in your repo, including uncommitted edits. It can't see untracked files or your personal agent settings (for example your Claude settings). It has MCP servers only if you copy them with `cloudycloud mcp add`. Add a new file with `git add` if the subagent needs it.
 
 ### Can subagents use my MCP servers?
 
-Yes, the ones you choose. Run `cloudy-cloud mcp add NAME` for each server. Remote `https` servers on public hosts and `npx` or `uvx` servers work. OAuth sign-in, localhost, local paths and secrets in URLs or arguments do not, and `pi` workers skip `sse` servers. Tokens stay in Instabox. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
+Yes, the ones you choose. Run `cloudycloud mcp add NAME` for each server. Remote `https` servers on public hosts and `npx` or `uvx` servers work. OAuth sign-in, localhost, local paths and secrets in URLs or arguments do not, and `pi` workers skip `sse` servers. Tokens stay in Instabox. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
 
 ### What happens to the machines?
 
-A subagent stops after 60 idle minutes. In the default ephemeral MCP mode, it also stops when the session ends. With `cloudy-cloud mcp-server --session NAME --repo PATH`, separate MCP connections can reconnect to the same local owner while it is running. The provider deletes the machine at its configured deadline. Only work pushed to GitHub is kept.
+A subagent stops after 60 idle minutes. In the default ephemeral MCP mode, it also stops when the session ends. With `cloudycloud mcp-server --session NAME --repo PATH`, separate MCP connections can reconnect to the same local owner while it is running. The provider deletes the machine at its configured deadline. Only work pushed to GitHub is kept.
 
 ### What is kept after a subagent stops?
 
@@ -42,7 +42,7 @@ Your GitHub token never reaches the cloud machine. Subagents run with permission
 
 ### Does it change plain `claude`?
 
-Launching `cloudy-cloud` does not change ordinary `claude` sessions. Cloudy Cloud runs only in sessions where its MCP server is configured.
+Launching `cloudycloud` does not change ordinary `claude` sessions. Cloudy Cloud runs only in sessions where its MCP server is configured.
 
 ### What does it cost?
 
@@ -50,11 +50,11 @@ The tool itself has no price in this repo. You pay for your Instabox plan, your 
 
 ### Which models and agents can subagents use?
 
-Workers use the saved default profile (Claude Code unless you changed it with `cloudy-cloud setup --default-profile NAME`). A per-request `profile` can choose pi, oh-my-pi, Codex, opencode, or a different model. Status of each agent: [what has been verified](https://cloudycloud.tech/docs/models.html#verified). See [Models and keys](https://cloudycloud.tech/docs/models.html).
+Workers use the saved default profile (Claude Code unless you changed it with `cloudycloud setup --default-profile NAME`). A per-request `profile` can choose pi, oh-my-pi, Codex, opencode, or a different model. Status of each agent: [what has been verified](https://cloudycloud.tech/docs/models.html#verified). See [Models and keys](https://cloudycloud.tech/docs/models.html).
 
 ### Can I use my own computer?
 
-Yes. Run `cloudy-cloud setup --provider self-hosted` to send subagents to a Mac or Linux machine you own, reached over SSH (for example through Tailscale). Each subagent runs in its own Docker container there. You must allow the GitHub token on that machine. Coordinators work through Docker images but have not been run live yet. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html).
+Yes. Run `cloudycloud setup --provider self-hosted` to send subagents to a Mac or Linux machine you own, reached over SSH (for example through Tailscale). Each subagent runs in its own Docker container there. You must allow the GitHub token on that machine. Coordinators work through Docker images but have not been run live yet. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html).
 
 ### Can work continue with my laptop closed?
 

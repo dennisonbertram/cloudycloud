@@ -34,14 +34,14 @@ There is also a lighter option. A cloud agent started with `role: "coordinator"`
 
 Remote Control needs a full Claude login. A token from `claude setup-token` cannot open Remote Control sessions. Each coordinator signs in to Claude for itself when it starts, so a copied credential can never race several coordinators into signing each other out.
 
-Go straight to `cloudy-cloud cloud`. Coordinators start from the base template, which already has Claude Code, Node, git and gh; the start installs the rest in seconds.
+Go straight to `cloudycloud cloud`. Coordinators start from the base template, which already has Claude Code, Node, git and gh; the start installs the rest in seconds.
 
 `cloudy-cloud coordinator image` is optional and normally unnecessary. It builds a saved image in one run (about 20 minutes), removing `~/.claude/.credentials.json` before the snapshot so the image holds no sign-in. It is safe to interrupt: run it again and it resumes the pending snapshot. `--save` is an alias. If an older cloudy-cloud saved an image that holds a sign-in, `start` ignores it; clear the setting with `cloudy-cloud coordinator image --forget` (the snapshot itself is not deleted).
 
 ### 2. Start a coordinator
 
 ```
-cloudy-cloud coordinator start NAME --repo https://github.com/OWNER/REPO --branch main --task-file brief.md
+cloudycloud coordinator start NAME --repo https://github.com/OWNER/REPO --branch main --task-file brief.md
 ```
 
 - `NAME`: lowercase letters, digits and `-`, up to 40 characters.
@@ -55,36 +55,36 @@ cloudy-cloud coordinator start NAME --repo https://github.com/OWNER/REPO --branc
 
 The coordinator sees only the brief and the repo on GitHub. Commit and push everything it needs first. Give it exact acceptance commands, the files each work package owns, and a default for every question you can foresee, because nobody is there to answer.
 
-A coordinator with a free saved account starts already signed in — no browser step. With none saved or free, a fresh coordinator waits at `claude auth login` — a normal state the machine is never deleted for. `coordinator start` prints the sign-in command (and the `claude.ai` sign-in URL when the pane shows one); `cloudy-cloud cloud` on a terminal attaches you to the sign-in pane itself: open the URL it shows, sign in in your browser, and paste the code if asked. `start --json` reports `needsLogin: true`, the URL as `loginUrl`, and `next: cloudy-cloud coordinator login NAME`. Finish the sign-in with `cloudy-cloud coordinator login NAME` (attaches to the pane on a terminal) or `cloudy-cloud coordinator login NAME --code CODE` (sends the code the browser showed; `--code -` reads it from stdin, the recommended form for agents; refused unless the pane is at the code prompt while the sign-in runs). `coordinator ls` and `coordinator status NAME` show `waiting for Claude sign-in` until then.
+A coordinator with a free saved account starts already signed in — no browser step. With none saved or free, a fresh coordinator waits at `claude auth login` — a normal state the machine is never deleted for. `coordinator start` prints the sign-in command (and the `claude.ai` sign-in URL when the pane shows one); `cloudycloud cloud` on a terminal attaches you to the sign-in pane itself: open the URL it shows, sign in in your browser, and paste the code if asked. `start --json` reports `needsLogin: true`, the URL as `loginUrl`, and `next: cloudycloud coordinator login NAME`. Finish the sign-in with `cloudycloud coordinator login NAME` (attaches to the pane on a terminal) or `cloudycloud coordinator login NAME --code CODE` (sends the code the browser showed; `--code -` reads it from stdin, the recommended form for agents; refused unless the pane is at the code prompt while the sign-in runs). `coordinator ls` and `coordinator status NAME` show `waiting for Claude sign-in` until then.
 
 ### 3. Reach it
 
 - **Remote Control:** open claude.ai/code or the Claude app and pick the session named `NAME` (once the coordinator is signed in).
-- **Terminal:** `cloudy-cloud coordinator attach NAME` opens its tmux session on a terminal. When piped, it prints that same command; run it in your own terminal.
+- **Terminal:** `cloudycloud coordinator attach NAME` opens its tmux session on a terminal. When piped, it prints that same command; run it in your own terminal.
 
-The first time, attach once and accept any trust or Remote Control prompts. To list your coordinators, their delete times and any `waiting for Claude sign-in` state, run `cloudy-cloud coordinator ls`.
+The first time, attach once and accept any trust or Remote Control prompts. To list your coordinators, their delete times and any `waiting for Claude sign-in` state, run `cloudycloud coordinator ls`.
 
 ### 4. Finish or stop
 
 - The coordinator ends its own job with `~/cloudy-cloud/bin/cloudy-cloud coordinator finish`. This deletes its machine only if the working tree is clean, the current branch and every `fleet/*` branch are pushed, and no worker is still running. If a check fails it tells you what to fix. `--force` skips the git and worker checks.
-- You can delete it at any time with `cloudy-cloud coordinator stop NAME`.
+- You can delete it at any time with `cloudycloud coordinator stop NAME`.
 - If neither happens, the server deletes the machine at its deadline.
 
 > Warning: A coordinator is billed until it is stopped, finished or deleted. Its `~/.config/cloudy-cloud/env` holds the names of your proxy secrets, and its own Claude sign-in (`~/.claude/.credentials.json`, created when you finish `coordinator login`) is a real login. Anyone who can SSH into the machine can use them. Use an account you can revoke.
 
 ## Saved Claude accounts
 
-When a coordinator finishes its browser sign-in, cloudy-cloud reads the machine's credential back and saves it on your laptop under `~/.config/cloudy-cloud/accounts/` — each sign-in is saved once and reused by later coordinators. One saved label is one sign-in. The label is the account email (or `--account LABEL` on `coordinator login`, or `account-N` when neither applies). Each coordinator that runs at the same time needs its own sign-in: sign in once per simultaneous coordinator, never again. A second browser sign-in to the same Claude account is saved as `EMAIL-2`, then `-3`, and so on. Several sign-ins of one Claude account share that account's usage limit: when one is limited, `accounts ls` shows all of them as limited and a new coordinator takes a different Claude account.
+When a coordinator finishes its browser sign-in, cloudycloud reads the machine's credential back and saves it on your laptop under `~/.config/cloudy-cloud/accounts/` — each sign-in is saved once and reused by later coordinators. One saved label is one sign-in. The label is the account email (or `--account LABEL` on `coordinator login`, or `account-N` when neither applies). Each coordinator that runs at the same time needs its own sign-in: sign in once per simultaneous coordinator, never again. A second browser sign-in to the same Claude account is saved as `EMAIL-2`, then `-3`, and so on. Several sign-ins of one Claude account share that account's usage limit: when one is limited, `accounts ls` shows all of them as limited and a new coordinator takes a different Claude account.
 
-One sign-in serves one coordinator at a time: the refresh token rotates about every eight hours and a second machine renewing with an old copy loses the sign-in. So a saved account is **leased** to exactly one coordinator — the machine carries an `account: LABEL` label, and the index records who holds it. `coordinator start` (and `cloudy-cloud cloud`) picks `--account LABEL` if given, else the free account used least recently; it delivers the credential before the session starts, so the coordinator is signed in with no prompt. With every saved account leased, usage-limited or stale, the coordinator falls back to the browser sign-in — which is then saved as another account (a new label, even for the same Claude account).
+One sign-in serves one coordinator at a time: the refresh token rotates about every eight hours and a second machine renewing with an old copy loses the sign-in. So a saved account is **leased** to exactly one coordinator — the machine carries an `account: LABEL` label, and the index records who holds it. `coordinator start` (and `cloudycloud cloud`) picks `--account LABEL` if given, else the free account used least recently; it delivers the credential before the session starts, so the coordinator is signed in with no prompt. With every saved account leased, usage-limited or stale, the coordinator falls back to the browser sign-in — which is then saved as another account (a new label, even for the same Claude account).
 
-The machine's newest credential comes back to your laptop on `coordinator stop` (before the machine is deleted), on `coordinator ls`, `status` and after an attach, and from a detached `accounts sync --watch` process that `start` launches — the next cloudy-cloud command resumes it if the laptop slept. A lease releases on `coordinator stop` and whenever a complete machine listing no longer shows the holder — a failed listing never frees one. A coordinator whose saved sign-in expired shows `waiting for Claude sign-in` and marks the account `needs sign-in`; sign it in again and the new credential overwrites the label.
+The machine's newest credential comes back to your laptop on `coordinator stop` (before the machine is deleted), on `coordinator ls`, `status` and after an attach, and from a detached `accounts sync --watch` process that `start` launches — the next cloudycloud command resumes it if the laptop slept. A lease releases on `coordinator stop` and whenever a complete machine listing no longer shows the holder — a failed listing never frees one. A coordinator whose saved sign-in expired shows `waiting for Claude sign-in` and marks the account `needs sign-in`; sign it in again and the new credential overwrites the label.
 
 ```
-cloudy-cloud accounts ls          # label, email, state (free / used by NAME / limited until T / needs sign-in), last used
-cloudy-cloud accounts ls --json   # the same as JSON
-cloudy-cloud accounts rm LABEL    # forget one (refuses while leased; the Claude account itself is unaffected)
-cloudy-cloud accounts sync        # copy every leased machine's newest credential back now
+cloudycloud accounts ls          # label, email, state (free / used by NAME / limited until T / needs sign-in), last used
+cloudycloud accounts ls --json   # the same as JSON
+cloudycloud accounts rm LABEL    # forget one (refuses while leased; the Claude account itself is unaffected)
+cloudycloud accounts sync        # copy every leased machine's newest credential back now
 ```
 
 ## Coordinators talking to each other
@@ -129,7 +129,7 @@ git push origin fleet/<topic>
 
 4. On a conflict, resolve small ones yourself, or abort the merge and ask the worker to rebase. If the tests fail after a merge, do not push it. Send the worker the failing output.
 5. When every good branch is merged and the full tests pass, open one PR from `fleet/<topic>`.
-6. Delete merged worker branches: `git push origin --delete cloudy-cloud/<id>`, or run `cloudy-cloud branches prune --yes` to delete every empty or merged `cloudy-cloud/<id>` branch (without `--yes` it only lists them). Keep the branch of a failed worker until you decide what to keep.
+6. Delete merged worker branches: `git push origin --delete cloudy-cloud/<id>`, or run `cloudycloud branches prune --yes` to delete every empty or merged `cloudy-cloud/<id>` branch (without `--yes` it only lists them). Keep the branch of a failed worker until you decide what to keep.
 
 > Note: Do not trust a worker that says it is done. Fetch its branch, read the diff and run the tests before merging. If a worker pushed nothing, retry it with a narrower brief that names what is missing.
 

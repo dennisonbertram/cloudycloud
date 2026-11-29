@@ -21,7 +21,7 @@
 <meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
 <meta name="twitter:title" content="How it works · Cloudy Cloud docs">
 <meta name="twitter:description" content="What runs where when a subagent runs on a cloud machine, what it can see, and how its work comes back.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How it works","description":"What runs where when a subagent runs on a cloud machine, what it can see, and how its work comes back.","url":"https://cloudycloud.tech/docs/how-it-works.html","mainEntityOfPage":"https://cloudycloud.tech/docs/how-it-works.html","inLanguage":"en","dateModified":"2026-11-09","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How it works","description":"What runs where when a subagent runs on a cloud machine, what it can see, and how its work comes back.","url":"https://cloudycloud.tech/docs/how-it-works.html","mainEntityOfPage":"https://cloudycloud.tech/docs/how-it-works.html","inLanguage":"en","dateModified":"2026-11-28","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"}
 ,{"@type":"ListItem","position":3,"name":"How it works","item":"https://cloudycloud.tech/docs/how-it-works.html"}]}</script>
 <!--/seo-->
@@ -67,22 +67,23 @@
         <li><a href="what-is-cloudy-cloud.html" data-page="what-is-cloudy-cloud">What is Cloudy Cloud?</a></li>
         <li><a href="faq.html" data-page="faq">FAQ</a></li>
         <li><a href="glossary.html" data-page="glossary">Glossary</a></li>
+        <li><a href="changelog.html" data-page="changelog">Changelog</a></li>
       </ul>
     </nav>
   </aside>
   <main id="content" tabindex="-1">
     <article>
 <h1>How it works</h1>
-<p class="lede">The <code>cloudy-cloud</code> command starts your coding agent with its built-in subagents turned off. Every subagent runs on its own cloud machine and pushes its work to a branch on GitHub.</p>
+<p class="lede">The <code>cloudycloud</code> command starts your coding agent with its built-in subagents turned off. Every subagent runs on its own cloud machine and pushes its work to a branch on GitHub.</p>
 <p>The built-in host commands cover Claude Code, Codex, opencode, pi and free-pi; other MCP clients can use the standalone server. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. Live verification differs by client and worker; see <a href="models.html#verified">the status table</a>.</p>
 
 <h2 id="one-subagent">One subagent, start to finish</h2>
 <ol>
-<li><strong>You start Cloudy Cloud in a git repo.</strong> The built-in host commands launch Claude Code, Codex, opencode, pi or free-pi with Cloudy Cloud's MCP tools. Another MCP client can connect to <code>cloudy-cloud mcp-server --repo PATH</code>. The repository is bound when that server starts; a call's <code>workspace</code> can select a directory only inside that repository. A named server session uses <code>--session NAME</code> to let separate MCP connections reconnect to the same local worker owner.</li>
+<li><strong>You start Cloudy Cloud in a git repo.</strong> The built-in host commands launch Claude Code, Codex, opencode, pi or free-pi with Cloudy Cloud's MCP tools. Another MCP client can connect to <code>cloudycloud mcp-server --repo PATH</code>. The repository is bound when that server starts; a call's <code>workspace</code> can select a directory only inside that repository. A named server session uses <code>--session NAME</code> to let separate MCP connections reconnect to the same local worker owner.</li>
 <li><strong>The main session calls <code>cloud_agent</code></strong> (Claude Code, Codex, opencode or pi, whichever you started) with a prompt and a short description. The call returns at once while the machine starts.</li>
 <li><strong>A snapshot of your repo is made.</strong> It holds the committed files plus your uncommitted edits to tracked files. It is made without touching your working tree or index.</li>
 <li><strong>A provider is selected</strong> from the configured provider order. The first provider eligible for the request is tried. If creation fails in a recoverable way, Cloudy Cloud may try the next eligible provider; it does not start a second worker after a machine has been returned. Ambiguous creation results are reconciled before proceeding.</li>
-<li><strong>The snapshot is uploaded</strong> as a git bundle and checked out on a new branch, <code>cloudy-cloud/&lt;id&gt;</code>. The branch is pushed to your <code>origin</code> remote right away. If the bundle is over about 9 MB, only the commits GitHub does not already have are uploaded. If that is still too large, the start fails and asks you to push the branch first.</li>
+<li><strong>The snapshot is uploaded</strong> as a git bundle and checked out on a new branch, <code>cloudy-cloud/&lt;id&gt;</code>. Setup verifies GitHub access (<code>git ls-remote origin HEAD</code>) and configures branch tracking without pushing an empty branch (so a worker that makes no commits leaves no branch behind). If the bundle is over about 9 MB, only the commits GitHub does not already have are uploaded. If that is still too large, the start fails and asks you to push the branch first.</li>
 <li><strong>The selected worker agent runs on the machine</strong> in the repo folder. The saved default is Claude Code unless setup changed it. A per-request <code>profile</code> overrides that default and can select <code>pi --mode json</code>, <code>omp -p --mode json</code> (oh-my-pi), <code>codex exec --json</code> or <code>opencode run --format json</code>. Each is installed on the machine from a pinned version when it is not part of the image. The subagent is told to commit after each meaningful step and to push to its own branch only.</li>
 <li><strong>After the turn, the tool pushes once more</strong> in case the subagent forgot (and retries once if GitHub rejects it). It never commits for the subagent. If files were left uncommitted, the reply lists them.</li>
 <li><strong>The result comes back</strong> with the branch name and commit, and token and tool-use totals.</li>
@@ -151,7 +152,7 @@
 <ul>
 <li>Nothing is copied into your local repo. Your branch, working tree and index are not changed. You fetch the branch yourself.</li>
 <li>Untracked files are not sent. If a subagent needs a new file, <code>git add</code> it first (staging counts as tracked) or commit it.</li>
-<li>Your local MCP servers are not available on the machine, except the ones you copy with <code>cloudy-cloud mcp add</code> (remote <code>https</code> servers and <code>npx</code> or <code>uvx</code> servers). See <a href="mcp.html">MCP servers for subagents</a>.</li>
+<li>Your local MCP servers are not available on the machine, except the ones you copy with <code>cloudycloud mcp add</code> (remote <code>https</code> servers and <code>npx</code> or <code>uvx</code> servers). See <a href="mcp.html">MCP servers for subagents</a>.</li>
 <li>Your settings and agents from <code>~/.claude/agents</code> are not available on the machine.</li>
 <li>A subagent's own subagents run inside the same machine, not on new ones.</li>
 </ul>
