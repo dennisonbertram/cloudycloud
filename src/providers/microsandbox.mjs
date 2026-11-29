@@ -33,12 +33,17 @@ const ALIVE = new Set(['Running', 'Starting', 'Created', 'Paused', 'Draining']);
 // Egress targets are hostnames (or *.suffix). Upstream parses a bare IPv4 as a /32 rule that bypasses the
 // hostname authority check, so literals and malformed DNS labels are rejected here.
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const NUM_LABEL = /^(?:0x[0-9a-f]+|\d+)$/i; // rejects decimal, octal, hex IPv4 shorthands (127.1, 0x7f.0.0.1, 0177.0.0.1)
 const DNS_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/; // 1-63 chars, no leading/trailing hyphen
 // Exported: install.sh --check-only validates CLOUDY_CLOUD_EGRESS_ALLOW against the same rules (no echoing entries).
 export const egressOk = (h) => {
   const bare = h.startsWith('*.') ? h.slice(2) : h;
+  const lower = bare.toLowerCase();
   const parts = bare.split('.');
-  return !IPV4.test(bare) && !bare.includes(':') && bare.length <= 253 && parts.length > 1 && parts.every((l) => DNS_LABEL.test(l));
+  return !IPV4.test(bare) && !bare.includes(':') && bare.length <= 253 && parts.length > 1
+    && lower !== 'localhost' && !lower.endsWith('.localhost')
+    && !NUM_LABEL.test(parts[parts.length - 1])
+    && parts.every((l) => DNS_LABEL.test(l));
 };
 const fail = (code, message, extra) => Object.assign(new Error(message), { code }, extra);
 const cleanupUnconfirmed = (id) => fail('cleanup_unconfirmed', `microsandbox ${id} failed setup and cleanup could not be confirmed; refusing to use it or start another provider.`, { provider: 'microsandbox', machineId: id, allocated: true });

@@ -280,7 +280,7 @@ const active = (a) => a.status === 'queued' || a.status === 'starting' || a.stat
 
 export async function resolveWorkspace(boundPath, workspace) {
   let boundRoot;
-  try { boundRoot = await git(boundPath, 'rev-parse', '--show-toplevel'); }
+  try { boundRoot = await realpath(await git(boundPath, 'rev-parse', '--show-toplevel')); }
   catch { throw new Error('cloudy-cloud needs a bound git repository with at least one commit. Run `git init` and commit your files, then retry.'); }
   if (workspace !== undefined && (typeof workspace !== 'string' || !workspace.trim())) throw new Error('workspace must be a non-empty path inside the bound repo');
   const target = resolve(boundRoot, workspace ?? '.');
@@ -292,7 +292,7 @@ export async function resolveWorkspace(boundPath, workspace) {
   const actualRel = relative(boundRoot, actual);
   if (actualRel === '..' || actualRel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(actualRel)) throw new Error('workspace must stay inside the bound repo');
   let root;
-  try { root = await git(actual, 'rev-parse', '--show-toplevel'); }
+  try { root = await realpath(await git(actual, 'rev-parse', '--show-toplevel')); }
   catch { throw new Error('workspace must be a directory inside the bound git repo'); }
   if (resolve(root) !== resolve(boundRoot)) throw new Error('workspace must resolve to the bound repo');
   await git(root, 'rev-parse', '--verify', 'HEAD');

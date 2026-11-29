@@ -9,7 +9,7 @@ export const SECRET_REF = /^\$\{(MCP_[A-Z0-9_]+_TOKEN)\}$/;
 
 const NAME = /^[A-Za-z0-9_-]+$/;
 const SENSITIVE = /(KEY|TOKEN|SECRET|PASSWORD)$/i;
-const PRIVATE_V4 = /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2,3}$/;
+const PRIVATE_V4 = /^(0|127|10|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(\.\d{1,3}){2,3}$/;
 const REFS = /\$\{[^}]*\}/g;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const strMap = (v) => isObj(v) && Object.values(v).every((x) => typeof x === 'string');
@@ -17,8 +17,8 @@ const CRED_NAME = /pass(word)?|secret|token|key|auth|credential/i;
 const LITERAL = 'contains a secret value; run cloudy-cloud mcp add to store it as an Instabox secret instead';
 
 function privateHost(host) {
-  const h = host.replace(/^\[|\]$/g, '');
-  return h === 'localhost' || h.endsWith('.local') || h === '0.0.0.0' || h === '::1' || PRIVATE_V4.test(h);
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
+  return h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === '0.0.0.0' || h === '::1' || h === '::' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('::ffff:') || PRIVATE_V4.test(h);
 }
 
 // The one "is this a literal secret" rule; mcp-cli.mjs uses it to decide what to mask and rewrite.

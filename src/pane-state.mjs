@@ -35,7 +35,7 @@ const TAIL = 5;
 // waiting for its Claude sign-in shows 'waiting for Claude sign-in', never the line itself.
 // `task` is text typed into the session: its own lines are not messages from Claude Code.
 export function paneState(pane, task = '') {
-  const lines = String(pane ?? '').split('\n').map((l) => l.replace(MARKS, '').trim()).filter((t) => t && !(t.length > 3 && task.includes(t)));
+  const lines = String(pane ?? '').split('\n').map((l) => safeText(l).replace(MARKS, '').trim()).filter((t) => t && !(t.length > 3 && task.includes(t)));
   const pick = (found) => (found ? redact(safeText(found)) : '');
   const asked = lines.find((l, i) => QUESTION.test(l) && lines.slice(i + 1, i + 9).some((o) => OPTION.test(o)));
   const loginUrl = lines.map((l) => { const u = l.match(LOGIN_URL)?.[0]; return u && u.length <= 4096 ? u : undefined; }).find(Boolean) ?? '';
