@@ -4270,6 +4270,20 @@ test('syncBack never lets an older machine read overwrite a newer saved credenti
   assert.equal(readFileSync(accounts.credFile(dir, 'work'), 'utf8'), CRED(9e12 + 5), 'the newer file was not overwritten');
 });
 
+test('syncBack clears needsSignIn only when it writes a newer credential and the machine reports loggedIn', async () => {
+  const run = async (auth) => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'cc-acc-')), 'accounts');
+    accounts.updateAccount(dir, 'work', (e) => ({ ...e, email: 'a@x', needsSignIn: true }));
+    accounts.saveCredential(dir, 'work', CRED(9e12));
+    const sbx = { files: { read: async () => CRED(9e12 + 9) }, commands: { run: async (c) => (/auth status/.test(c) ? { stdout: auth } : /CLAUDE_CONFIG_DIR/.test(c) ? { stdout: '/h/.claude' } : { stdout: '' }) } };
+    assert.equal(await accounts.syncBack(dir, sbx, 'work', 1), 'synced');
+    return accounts.readIndex(dir).work.needsSignIn;
+  };
+  assert.equal(await run(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'a@x' })), undefined);
+  assert.equal(await run(JSON.stringify({ loggedIn: false })), true);
+  assert.equal(await run(''), true);
+});
+
 const SIGNED_ME = JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', storedClaudeAiLogin: true, email: 'me@example.com' });
 const loginBoss = async (f) => { ownMachine(f, 'boss'); await main(['login', 'boss', '--code', 'X'], f.deps); return accounts.readIndex(accDir(f)); };
 const mk = (extra = {}) => fixture({ pane: 'Enter the code from your browser', cred: CRED(9e12), auth: [SIGNED_ME, SIGNED_ME], ...extra });

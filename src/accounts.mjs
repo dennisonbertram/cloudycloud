@@ -357,7 +357,8 @@ export const syncBack = async (dir, sbx, label, now, lease = null) => {
       return 'current';
     }
     saveCredential(dir, label, got.text);
-    updateAccount(dir, label, (e) => ({ ...e, lastUsed: now, verifiedAt: now }));
+    // A newer credential on a machine that reports loggedIn is a verified sign-in (typed straight into the Claude pane), so it clears a stale needsSignIn.
+    updateAccount(dir, label, (e) => ({ ...e, lastUsed: now, verifiedAt: now, ...(j?.loggedIn === true ? { needsSignIn: undefined } : {}) }));
     return 'synced';
   });
 };
