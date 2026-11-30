@@ -6,6 +6,10 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
 
+## 0.7.4 — 2026-11-30
+
+- Fixed saved Claude sign-ins staying marked "needs sign-in" after you sign in by typing the code straight into a coordinator's Claude screen. When the coordinator copies the working sign-in back, the mark is now cleared, so new coordinators can use it again (`src/accounts.mjs`).
+
 ## 0.7.3 — 2026-11-30
 
 - **Agent-friendly CLI & `--json` output:** added `--json` output to `cloudycloud machines [ls]`, `cloudycloud coordinator ls`, `cloudycloud mcp ls`, and `cloudycloud branches prune`, surfaced `[--json]` across all JSON-capable commands in `--help`, and noted `(alias: cloudycloud)` in top-level usage.
