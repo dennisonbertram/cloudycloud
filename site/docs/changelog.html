@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Changelog — Cloudy Cloud Docs</title>
-<meta name="description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.">
+<meta name="description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.3.">
 <!--seo-->
 <link rel="canonical" href="https://cloudycloud.tech/docs/changelog.html">
 <link rel="alternate" type="text/markdown" href="https://cloudycloud.tech/docs/changelog.md">
 <meta property="og:site_name" content="Cloudy Cloud">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Changelog — Cloudy Cloud Docs">
-<meta property="og:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.">
+<meta property="og:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.3.">
 <meta property="og:url" content="https://cloudycloud.tech/docs/changelog.html">
 <meta property="og:image" content="https://cloudycloud.tech/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -20,8 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
 <meta name="twitter:title" content="Changelog — Cloudy Cloud Docs">
-<meta name="twitter:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-11-28","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<meta name="twitter:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.3.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.3.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-11-30","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"},{"@type":"ListItem","position":3,"name":"Changelog","item":"https://cloudycloud.tech/docs/changelog.html"}]}</script>
 <!--/seo-->
 <meta name="color-scheme" content="light dark">
@@ -75,8 +75,9 @@
 <h1>Changelog</h1>
 <p class="lede">Every published release of <a href="https://www.npmjs.com/package/cloudycloud"><code>cloudycloud</code> on npm</a>. Upgrade anytime with <code>npm install -g cloudycloud@latest</code>.</p>
 
-<h2 id="v0-7-3">0.7.3 — 2026-11-29</h2>
+<h2 id="v0-7-3">0.7.3 — 2026-11-30</h2>
 <ul>
+<li><strong>Agent-friendly CLI &amp; <code>--json</code> output:</strong> added <code>--json</code> output to <code>cloudycloud machines [ls]</code>, <code>cloudycloud coordinator ls</code>, <code>cloudycloud mcp ls</code>, and <code>cloudycloud branches prune</code>, surfaced <code>[--json]</code> across all JSON-capable commands in <code>--help</code>, and noted <code>(alias: cloudycloud)</code> in top-level usage.</li>
 <li><strong>Security &amp; adversarial fuzzing fixes:</strong> added an adversarial fuzz suite (<code>test/fuzz-adversarial.test.mjs</code>) and fixed 7 edge cases caught across the codebase.</li>
 <li>Blocked case-variant <code>npm_config_*</code> variables in the dotenv bridge (<code>src/env-bridge.mjs</code>).</li>
 <li>Blocked cloud metadata (<code>169.254.0.0/16</code>), CGNAT (<code>100.64.0.0/10</code>), <code>0.0.0.0/8</code>, <code>*.localhost</code>, and private IPv6 ranges in MCP URL validation (<code>src/mcpsync.mjs</code>), plus octal/hex/shorthand IPv4 and <code>*.localhost</code> bypasses in microsandbox egress validation (<code>src/providers/microsandbox.mjs</code>).</li>
