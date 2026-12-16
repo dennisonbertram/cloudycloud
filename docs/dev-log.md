@@ -8,7 +8,12 @@ Branch: `cursor/harden-queued-wait-test-f9bc` from `591eef4`.
 - Test now waits until each of the three list blocks includes `waiting for a free machine slot (1 running on the pro plan)`, then asserts someone is `2 ahead` and `wait` on all three shows the reason.
 - `site/docs/changelog.html` Unreleased socket bullet now matches `changelog.md` (symlink / non-directory / other-owner / leftover file). Other Unreleased bullets already matched.
 - Spinner test: after `\e[K\e[?25h`, only ANSI/whitespace until `✔`/`[`. Proof: `printf x` after `spin_stop` still passes the old regex and fails the new one. Clean run passes both.
-- This VM's global git `insteadOf` rewrites `https://github.com/` to an x-access-token URL, so two origin-base tests hit real GitHub. Whole-file loops use `GIT_CONFIG_GLOBAL=/tmp/cc-test-gitconfig`. First unisolated run: tests=263 pass=261 fail=2 (those two), #126 pass, duration ~653s. Isolated single-test #126 after the fix: pass, 436ms. Spinner test: pass, 1.1s.
+- This VM's global git `insteadOf` rewrites `https://github.com/` to an x-access-token URL, so two origin-base tests hit real GitHub. Loops and `npm test` use `GIT_CONFIG_GLOBAL=/tmp/cc-test-gitconfig` and `GIT_TERMINAL_PROMPT=0`. `npm test` inside tmux hung on `install.test.mjs` (controlling TTY); `setsid -w npm test` matches #229 and finishes.
+- Whole-file `test/run-subagent.test.mjs` loops (6 parallel workers, own TMPDIR each, ~220–280s/run under load):
+  - Unfixed (`591eef4`): 2 sequential + 30 parallel = 32 runs. **#126 fail = 0** (did not reproduce). 1 unrelated fail: `a coordinator at max depth is refused before any sandbox`.
+  - Fixed (`4419684`): 30 parallel runs. **#126 fail = 0**. 5 unrelated fails, all the same coordinator-max-depth test (12-way load with the before loop).
+- Isolated #126 test after the fix: pass, 436ms. Spinner test: pass, 1.1s. Spinner proof: `printf x` after `spin_stop` passes the old regex, fails the new one.
+- Full `setsid npm test` Linux Node v22: tests=1998 pass=1996 fail=0 skipped=2 (microsandbox / self-hosted live). duration_ms=330471. `npm pack --dry-run`: cloudycloud@0.7.4, 80 files.
 
 ## 2026-12-16 — E1–E4 from 0.7.4 (`2438a81`)
 

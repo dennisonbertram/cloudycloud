@@ -13,4 +13,5 @@
 - Read `runSubagent` return (`status: starting`, `work()` not awaited) vs `queue.create` in `setup()`.
 - Isolated #126 test after the wait-loop change.
 - Spinner proof: clean run passes old and new regexes; `spin_stop; printf x; ok` passes old, fails new.
-- Whole-file loop of `test/run-subagent.test.mjs` with isolated gitconfig (counts in the PR / `docs/dev-log.md`).
+- Whole-file loops of `test/run-subagent.test.mjs` with isolated gitconfig, 6 workers × own TMPDIR (counts in the PR / `docs/dev-log.md`). Unfixed: 32 runs, 0 #126 fails (did not reproduce). Fixed: 30 runs, 0 #126 fails. Unrelated flake under that load: `a coordinator at max depth is refused before any sandbox` (1/32 unfixed, 5/30 fixed).
+- Full `setsid npm test` on this Linux box with isolated gitconfig: 1998 tests, 1996 pass, 0 fail, 2 skipped (`CLOUDY_CLOUD_IT_MSB=1`, `CLOUDY_CLOUD_IT_SSH=1`).

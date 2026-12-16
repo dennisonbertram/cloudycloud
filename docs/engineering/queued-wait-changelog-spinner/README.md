@@ -6,7 +6,7 @@ Branch: `cursor/harden-queued-wait-test-f9bc` from `591eef4`. No push to main, n
 
 | Item | How we know it is not broken |
 | --- | --- |
-| #126 test | `node --test --test-name-pattern 'every queued agent shows why it waits' test/run-subagent.test.mjs` passes. The wait loop now requires **every** started id to show `waiting for a free machine slot (1 running on the pro plan)` in its own list block before asserting, so a late `queue.create` cannot leave the second agent as `starting` while the third is already queued. Whole-file `test/run-subagent.test.mjs` loop counts are in the PR body. |
+| #126 test | `node --test --test-name-pattern 'every queued agent shows why it waits' test/run-subagent.test.mjs` passes. The wait loop now requires **every** started id to show `waiting for a free machine slot (1 running on the pro plan)` in its own list block before asserting, so a late `queue.create` cannot leave the second agent as `starting` while the third is already queued. Whole-file loops: unfixed 32 runs, 0 #126 fails (did not reproduce); fixed 30 runs, 0 #126 fails. |
 | Changelog HTML | Unreleased socket bullet in `site/docs/changelog.html` matches `site/docs/changelog.md`: symlink / non-directory / other-owner refusal, leftover `.DS_Store`. Other Unreleased bullets already matched. |
 | Spinner assertion | `node --test --test-name-pattern 'the spinner leaves no stray' test/install.test.mjs` passes. A `printf x` between `spin_stop` and `ok` fails the new regex and still passes `/\u001b\[K\u001b\[\?25h/`. |
 
