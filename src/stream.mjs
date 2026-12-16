@@ -147,7 +147,7 @@ export function normalise(source, { harness = 'claude', turn, from = 0, seq = 0,
 
 export const streamsDir = (env = process.env) => env.CLOUDY_CLOUD_STREAMS || process.env.CLOUDY_CLOUD_STREAMS || join(homedir(), '.config/cloudy-cloud/streams');
 
-// Iterative string redactor: handles arbitrarily deep JSON without overflowing the call stack and falling back to raw unparsed text.
+// Iterative string redactor: avoids overflowing the JS call stack while walking parsed JSON.
 function mapStrings(root, f) {
   if (typeof root === 'string') return f(root);
   if (!root || typeof root !== 'object') return root;
@@ -173,10 +173,68 @@ function mapStrings(root, f) {
   }
   return out;
 }
+// Decode JSON \uXXXX sequences so the invalid-JSON fallback can match literal secret shapes.
+// Repeat a few times so double-encoded sequences cannot hide a secret.
+function decodeJsonUnicodeEscapes(s) {
+  let out = String(s);
+  for (let i = 0; i < 8; i++) {
+    const next = out.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+// JSON.stringify is recursive in V8 and throws around 5000 levels of nesting. This walker
+// emits the same JSON for objects/arrays/primitives without a call-stack walk, so a parsed
+// line stays one valid JSONL record (control characters stay escaped).
+function jsonAtom(v) {
+  if (v === null || v === undefined) return 'null';
+  switch (typeof v) {
+    case 'string': return JSON.stringify(v);
+    case 'boolean': return v ? 'true' : 'false';
+    case 'number': return Number.isFinite(v) ? String(v) : 'null';
+    default: return 'null';
+  }
+}
+function stringifyJson(root) {
+  if (root === null || typeof root !== 'object') return jsonAtom(root);
+  const chunks = [];
+  const stack = [{ src: root, i: 0, opened: false }];
+  while (stack.length) {
+    const f = stack[stack.length - 1];
+    const arr = Array.isArray(f.src);
+    const n = arr ? f.src.length : (f.keys ??= Object.keys(f.src)).length;
+    if (!f.opened) {
+      chunks.push(arr ? '[' : '{');
+      f.opened = true;
+    }
+    if (f.i >= n) {
+      chunks.push(arr ? ']' : '}');
+      stack.pop();
+      continue;
+    }
+    if (f.i > 0) chunks.push(',');
+    let v;
+    if (arr) v = f.src[f.i++];
+    else {
+      chunks.push(JSON.stringify(f.keys[f.i]), ':');
+      v = f.src[f.keys[f.i++]];
+    }
+    if (v !== null && typeof v === 'object') stack.push({ src: v, i: 0, opened: false });
+    else chunks.push(jsonAtom(v));
+  }
+  return chunks.join('');
+}
+
 // One raw line, redacted. A JSON line is redacted string by string, so it stays valid JSON.
+// Parse failure (invalid JSON) falls back to decoding \uXXXX then redacting the raw text.
+// Stringify of a parsed value uses stringifyJson so deep nesting cannot leak or drop the record.
 export function redactLine(line, scrub = (s) => s) {
   const f = (s) => redactText(scrub(s));
-  try { return JSON.stringify(mapStrings(JSON.parse(line), f)); } catch { return f(line); }
+  let parsed;
+  try { parsed = JSON.parse(line); } catch { return f(decodeJsonUnicodeEscapes(line)); }
+  return stringifyJson(mapStrings(parsed, f));
 }
 
 // Returns { write(chunk), end() }: complete lines are appended redacted (folder 700, file 600). Never throws.

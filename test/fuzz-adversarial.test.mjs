@@ -173,10 +173,34 @@ test('FUZZ 4: stream redaction survives rechunking, unicode escapes, and deep ne
     const redNormal = redactLine(normalJson, scrub);
     assert.ok(!redNormal.includes('FUZZSECRETTOKEN'), 'unicode-escaped secret leaked in normal JSON');
 
-    // 2. Deeply nested JSON (depth 6000) containing unicode-escaped secret.
-    const deepJson = `${'['.repeat(6000)}"${escTok}"${']'.repeat(6000)}`;
-    const redDeep = redactLine(deepJson, scrub);
-    assert.ok(!redDeep.includes('FUZZSECRETTOKEN'), 'unicode-escaped secret leaked via deep-nesting stack-overflow fallback');
+    // 2. Deeply nested JSON (depths that overflow JSON.stringify, and one that does not)
+    // containing a unicode-escaped secret. The record must stay valid JSON and not leak.
+    for (const n of [4000, 5000, 6000, 8000, 10000]) {
+      const deepJson = `${'['.repeat(n)}"${escTok}"${']'.repeat(n)}`;
+      const redDeep = redactLine(deepJson, scrub);
+      assert.ok(!redDeep.includes('FUZZSECRETTOKEN'), `unicode-escaped secret leaked at nesting depth ${n}`);
+      JSON.parse(redDeep);
+    }
+    const deepResult = `{"type":"result","is_error":false,"result":"hello \\u001b[31m\\u000a ${escTok}","pad":${'['.repeat(5000)}0${']'.repeat(5000)}}`;
+    const stored = redactLine(deepResult, scrub);
+    assert.ok(!stored.includes('FUZZSECRETTOKEN'));
+    assert.equal(stored.includes('\n') || stored.includes('\u001b'), false);
+    JSON.parse(stored);
+    const ev = normalise(`${stored}\n`, { harness: 'claude' });
+    assert.equal(ev.length, 1);
+    assert.equal(ev[0].kind, 'result');
+    assert.ok(!ev[0].text.includes('FUZZSECRETTOKEN'));
+
+    // 2b. Invalid JSON containing unicode-escaped secrets must not leak on the raw-text fallback.
+    const fullyEsc = [...tok].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');
+    for (const invalid of [
+      `{not json "${escTok}"`,
+      `{"text":"${escTok}" trailing`,
+      `prefix ${escTok} suffix`,
+      `{broken "${fullyEsc}"`,
+    ]) {
+      assert.ok(!redactLine(invalid, scrub).includes('FUZZSECRETTOKEN'), `unicode-escaped secret leaked in invalid JSON: ${invalid.slice(0, 40)}`);
+    }
 
     // 3. Rechunking invariance & byte cap in createLocalStream.
     const r = rng(42);

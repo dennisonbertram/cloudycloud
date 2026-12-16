@@ -12,3 +12,8 @@ Branch: `cursor/deep-tooluse-stringify-b495` from `origin/main` (`2438a81`).
 - Dashboard `fullEvent` uses `jsonText` too; regression in `test/dashboard.test.mjs`.
 - Serial `node --test` per file (no `install.test.mjs`): tests=1837 pass=1801 fail=34 skipped=2. The 34 fails are pre-existing on this Linux box (FUZZ 4 / git-origin / `stat -f`), not `toolUse`.
 - Reviewer scripts: no throw at 5000–10000 after the fix.
+
+## 2026-12-16 — merge `origin/main` (`6b553bf`, PR #228)
+
+- Merge commit, not rebase. Conflicts in `README.md`, `docs/learnings.md`, `site/docs/changelog.md`, `site/docs/changelog.html`; kept both sides.
+- `src/stream.mjs` auto-merged: `jsonText`/`toolUse` (#229) plus `stringifyJson`/`redactLine` (#228).

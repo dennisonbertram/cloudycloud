@@ -78,6 +78,10 @@
 <h2 id="unreleased">Unreleased</h2>
 <ul>
 <li>Fixed <code>normalise</code> throwing <code>RangeError</code> (maximum call stack) on <code>tool_use</code> payloads nested about 5000 levels or more. Tool arguments are serialised iteratively, then redacted and truncated as before (<code>src/stream.mjs</code>).</li>
+<li>Fixed a stream redaction leak: deeply nested JSON is re-stringified with an iterative writer so escaped secrets cannot leak and the stored line stays valid JSON; invalid JSON still decodes <code>\uXXXX</code> before the raw-text fallback (<code>src/stream.mjs</code>).</li>
+<li>GitHub Actions runs <code>npm ci</code> and <code>npm test</code> on macOS and Ubuntu, Node 20 and 22.</li>
+<li>Named-session Unix sockets fall back to <code>/tmp</code> when <code>TMPDIR</code> would exceed the platform path cap (104 bytes on macOS), so <code>cloudycloud run</code> still opens the private socket (<code>src/session-transport.mjs</code>).</li>
+<li>Unit tests for coordinator env-file mode, the setup banner, and <code>--version</code> tilde shortening now pass on Linux (portable <code>fs.stat</code> mode check; UTF-8 locale picked from those installed; <code>HOME=/</code> is not treated as a tilde prefix).</li>
 </ul>
 
 <h2 id="v0-7-4">0.7.4 — 2026-11-30</h2>

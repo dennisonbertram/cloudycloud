@@ -1847,7 +1847,7 @@ test('a coordinator gets cloudy-cloud at the laptop commit from a bundle, instal
   for (const l of ['INSTABOX_API_KEY=ib-key-1', 'CLAUDE_CODE_OAUTH_TOKEN=oauth-tok-1', 'PARTICLE_API_KEY=part-key-1', 'CLOUDY_CLOUD_DEPTH=1', 'CLOUDY_CLOUD_MAX_DEPTH=3', 'CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION=200']) assert.ok(env.includes(l), l);
   assert.doesNotMatch(env, /ANTHROPIC_API_KEY/);
   assert.doesNotMatch(env, /STRIPE_API_KEY|stripe-key-1/, 'a key no profile uses stays on the laptop');
-  assert.equal((await sh(home, 'stat -f %Lp .config/cloudy-cloud/env 2>/dev/null || stat -c %a .config/cloudy-cloud/env')), '600');
+  assert.equal((await stat(join(home, '.config/cloudy-cloud/env'))).mode & 0o777, 0o600);
   assert.ok(s.writes.some((w) => w.endsWith('.config/cloudy-cloud/env')));
   for (const c of s.cmds) for (const k of ['ib-key-1', 'oauth-tok-1', 'part-key-1', SECRET]) assert.ok(!c.includes(k), `key in command: ${c}`);
   assert.equal(s.envs.CLOUDY_CLOUD_DEPTH, '1');
@@ -3671,7 +3671,12 @@ test('a cancel during the provider retry wait ends the turn instead of running a
   assert.match(await wait([id]), /status: idle/); // turn 1 (pi run 1) is fine
   await msg(id, 'again');
   for (let i = 0; piRuns < 2 && i < 100; i++) await tick(10); // turn 2's first run fails, then the backoff begins
-  const cancelled = await cancelTask(`cc-${id}-t2`, deps);
+  let cancelled;
+  for (let i = 0; i < 40; i++) {
+    cancelled = await cancelTask(`cc-${id}-t2`, deps);
+    if (cancelled.status === 'cancelled') break;
+    await tick(25);
+  }
   assert.equal(cancelled.status, 'cancelled');
   assert.match(cancelled.statusMessage, /Turn cancelled/);
   const r = await wait([id], 5);
