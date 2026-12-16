@@ -18,8 +18,36 @@ const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((
 const cut = (s, max) => (s.length > max ? s.slice(0, max) : s);
 const when = (v) => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? t : undefined; };
 
+// V8 JSON.stringify walks on the C++ call stack and throws RangeError around 5000 nested
+// arrays, which used to abort the whole turn. This walker emits the same JSON for values
+// JSON.parse can produce (objects, arrays, strings, numbers, booleans, null) without that
+// stack. Strings still go through JSON.stringify so quotes and controls stay escaped.
+export function jsonText(root) {
+  if (root === undefined) return undefined;
+  if (root === null || typeof root !== 'object') return JSON.stringify(root) ?? 'null';
+  const chunks = [];
+  const stack = [{ src: root, i: 0, opened: false }];
+  while (stack.length) {
+    const f = stack[stack.length - 1];
+    const arr = Array.isArray(f.src);
+    const n = arr ? f.src.length : (f.keys ??= Object.keys(f.src)).length;
+    if (!f.opened) { chunks.push(arr ? '[' : '{'); f.opened = true; }
+    if (f.i >= n) { chunks.push(arr ? ']' : '}'); stack.pop(); continue; }
+    if (f.i > 0) chunks.push(',');
+    let v;
+    if (arr) v = f.src[f.i++];
+    else {
+      chunks.push(JSON.stringify(f.keys[f.i]), ':');
+      v = f.src[f.keys[f.i++]];
+    }
+    if (v !== null && typeof v === 'object') stack.push({ src: v, i: 0, opened: false });
+    else chunks.push(JSON.stringify(v) ?? 'null');
+  }
+  return chunks.join('');
+}
+
 function toolUse(id, name, input) {
-  const json = JSON.stringify(input ?? {}) ?? '{}';
+  const json = jsonText(input ?? {}) ?? '{}';
   const red = redact(json);
   return { kind: 'tool_use', id, name: String(name ?? ''), input: cut(red, INPUT_MAX), inputBytes: Buffer.byteLength(json), truncated: red.length > INPUT_MAX };
 }

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalise } from '../src/stream.mjs';
+import { redactText } from '../src/events.mjs';
+import { jsonText, normalise } from '../src/stream.mjs';
 
 const fx = (n) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
 const kinds = (ev) => ev.map((e) => e.kind);
@@ -165,4 +166,87 @@ test('keys are redacted too; the byte count is right for large lines; an untermi
   w2.end();
   assert.equal(readFileSync(join(dir, 'u.jsonl'), 'utf8'), '{"type":"cloudy-cloud","note":"truncated"}\n');
   assert.ok(existsSync(join(dir, 'u.jsonl')));
+});
+
+function nestArray(n, inner) { return '['.repeat(n) + inner + ']'.repeat(n); }
+function nestObject(n, inner) { return '{"a":'.repeat(n) + inner + '}'.repeat(n); }
+function claudeToolLine(inputJson) {
+  return '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":' + inputJson + '}]}}';
+}
+
+test('jsonText matches JSON.stringify on shallow JSON and does not throw at depth 10000', () => {
+  const samples = [{}, [], { a: 1, b: 'x"y', c: null, d: true, e: [1, 'hi', false] }, 'plain', 3, null, true];
+  for (const v of samples) assert.equal(jsonText(v), JSON.stringify(v), JSON.stringify(v));
+  const deep = JSON.parse(nestArray(4000, '1'));
+  assert.equal(jsonText(deep), JSON.stringify(deep));
+  const very = JSON.parse(nestArray(10000, '{"k":"v"}'));
+  const out = jsonText(very);
+  assert.equal(out.slice(0, 10), '[[[[[[[[[[');
+  assert.match(out, /\{"k":"v"\}/);
+  assert.equal(out.length, 10000 + '{"k":"v"}'.length + 10000);
+});
+
+test('deep tool_use input does not overflow; buried and escaped secrets stay redacted', async () => {
+  const { redactLine } = await import('../src/stream.mjs');
+  const secret = 'sk-abcdefghijkl1234';
+  const token = 'sk-ant-api03-DEEPTOOLUSESECRET99';
+  const escaped = '\\u0073k-ant-api03-DEEPTOOLUSESECRET99';
+  const hello = '{"type":"assistant","message":{"content":[{"type":"text","text":"hello"}]}}';
+  const done = '{"type":"result","subtype":"success","result":"done"}';
+  const depths = [4000, 5000, 6000, 10000];
+  const shapes = [
+    ['array', nestArray],
+    ['object', nestObject],
+  ];
+  const noSecret = (blob, label) => {
+    assert.ok(!blob.includes(secret), `${label} leaked ${secret}`);
+    assert.ok(!blob.includes('sk-abc'), `${label} leaked sk-abc prefix`);
+    assert.ok(!blob.includes('DEEPTOOLUSESECRET99'), `${label} leaked token body`);
+    assert.ok(!blob.includes(token), `${label} leaked ${token}`);
+  };
+
+  for (const n of depths) {
+    for (const [shape, nest] of shapes) {
+      // Secret at the leaves (truncation would hide it) and as the first field of a
+      // deep object (so the 4 KB preview still has to redact, not just cut).
+      const buried = nest(n, JSON.stringify(secret));
+      const headed = '{"cmd":' + JSON.stringify('echo ' + secret) + ',"pad":' + nest(n, '1') + '}';
+      for (const [place, inputJson] of [['buried', buried], ['headed', headed]]) {
+        const line = claudeToolLine(inputJson);
+        const parsed = JSON.parse(line);
+        const dumped = jsonText(parsed.message.content[0].input);
+        assert.ok(dumped.includes(secret), `fixture ${shape} ${place} depth ${n} should hold the secret before redaction`);
+        noSecret(redactText(dumped), `full jsonText+redactText ${shape} ${place} depth ${n}`);
+        const ev = normalise(`${hello}\n${line}\n${done}\n`, { harness: 'claude' });
+        assert.deepEqual(kinds(ev), ['text', 'tool_use', 'result'], `claude ${shape} ${place} depth ${n} kinds`);
+        const tu = ev[1];
+        assert.equal(tu.name, 'Bash');
+        assert.equal(tu.inputBytes, Buffer.byteLength(dumped), `claude ${shape} ${place} depth ${n} inputBytes`);
+        assert.ok(tu.input.length <= 4096, `claude ${shape} ${place} depth ${n} input length ${tu.input.length}`);
+        noSecret(JSON.stringify(ev), `claude ${shape} ${place} depth ${n}`);
+        if (place === 'headed') assert.match(tu.input, /echo \[redacted\]/);
+      }
+    }
+  }
+
+  for (const n of depths) {
+    const raw = claudeToolLine(nestArray(n, `"${escaped}"`));
+    const stored = redactLine(raw, (s) => s);
+    const ev = normalise(`${hello}\n${stored}\n${done}\n`, { harness: 'claude' });
+    assert.deepEqual(kinds(ev), ['text', 'tool_use', 'result'], `escaped array depth ${n} kinds`);
+    const parsed = JSON.parse(stored);
+    noSecret(redactText(jsonText(parsed.message.content[0].input)), `escaped full dump depth ${n}`);
+    noSecret(JSON.stringify(ev), `escaped array depth ${n}`);
+  }
+
+  for (const n of depths) {
+    const piLine = '{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":' + nestObject(n, JSON.stringify(secret)) + '}';
+    const dumped = jsonText(JSON.parse(piLine).args);
+    noSecret(redactText(dumped), `pi full dump depth ${n}`);
+    const ev = normalise(`${piLine}\n`, { harness: 'pi' });
+    assert.equal(ev.length, 1, `pi depth ${n}`);
+    assert.equal(ev[0].kind, 'tool_use');
+    assert.equal(ev[0].inputBytes, Buffer.byteLength(dumped));
+    noSecret(JSON.stringify(ev), `pi depth ${n}`);
+  }
 });

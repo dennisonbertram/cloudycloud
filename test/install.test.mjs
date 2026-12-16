@@ -498,7 +498,8 @@ test('pty: the spinner leaves no stray characters and shows the result line', ()
   assert.match(r.text, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
   const last = r.text.split('\r').pop();
   assert.match(last, /\u001b\[K\u001b\[\?25h/);
-  assert.match(r.text, /Finished {2}\u001b\[[0-9;]*m1s/); // elapsed time
+  // SPIN_T is bash SECONDS after `sleep 1`; a slow runner can report 2s (CI run 49889027612).
+  assert.match(r.text, /Finished {2}\u001b\[[0-9;]*m\d+s/);
   assert.match(r.text, /✔[^\n]*Finished/);
   assert.ok(r.text.lastIndexOf('\u001b[?25h') > r.text.lastIndexOf('\u001b[?25l'));
 });

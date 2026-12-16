@@ -502,6 +502,29 @@ test('/api/stream never returns a key value, and event+full gives the whole reda
   } finally { s.close(); }
 });
 
+test('/api/stream full tool_use does not throw on deeply nested input and still redacts', async () => {
+  const secret = 'sk-abcdefghijkl1234';
+  const n = 6000;
+  const input = '{"cmd":' + JSON.stringify('echo ' + secret) + ',"pad":' + '['.repeat(n) + '1' + ']'.repeat(n) + '}';
+  const line = '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"Bash","input":' + input + '}]}}\n';
+  const { dir, opts } = streamEnv([{ id: 'k1', kind: 'agent', status: 'running' }], fakeReader());
+  putLocal(dir, 'k1', 1, line);
+  const s = await serve(opts), { port } = s.address();
+  try {
+    const r = await get(port, `/api/stream?box=k1&turn=1&t=${TOKEN}`);
+    assert.equal(r.status, 200);
+    assert.doesNotMatch(r.body, /sk-abc/);
+    const ev = JSON.parse(r.body).events.find((e) => e.kind === 'tool_use');
+    assert.ok(ev);
+    const f = await get(port, `/api/stream?box=k1&turn=1&event=${ev.seq}&full=1&t=${TOKEN}`);
+    assert.equal(f.status, 200);
+    assert.doesNotMatch(f.body, /sk-abc/);
+    const [full] = JSON.parse(f.body).events;
+    assert.equal(full.kind, 'tool_use');
+    assert.match(full.input, /echo \[redacted\]/);
+  } finally { s.close(); }
+});
+
 test('/api/state gives each box the turns it has, from its message events', () => {
   const events = [{ type: 'agent', id: 'a1', t: 1, pid: 1 }, { type: 'message', id: 'a1', t: 2, text: 'one' }, { type: 'message', id: 'a1', t: 3, text: 'two' }];
   assert.equal(buildState({ events, machines: [], alive: () => true }).boxes[0].turns, 2);

@@ -22,7 +22,7 @@ import { demoActivity, demoState, demoStream } from './dashboard-demo.mjs';
 import { guideObj } from './errors.mjs';
 import { createCoordinatorPoller, readActivity, scrubberFor } from './activity.mjs';
 import { createLimiter } from './limits.mjs';
-import { normalise, pruneStreams, streamsDir } from './stream.mjs';
+import { jsonText, normalise, pruneStreams, streamsDir } from './stream.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PORT = 4477;
@@ -208,7 +208,7 @@ function fullEvent(ev, raw) {
   let j;
   try { j = JSON.parse(Buffer.from(raw).subarray(ev.off).toString('utf8').split('\n', 1)[0]); } catch { return ev; }
   const blocks = Array.isArray(j.message?.content) ? j.message.content : [];
-  if (ev.kind === 'tool_use') { const { text, truncated } = capFull(JSON.stringify(blocks.find((b) => b?.type === 'tool_use' && b.id === ev.id)?.input ?? j.args ?? {})); return { ...ev, input: text, truncated }; }
+  if (ev.kind === 'tool_use') { const { text, truncated } = capFull(jsonText(blocks.find((b) => b?.type === 'tool_use' && b.id === ev.id)?.input ?? j.args ?? {}) ?? '{}'); return { ...ev, input: text, truncated }; }
   if (ev.kind === 'tool_result') { const { text, truncated } = capFull(textOf(blocks.find((b) => b?.type === 'tool_result' && b.tool_use_id === ev.id)?.content ?? j.result?.content)); return { ...ev, summary: text, truncated }; }
   if (ev.kind === 'result' && typeof j.result === 'string') return { ...ev, text: capFull(j.result).text };
   return ev;
