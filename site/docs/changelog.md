@@ -6,6 +6,10 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
 
+## Unreleased
+
+- Fixed `normalise` throwing `RangeError` (maximum call stack) on `tool_use` payloads nested about 5000 levels or more. Tool arguments are serialised iteratively, then redacted and truncated as before (`src/stream.mjs`).
+
 ## 0.7.4 — 2026-11-30
 
 - Fixed saved Claude sign-ins staying marked "needs sign-in" after you sign in by typing the code straight into a coordinator's Claude screen. When the coordinator copies the working sign-in back, the mark is now cleared, so new coordinators can use it again (`src/accounts.mjs`).

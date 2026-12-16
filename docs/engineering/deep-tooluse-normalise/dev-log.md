@@ -1,0 +1,14 @@
+# Development log — deep tool_use serialisation
+
+## 2026-12-16
+
+Branch: `cursor/deep-tooluse-stringify-b495` from `origin/main` (`2438a81`).
+
+- Confirmed on Linux Node v22: `JSON.stringify` throws at nested-array depths 5000, 6000, 10000; parse succeeds. Depth 4000 stringify succeeds.
+- Reviewer `deep-tooluse.mjs`: `normalise` throws `RangeError` at 5000+ after `redactLine` (stored line stays valid JSON via the raw-text fallback).
+- Reviewer `deep-variants.mjs`: array and object input throw; string input does not.
+- Fix: `jsonText` iterative walker used by `toolUse` and dashboard `fullEvent`. Independent of PR #228's `stringifyJson` / `redactLine` change (different helper name, different call site).
+- Tests in `test/stream.test.mjs`: depths 4000–10000, array/object, buried and headed secrets, unicode-escaped secret through `redactLine` then `normalise`, pi `tool_execution_start`.
+- Dashboard `fullEvent` uses `jsonText` too; regression in `test/dashboard.test.mjs`.
+- Serial `node --test` per file (no `install.test.mjs`): tests=1837 pass=1801 fail=34 skipped=2. The 34 fails are pre-existing on this Linux box (FUZZ 4 / git-origin / `stat -f`), not `toolUse`.
+- Reviewer scripts: no throw at 5000–10000 after the fix.
