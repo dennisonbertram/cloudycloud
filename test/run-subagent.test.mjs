@@ -3247,13 +3247,20 @@ test('#126 every queued agent shows why it waits, in list and wait', async () =>
   const why = /waiting for a free machine slot \(1 running on the pro plan\)/;
   let l = '';
   const block = (id) => (l.match(new RegExp(`${id}  queued[\\s\\S]*?(?=\\n[0-9a-f]{8}  |$)`)) || [''])[0];
+  const aheadOf = (s) => { const m = s.match(/queued, (\d+) ahead:/); return m ? Number(m[1]) : 0; };
   for (let i = 0; i < 100 && ids.some((id) => !why.test(block(id))); i++) {
     l = text(await listAgents({}, deps));
     if (ids.some((id) => !why.test(block(id)))) await tick(50);
   }
   for (const id of ids) assert.match(block(id), why, l);
-  assert.match(l, /queued, 2 ahead: waiting for a free machine slot \(1 running on the pro plan\)/);
-  assert.match(await wait(ids, 0.1), why);
+  const aheads = ids.map((id) => aheadOf(block(id)));
+  assert.deepEqual([...aheads].sort((a, b) => a - b), [0, 1, 2], l);
+  const last = ids[aheads.indexOf(2)];
+  assert.match(block(last), /queued, 2 ahead: waiting for a free machine slot \(1 running on the pro plan\)/, l);
+  const w = await wait(ids, 0.1);
+  const waitBlock = (id) => (w.match(new RegExp(`## ${id}[\\s\\S]*?(?=\\n## |$)`)) || [''])[0];
+  for (const id of ids) assert.match(waitBlock(id), why, w);
+  assert.deepEqual(ids.map((id) => aheadOf(waitBlock(id))).sort((a, b) => a - b), [0, 1, 2], w);
 });
 
 test('#135 a provider-side size_not_allowed for a size the current plan lists says Instabox refused it and does not suggest an upgrade', async () => {
