@@ -17,3 +17,10 @@ Branch: `cursor/deep-tooluse-stringify-b495` from `origin/main` (`2438a81`).
 
 - Merge commit, not rebase. Conflicts in `README.md`, `docs/learnings.md`, `site/docs/changelog.md`, `site/docs/changelog.html`; kept both sides.
 - `src/stream.mjs` auto-merged: `jsonText`/`toolUse` (#229) plus `stringifyJson`/`redactLine` (#228).
+
+## 2026-12-16 — spinner timing flake (main CI run 49889027612)
+
+- macOS Node 20 on `6b553bf`: 1995 tests, 1992 pass, 1 fail, 2 skipped. Ubuntu 20/22 and macOS 22 passed.
+- Failed: `pty: the spinner leaves no stray characters and shows the result line`. Assertion `/Finished {2}\\u001b\\[[0-9;]*m1s/` vs actual `✔ Finished  2s` (EXIT:0, spinner frames otherwise clean).
+- Fix: match `\\d+s` so the result line still requires two spaces, an ANSI colour, and a seconds duration, without pinning wall-clock `1s`.
+- Local Linux Node v22 `npm test` after the merge + this assertion: tests=1998 pass=1996 fail=0 skipped=2 EXIT:0.

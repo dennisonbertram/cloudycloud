@@ -35,7 +35,7 @@ Why not a truncation note only: `inputBytes` is the real size, secrets can sit a
 | pi harness | `tool_execution_start` args use the same `toolUse` path |
 | Shallow behaviour | existing stream tests; `jsonText` equals `JSON.stringify` on fixtures including depth 4000 |
 | Dashboard `full=1` | `test/dashboard.test.mjs` `/api/stream full tool_use does not throw…` (uses `jsonText` in `fullEvent`) |
-| Full suite | Serial `node --test` per file on this Linux box (install.test.mjs skipped: `setup_claude` hangs). GitHub Actions CI is not on main yet. |
+| Full suite | `npm test` after merging `origin/main` (`6b553bf`). GitHub Actions: macOS and Ubuntu, Node 20 and 22. |
 
 ## Test counts (Linux, Node v22.24.0)
 
@@ -45,16 +45,10 @@ This branch, same scripts: `events=3 skipped=0 kinds=text,tool_use,result` at ev
 
 `test/stream.test.mjs`: **9/9** (two new tests). `test/dashboard.test.mjs`: **pass** including the new deep `full=1` test.
 
-Serial run of every `test/*.test.mjs` except `install.test.mjs`, plus `support/test-*.mjs`:
+After merging `6b553bf` and the spinner `\d+s` assertion, Linux Node v22 `npm test` (empty git global config so this VM's `url.*.insteadof` does not rewrite github.com URLs; `setsid` so `yn` is not blocked on `/dev/tty`):
 
 | | tests | pass | fail | skipped |
 | --- | --- | --- | --- | --- |
-| This branch (no install.test) | 1837 | 1801 | 34 | 2 |
+| This branch | 1998 | 1996 | 0 | 2 |
 
-The 34 fails are the same classes already on main here, not this change:
-
-- FUZZ 4 (`redactLine` unicode-escaped leak at depth 6000) — PR #228
-- `run-subagent` env-file `stat -f` (E2) and two `ls-remote` origin tests
-- `coordinator` / `golden-coordinator` / `run-cli` / `recovery` hitting real `github.com` instead of a local fake
-
-Skipped: microsandbox and self-hosted live checks. `install.test.mjs` was not run to completion (`setup_claude` blocked on network).
+Skipped: microsandbox and self-hosted live checks. Main CI on `6b553bf` was 1995 tests / 1 fail (spinner `1s` vs `2s` on macOS Node 20). This branch adds the deep `tool_use` tests.

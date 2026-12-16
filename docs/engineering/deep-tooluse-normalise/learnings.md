@@ -12,3 +12,5 @@
 - Isolated `JSON.parse` / `JSON.stringify` at 1000–10000 before changing code.
 - Reviewer scripts `deep-tooluse.mjs` and `deep-variants.mjs` on main (throw) and on this branch (events kept).
 - `node --test test/stream.test.mjs`, then full `npm test`.
+- This VM's git `url.*.insteadof` rewrites `https://github.com/` to an `x-access-token@` URL, so `REPO_RE` and `cloud`'s origin regex fail locally; GitHub Actions does not have that rewrite. `yn()` reads `/dev/tty`, so `npm test` in tmux hangs on `setup_claude` unless `setsid` drops the controlling TTY.
+- `sleep 1` plus bash `SECONDS` can yield `SPIN_T=2s` on a slow macOS runner (CI run 49889027612). The spinner test should match `\d+s`, not `1s`.
