@@ -24,3 +24,4 @@ Branch: `cursor/deep-tooluse-stringify-b495` from `origin/main` (`2438a81`).
 - Failed: `pty: the spinner leaves no stray characters and shows the result line`. Assertion `/Finished {2}\\u001b\\[[0-9;]*m1s/` vs actual `✔ Finished  2s` (EXIT:0, spinner frames otherwise clean).
 - Fix: match `\\d+s` so the result line still requires two spaces, an ANSI colour, and a seconds duration, without pinning wall-clock `1s`.
 - Local Linux Node v22 `npm test` after the merge + this assertion: tests=1998 pass=1996 fail=0 skipped=2 EXIT:0.
+- Push run 49893511809 on `bb44514`: all four jobs success (1998/1996/0/2). Pull-request run 49893531097: ubuntu-20 failed `#126 every queued agent shows why it waits` (`efda95fc` had `1 ahead` because extra queued rows from parallel tests). Unrelated to stringify; same SHA passed ubuntu-20 on the push run. Retrigger after this note.
