@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -7,15 +7,86 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const NAME_MAX = 128;
+// Darwin sockaddr_un.sun_path is 104 bytes including NUL; Linux UNIX_PATH_MAX is 108.
+export const UNIX_SOCKET_PATH_MAX = process.platform === 'darwin' ? 103 : 107;
 const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const hash = (s) => createHash('sha256').update(s).digest('hex');
-function ensurePrivateSocketDir(paths) {
-  mkdirSync(paths.socketDir, { recursive: true, mode: 0o700 });
-  chmodSync(paths.socketDir, 0o700);
-  const st = lstatSync(paths.socketDir);
-  if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid()) || (st.mode & 0o077)) {
-    throw new Error('Named session socket directory is not private to this user.');
+function socketDirFor(dirName) {
+  const underTmpdir = join(tmpdir(), dirName);
+  if (process.platform === 'win32' || Buffer.byteLength(join(underTmpdir, 's')) <= UNIX_SOCKET_PATH_MAX) return underTmpdir;
+  // dirName is always `cc-<8 hex>-<28 hex>` (40 bytes). `/tmp/<40>/s` is 47 bytes,
+  // under Darwin's 103 and Linux's 107, so a hashed `/tmp/cc-<16>` name is unused.
+  return join('/tmp', dirName);
+}
+
+function socketDirUnusable(dir, why) {
+  return new Error(`Named session socket directory ${dir} ${why}; the session cannot start.`);
+}
+
+function privateDirCheck(dir, st) {
+  if (st.isSymbolicLink()) throw socketDirUnusable(dir, 'is a symlink');
+  if (!st.isDirectory()) throw socketDirUnusable(dir, 'is not a directory');
+  if (process.getuid && st.uid !== process.getuid()) {
+    throw socketDirUnusable(dir, `is owned by another user (uid ${st.uid})`);
   }
+}
+
+function chmodOwnedDirectory(dir, expected) {
+  const noFollow = constants.O_NOFOLLOW;
+  if (noFollow) {
+    let fd;
+    try {
+      fd = openSync(dir, (constants.O_RDONLY ?? 0) | (constants.O_DIRECTORY ?? 0) | noFollow | (constants.O_CLOEXEC ?? 0));
+    } catch (e) {
+      let st;
+      try { st = lstatSync(dir); } catch { throw e; }
+      privateDirCheck(dir, st);
+      throw e;
+    }
+    try {
+      const st = fstatSync(fd);
+      if (st.dev !== expected.dev || st.ino !== expected.ino) throw socketDirUnusable(dir, 'changed during setup');
+      if (process.getuid && st.uid !== process.getuid()) throw socketDirUnusable(dir, `is owned by another user (uid ${st.uid})`);
+      fchmodSync(fd, 0o700);
+      const after = fstatSync(fd);
+      if ((after.mode & 0o077) || after.uid !== st.uid || after.dev !== st.dev || after.ino !== st.ino) {
+        throw socketDirUnusable(dir, 'is not private to this user');
+      }
+    } finally {
+      closeSync(fd);
+    }
+    return;
+  }
+  chmodSync(dir, 0o700);
+  const after = lstatSync(dir);
+  if (after.dev !== expected.dev || after.ino !== expected.ino || after.isSymbolicLink() || !after.isDirectory()) {
+    throw socketDirUnusable(dir, 'changed during setup');
+  }
+  privateDirCheck(dir, after);
+  if (after.mode & 0o077) throw socketDirUnusable(dir, 'is not private to this user');
+}
+
+function ensurePrivateSocketDir(paths) {
+  const dir = paths.socketDir;
+  let st;
+  try {
+    st = lstatSync(dir);
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  if (!st) {
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+    } catch (e) {
+      try { privateDirCheck(dir, lstatSync(dir)); } catch (checkErr) {
+        if (checkErr.message?.startsWith('Named session socket directory')) throw checkErr;
+      }
+      throw e;
+    }
+    st = lstatSync(dir);
+  }
+  privateDirCheck(dir, st);
+  chmodOwnedDirectory(dir, st);
 }
 
 function validateName(name) {
@@ -32,8 +103,10 @@ export function sessionPaths({ name, repo, home = homedir(), uid = process.getui
   const userHome = resolve(home);
   const key = hash(`${uid}\0${userHome}\0${name}\0${root}`);
   const state = join(userHome, '.config', 'cloudy-cloud', 'sessions');
-  // Keep the Unix socket short on macOS, with a per-owner mode-700 directory under the system temp directory.
-  const socketDir = join(tmpdir(), `cc-${hash(String(uid)).slice(0, 8)}-${key.slice(0, 28)}`);
+  // Keep the Unix socket under sockaddr_un's path cap. macOS tmpdir() is often already
+  // ~50–70 bytes (/var/folders/…/T, or /private/var/… after realpath); a nested TMPDIR
+  // (tests, IDEs) overflows 104 bytes. Fall back to /tmp, same as the SSH control socket.
+  const socketDir = socketDirFor(`cc-${hash(String(uid)).slice(0, 8)}-${key.slice(0, 28)}`);
   const socket = join(socketDir, 's');
   return { name, repo: root, key, socketDir, socket, metadata: join(state, `${key}.json`), lock: join(state, `${key}.lock`) };
 }
@@ -56,7 +129,21 @@ const tryConnect = (socketPath) => new Promise((resolve) => {
 
 function safeUnlink(paths, file) {
   if (file !== paths.socket && file !== paths.metadata && file !== paths.lock) return;
-  try { rmSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  try { rmSync(file); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return;
+    throw e;
+  }
+}
+
+function ownedSocketDirStat(dir) {
+  try {
+    const st = lstatSync(dir);
+    if (st.isSymbolicLink() || !st.isDirectory() || (process.getuid && st.uid !== process.getuid())) return null;
+    return st;
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
 }
 
 function metadata(paths) {
@@ -86,10 +173,19 @@ function ownerSocketPaths(paths, m) {
 
 function clearStale(paths, m = metadata(paths), socketPaths = ownerSocketPaths(paths, m)) {
   if (m && Number.isInteger(m.pid) && isAlive(m.pid)) return false;
-  safeUnlink(socketPaths, socketPaths.socket);
+  const tryRemoveSocketDir = (dir) => {
+    if (!ownedSocketDirStat(dir)) return;
+    try { rmdirSync(dir); } catch (e) {
+      if (e.code === 'ENOENT' || e.code === 'ENOTEMPTY') return;
+      throw e;
+    }
+  };
+  // Unlink s only when the parent is a real directory we own. Otherwise rmSync
+  // follows a planted symlink or ENOTDIR/EACCES on a file at socketDir.
+  if (ownedSocketDirStat(socketPaths.socketDir)) safeUnlink(socketPaths, socketPaths.socket);
   safeUnlink(paths, paths.metadata);
-  try { rmdirSync(socketPaths.socketDir); } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTEMPTY') throw e; }
-  if (socketPaths.socketDir !== paths.socketDir) try { rmdirSync(paths.socketDir); } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTEMPTY') throw e; }
+  tryRemoveSocketDir(socketPaths.socketDir);
+  if (socketPaths.socketDir !== paths.socketDir) tryRemoveSocketDir(paths.socketDir);
   return true;
 }
 
@@ -299,17 +395,20 @@ export async function serveNamedSession({ name, repo, home = process.env.CLOUDY_
     onConnection?.(socket);
     socket.on('close', () => { clients.delete(socket); scheduleIdleCheck(); });
   });
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(paths.socket, () => { server.removeListener('error', reject); resolve(); });
-  });
+  // Record the owner before listen so a waiter that connects as soon as the
+  // socket exists can already read pid and socket path from metadata.
+  writeMetadata(paths, ownerMetadata);
   try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(paths.socket, () => { server.removeListener('error', reject); resolve(); });
+    });
     chmodSync(paths.socket, 0o600);
-    writeMetadata(paths, ownerMetadata);
   } catch (e) {
     for (const socket of clients) socket.destroy();
     await new Promise((resolve) => server.close(resolve));
     safeUnlink(paths, paths.socket);
+    if (metadata(paths)?.pid === process.pid) safeUnlink(paths, paths.metadata);
     try { rmdirSync(paths.socketDir); } catch { /* the next startup checks the owned path */ }
     throw e;
   }

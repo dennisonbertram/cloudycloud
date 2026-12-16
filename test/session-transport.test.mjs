@@ -3,11 +3,11 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createConnection } from 'node:net';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalRepoPath, createNamedSessionTransport, sessionPaths, startNamedSession, serveNamedSession } from '../src/session-transport.mjs';
+import { canonicalRepoPath, createNamedSessionTransport, sessionPaths, startNamedSession, serveNamedSession, UNIX_SOCKET_PATH_MAX } from '../src/session-transport.mjs';
 import { parseServerArgs } from '../src/session-args.mjs';
 
 const home = '/tmp/cloudy-cloud-home';
@@ -50,6 +50,155 @@ test('named sessions use a private, collision-resistant owner path scoped to the
 test('named session names reject blank, path-like, and control-character input', () => {
   for (const name of ['', '../escape', 'a/b', 'bad\nname']) {
     assert.throws(() => sessionPaths({ name, repo: '/work/alpha', home }), /session name/i);
+  }
+});
+
+test('named session sockets fall back to /tmp when TMPDIR would exceed the Unix path limit', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo');
+  mkdirSync(repo);
+  const previous = process.env.TMPDIR;
+  let owner;
+  try {
+    process.env.TMPDIR = longTmp;
+    const overflow = join(longTmp, 'cc-xxxxxxxx-xxxxxxxxxxxxxxxxxxxxxxxxxxxx', 's');
+    assert.ok(Buffer.byteLength(overflow) > UNIX_SOCKET_PATH_MAX, `fixture TMPDIR is not long enough: ${Buffer.byteLength(overflow)} bytes`);
+    const paths = sessionPaths({ name: 'work', repo, home: join(longTmp, 'home') });
+    assert.match(paths.socket, /^\/tmp\/cc-[a-f0-9]{8}-[a-f0-9]{28}\/s$/);
+    assert.ok(Buffer.byteLength(paths.socket) <= UNIX_SOCKET_PATH_MAX, `socket path is ${Buffer.byteLength(paths.socket)} bytes: ${paths.socket}`);
+    owner = await serveNamedSession({ name: 'work', repo, home: join(longTmp, 'home'), deps: { open: new Set() }, idleCheckMs: 60_000 });
+    assert.equal(owner.paths.socket, paths.socket);
+    await new Promise((resolve, reject) => {
+      const socket = createConnection(owner.paths.socket);
+      socket.once('connect', () => { socket.end(); resolve(); });
+      socket.once('error', reject);
+    });
+  } finally {
+    process.env.TMPDIR = previous;
+    await owner?.close();
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
+test('named session refuses a planted symlink and does not chmod the target', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo'), userHome = join(longTmp, 'home'), victim = mkdtempSync('/tmp/cc-symlink-victim-');
+  mkdirSync(repo);
+  chmodSync(victim, 0o755);
+  const before = lstatSync(victim).mode;
+  const originalTmp = process.env.TMPDIR;
+  let planted;
+  try {
+    process.env.TMPDIR = longTmp;
+    const paths = sessionPaths({ name: 'sym', repo, home: userHome });
+    planted = paths.socketDir;
+    assert.match(planted, /^\/tmp\/cc-[a-f0-9]{8}-[a-f0-9]{28}$/);
+    symlinkSync(victim, planted);
+    await assert.rejects(
+      serveNamedSession({ name: 'sym', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 60_000 }),
+      /is a symlink.*cannot start/,
+    );
+    await assert.rejects(
+      startNamedSession({ name: 'sym', repo, home: userHome, timeoutMs: 100 }),
+      /is a symlink.*cannot start/,
+    );
+    assert.equal(lstatSync(victim).mode, before);
+    assert.equal(lstatSync(victim).mode & 0o777, 0o755);
+    assert.ok(lstatSync(planted).isSymbolicLink());
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    if (planted) try { rmSync(planted); } catch { /* leftover squat link */ }
+    rmSync(victim, { recursive: true, force: true });
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
+test('named session says the /tmp dir is owned by someone else instead of throwing EPERM', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo'), userHome = join(longTmp, 'home');
+  mkdirSync(repo);
+  const originalTmp = process.env.TMPDIR;
+  const origGetuid = process.getuid;
+  const realUid = origGetuid();
+  const fakeUid = realUid + 1;
+  let planted;
+  try {
+    process.env.TMPDIR = longTmp;
+    process.getuid = () => fakeUid;
+    planted = sessionPaths({ name: 'taken', repo, home: userHome }).socketDir;
+    process.getuid = origGetuid;
+    mkdirSync(planted, { recursive: true, mode: 0o755 });
+    chmodSync(planted, 0o755);
+    writeFileSync(join(planted, 'keep'), 'x');
+    const before = lstatSync(planted).mode;
+    process.getuid = () => fakeUid;
+    await assert.rejects(
+      serveNamedSession({ name: 'taken', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 60_000 }),
+      new RegExp(`owned by another user \\(uid ${realUid}\\).*cannot start`),
+    );
+    process.getuid = origGetuid;
+    assert.equal(lstatSync(planted).mode, before);
+    assert.equal(lstatSync(planted).mode & 0o777, 0o755);
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    process.getuid = origGetuid;
+    if (planted) rmSync(planted, { recursive: true, force: true });
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
+test('named session starts when a leftover file sits in its own socket dir', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo'), userHome = join(longTmp, 'home');
+  mkdirSync(repo);
+  const originalTmp = process.env.TMPDIR;
+  let owner, socketDir;
+  try {
+    process.env.TMPDIR = longTmp;
+    const paths = sessionPaths({ name: 'leftover', repo, home: userHome });
+    socketDir = paths.socketDir;
+    mkdirSync(socketDir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(socketDir, '.DS_Store'), 'x');
+    writeFileSync(paths.socket, 'stale socket');
+    owner = await serveNamedSession({ name: 'leftover', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 60_000 });
+    assert.equal(lstatSync(join(socketDir, '.DS_Store')).isFile(), true);
+    assert.equal(lstatSync(paths.socket).isSocket(), true);
+    await new Promise((resolve, reject) => {
+      const socket = createConnection(owner.paths.socket);
+      socket.once('connect', () => { socket.end(); resolve(); });
+      socket.once('error', reject);
+    });
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    await owner?.close();
+    if (socketDir) rmSync(socketDir, { recursive: true, force: true });
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
+test('named session refuses a regular file at the socket dir instead of ENOTDIR', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo'), userHome = join(longTmp, 'home');
+  mkdirSync(repo);
+  const originalTmp = process.env.TMPDIR;
+  let planted;
+  try {
+    process.env.TMPDIR = longTmp;
+    planted = sessionPaths({ name: 'file-squat', repo, home: userHome }).socketDir;
+    writeFileSync(planted, 'not a directory');
+    await assert.rejects(
+      serveNamedSession({ name: 'file-squat', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 60_000 }),
+      /is not a directory.*cannot start/,
+    );
+    await assert.rejects(
+      startNamedSession({ name: 'file-squat', repo, home: userHome, timeoutMs: 100 }),
+      /is not a directory.*cannot start/,
+    );
+    assert.equal(lstatSync(planted).isFile(), true);
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    if (planted) try { rmSync(planted); } catch { /* leftover squat file */ }
+    rmSync(longTmp, { recursive: true, force: true });
   }
 });
 
@@ -175,6 +324,7 @@ test('a subprocess named owner preserves workers across disconnects and concurre
     const stale = sessionPaths({ name: 'shared', repo, home: userHome });
     mkdirSync(stale.socketDir, { recursive: true, mode: 0o700 });
     mkdirSync(dirname(stale.metadata), { recursive: true, mode: 0o700 });
+    writeFileSync(join(stale.socketDir, '.DS_Store'), 'x');
     writeFileSync(stale.socket, 'stale socket');
     writeFileSync(stale.metadata, JSON.stringify({ pid: 2_147_483_647 }));
     return Promise.all([

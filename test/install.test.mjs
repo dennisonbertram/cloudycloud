@@ -15,6 +15,25 @@ const fn = (code, args = [], env = {}) =>
   spawnSync('/bin/bash', ['-c', `. "${script}"; ${code}`, '_', ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmp(), ...env } });
 const ok = (code, ...args) => fn(code, args).status === 0;
 
+// Banner wordmark uses bash multibyte indexing, which needs a real UTF-8 locale (en_US.UTF-8 is not always generated).
+function utf8Locale() {
+  const listed = spawnSync('locale', ['-a'], { encoding: 'utf8' });
+  const names = listed.status === 0 ? listed.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
+  const isUtf8 = (n) => /[._]utf-?8$/i.test(n);
+  const pick = names.find((n) => /^C\.(UTF-8|utf8)$/i.test(n))
+    || names.find((n) => /^en_US\.(UTF-8|utf8)$/i.test(n))
+    || names.find(isUtf8);
+  for (const loc of [pick, 'C.UTF-8', 'C.utf8'].filter(Boolean)) {
+    const r = spawnSync('/bin/bash', ['-c', 'locale charmap'], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, LC_ALL: loc, LANG: loc },
+    });
+    const err = `${r.stderr || ''}`;
+    if (r.status === 0 && /utf-?8/i.test(r.stdout) && !/cannot change locale/i.test(err)) return loc;
+  }
+  return null;
+}
+
 function stubDir(names, bodies = {}) {
   const dir = tmp();
   for (const n of names) {
@@ -566,8 +585,13 @@ test('link_skill copies both skills from an npm install, and skips identical cop
   assert.match(fn(`link_skill "${root}"`, [], { HOME: home }).stdout + '', /up to date/);
 });
 
-test('banner: the final frame has the wordmark, three cloud rows, and no line over 60 columns', () => {
-  const r = fn("UI=1; UTF=1; WIDE=1; C_X=$'\\e[0m'; banner_frame 99", [], { LC_ALL: 'en_US.UTF-8' });
+test('banner: the final frame has the wordmark, three cloud rows, and no line over 60 columns', (t) => {
+  const loc = utf8Locale();
+  if (!loc) {
+    t.skip('no UTF-8 locale is installed; banner wordmark needs character (not byte) indexing');
+    return;
+  }
+  const r = fn("UI=1; UTF=1; WIDE=1; C_X=$'\\e[0m'; banner_frame 99", [], { LC_ALL: loc, LANG: loc });
   assert.equal(r.status, 0, r.stderr);
   const lines = r.stdout.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').split('\n').slice(0, -1);
   assert.equal(lines.length, 6);
@@ -576,7 +600,7 @@ test('banner: the final frame has the wordmark, three cloud rows, and no line ov
   assert.ok(lines[2].includes('(___.__)__)'));
   for (const l of lines) assert.ok([...l].length <= 60, l);
   // an early frame is a different picture of the same size
-  const early = fn('UI=1; UTF=1; WIDE=0; banner_frame 3', [], { LC_ALL: 'en_US.UTF-8' }).stdout;
+  const early = fn('UI=1; UTF=1; WIDE=0; banner_frame 3', [], { LC_ALL: loc, LANG: loc }).stdout;
   assert.notEqual(early.replace(/\u001b\[[0-9;]*[A-Za-z]/g, ''), lines.join('\n') + '\n');
 });
 

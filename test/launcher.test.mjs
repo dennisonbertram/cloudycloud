@@ -176,10 +176,13 @@ test('--help, -h and help print Cloudy Cloud help; --version prints the package 
 });
 
 test('--version shows the install path with ~ for the home directory', () => {
-  const home = dirname(realpathSync(resolve('.')));
+  const repo = realpathSync(resolve('.'));
+  const home = dirname(repo);
   const v = spawnSync('/bin/sh', [launcher, '--version'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: home } });
   assert.equal(v.status, 0);
-  assert.equal(v.stdout.trim().split('\n')[1], `installed at ~/${basename(realpathSync(resolve('.')))}`);
+  // bin/cloudy-cloud will not treat HOME=/ as a tilde prefix (it would match every path).
+  const expected = home === '/' ? `installed at ${repo}` : `installed at ~/${basename(repo)}`;
+  assert.equal(v.stdout.trim().split('\n')[1], expected);
 });
 
 test('top-level help lists setup and run, and setup help explains the worker default profile', () => {

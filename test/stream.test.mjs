@@ -129,6 +129,31 @@ test('keys are redacted too; the byte count is right for large lines; an untermi
   const { join } = await import('node:path');
   const { redactLine, createLocalStream } = await import('../src/stream.mjs');
   assert.ok(!redactLine('{"sk-abcdefghijkl1234":1,"n":{"ghp_abcdefghijkl":2}}').includes('abcdefghijkl'));
+  const tok = 'sk-ant-api03-FUZZSECRETTOKEN1234567890ABCDEF';
+  const esc = '\\u0073k-ant-api03-FUZZSECRETTOKEN1234567890ABCDEF';
+  const scrub = (s) => String(s).split(tok).join('[redacted]');
+  for (const n of [4000, 5000, 6000, 8000, 10000]) {
+    const deep = '['.repeat(n) + `"${esc}"` + ']'.repeat(n);
+    const out = redactLine(deep, scrub);
+    assert.ok(!out.includes('FUZZSECRETTOKEN'), `unicode-escaped secret leaked at depth ${n}`);
+    JSON.parse(out);
+  }
+  // Valid JSON that overflows JSON.stringify must stay one JSONL record, including escaped controls.
+  const deepResult = `{"type":"result","is_error":false,"result":"hello \\u001b[31m\\u000a world ${esc}","pad":${'['.repeat(5000)}0${']'.repeat(5000)}}`;
+  const stored = redactLine(deepResult, scrub);
+  assert.ok(!stored.includes('FUZZSECRETTOKEN'));
+  assert.equal(stored.includes('\n'), false, 'a decoded line feed would split the JSONL record');
+  assert.equal(stored.includes('\u001b'), false, 'a literal ESC would make the stored line invalid JSON');
+  JSON.parse(stored);
+  const ev = normalise(`${stored}\n`, { harness: 'claude' });
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].kind, 'result');
+  assert.match(ev[0].text, /hello/);
+  assert.ok(!ev[0].text.includes('FUZZSECRETTOKEN'));
+  const fullyEsc = [...tok].map((c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+  for (const invalid of [`{not json "${esc}"`, `{"text":"${esc}" trailing`, `prefix ${esc} suffix`, `{broken "${fullyEsc}"`]) {
+    assert.ok(!redactLine(invalid, scrub).includes('FUZZSECRETTOKEN'), `unicode-escaped secret leaked in invalid JSON: ${invalid.slice(0, 40)}`);
+  }
   const dir = mkdtempSync(join(tmpdir(), 'cc-cap2-'));
   const line = `${JSON.stringify({ p: 'p'.repeat(120) })}\n`; // ~130 bytes
   const w = createLocalStream(join(dir, 't.jsonl'), { cap: 200 });
