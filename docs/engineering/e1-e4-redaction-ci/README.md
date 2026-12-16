@@ -1,0 +1,24 @@
+# E1–E4: stream redaction leak, Linux test portability, CI
+
+Work on `cursor/e1-e4-redaction-ci-58cb` from `2438a81` (release 0.7.4). No push to main, no merge, no npm publish, no tags or GitHub releases.
+
+## Checks that prove each item
+
+| Item | How we know it is not broken |
+| --- | --- |
+| E1 | `redactLine` probe at depths 10–10000 reports no leak. FUZZ 4 passes. `test/stream.test.mjs` covers depths 4000–10000 and invalid JSON with escaped secrets. `test/leak-guard.test.mjs` stays green. `checks/01-unit-tests.sh` has 0 failing tests. `checks/09-security.sh` is all PASS including the redaction probe. |
+| E2 | `node --test test/run-subagent.test.mjs` passes on Linux. The env-file assertion uses `fs.statSync`/`stat().mode & 0o777`, not GNU `stat -f`. |
+| E3 | `node --test test/install.test.mjs` passes on Linux. The banner test picks an installed UTF-8 locale (`C.UTF-8` / `C.utf8` / `en_US.utf8`) or skips with a message. |
+| E4 | `.github/workflows/ci.yml` runs `npm ci` and `npm test` on `macos-latest` and `ubuntu-latest`, Node 20 and 22, on push and pull_request. CI badge in README. Workflow jobs on the PR are green. |
+
+## What changed
+
+- **E1 (`src/stream.mjs`):** `mapStrings` was already iterative, but V8 `JSON.stringify` still throws `Maximum call stack size exceeded` at about depth 5000. The catch path ran `redactText(scrub(line))` on the raw JSON, which does not match `\u0073k-ant-…`. The fallback now decodes `\uXXXX` (repeated a few times for double encoding) before redacting.
+- **E2 (`test/run-subagent.test.mjs`):** GNU `stat -f` is `--file-system` and succeeds, so `stat -c %a` never ran. Node `stat().mode & 0o777` is the same on macOS and Linux.
+- **E3 (`test/install.test.mjs`):** bash wordmark rendering needs a generated UTF-8 locale. The test no longer hard-codes `en_US.UTF-8`.
+- **E4:** added GitHub Actions CI and a README badge.
+- **Also (`test/launcher.test.mjs`):** `--version` tilde shortening when HOME is `/` (checkout at `/workspace`) matches the launcher, which will not treat `/` as a prefix.
+
+## What this does not claim
+
+Live provider, credential, and Mac Studio integration checks are unchanged. Windows is still unverified. This is not an npm release.

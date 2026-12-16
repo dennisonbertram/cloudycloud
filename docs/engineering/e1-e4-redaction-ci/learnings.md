@@ -1,0 +1,17 @@
+# Learnings: E1–E4
+
+## Assumptions that were wrong
+
+1. **The 0.7.3 iterative `mapStrings` already closed the deep-nesting leak.** It only closed the JS-walker stack overflow. V8 `JSON.stringify` is still recursive. On this Node v22, parse+stringify succeed at depth 4000 and stringify throws at 5000, 6000, and 10000. The leak is the catch path, not the walker.
+2. **`JSON.parse` of 10000-deep arrays would fail.** It succeeded in isolation at every probed depth. The overflow is stringify, then the fallback.
+3. **This Linux box matches the diagnostic environment's locales.** The write-up said only C, C.utf8, and POSIX. This environment also has `en_US.utf8`. The banner test still hard-coded `en_US.UTF-8`, which is a different name, so the portable fix remains necessary for CI images that do not generate `en_US.UTF-8`.
+4. **GNU `stat -f %Lp` would fail and fall through to `stat -c`.** On GNU coreutils `-f` is `--file-system` and exits 0, so the `||` fallback never runs.
+5. **`--version` tilde test assumes the repo is not `/<name>`.** The launcher refuses `HOME=/` as a tilde prefix. A checkout at `/workspace` sets the test's HOME to `/`; expect the unshortened path in that case.
+6. **`node --test` writes TAP when stdout is not a TTY.** Growth checks that grep spec-reporter `ℹ tests` lines look like total failure on redirected runs. Parse `# tests` as well.
+
+## How we checked
+
+- Direct `redactLine` probe (same depths as `checks/09-security.sh`) before and after the fix.
+- Isolated `JSON.parse` / `JSON.stringify` at 3000–10000 to split walker vs stringify.
+- Invalid JSON containing `\u0073k-ant-…` and a fully `\uXXXX`-escaped token.
+- Focused `node --test` files, then the full suite under `env -i` via `checks/01-unit-tests.sh`.

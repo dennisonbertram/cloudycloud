@@ -8,7 +8,7 @@ This runbook applies to every main session (Claude Code, Codex, opencode, pi, fr
 
 | Item | Notes |
 | --- | --- |
-| macOS or Linux | Tested on macOS. |
+| macOS or Linux | Live provider checks are on macOS. The unit suite also runs on Linux (GitHub Actions: macOS and Ubuntu, Node 20 and 22). |
 | `git` and Node.js 20 or later | Check with `git --version` and `node --version`. |
 | At least one coding agent | Claude Code, Codex, opencode, pi or free-pi, as your main session. [Claude Code](https://code.claude.com) is needed only if you choose it (as your main session or for Claude workers); check with `claude --version`. You must be signed in. |
 | Another main session (optional) | Codex: `npm install -g @openai/codex`. opencode: `npm install -g opencode-ai`. pi and free-pi run through `npx` if they are not installed. They need no Claude token, at run time or in setup. |

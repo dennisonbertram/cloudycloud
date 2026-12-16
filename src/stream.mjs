@@ -119,7 +119,9 @@ export function normalise(source, { harness = 'claude', turn, from = 0, seq = 0,
 
 export const streamsDir = (env = process.env) => env.CLOUDY_CLOUD_STREAMS || process.env.CLOUDY_CLOUD_STREAMS || join(homedir(), '.config/cloudy-cloud/streams');
 
-// Iterative string redactor: handles arbitrarily deep JSON without overflowing the call stack and falling back to raw unparsed text.
+// Iterative string redactor: avoids overflowing the JS call stack while walking parsed JSON.
+// JSON.stringify is still recursive in V8 and throws around 5000 levels of nesting; redactLine
+// then falls back to raw-text redaction, which must decode \uXXXX so escaped secrets cannot leak.
 function mapStrings(root, f) {
   if (typeof root === 'string') return f(root);
   if (!root || typeof root !== 'object') return root;
@@ -145,10 +147,24 @@ function mapStrings(root, f) {
   }
   return out;
 }
+// Decode JSON \uXXXX sequences so the raw-text fallback can match literal secret shapes.
+// Repeat a few times so double-encoded sequences cannot hide a secret.
+function decodeJsonUnicodeEscapes(s) {
+  let out = String(s);
+  for (let i = 0; i < 8; i++) {
+    const next = out.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 // One raw line, redacted. A JSON line is redacted string by string, so it stays valid JSON.
+// If parse or stringify fails (invalid JSON, or nesting deeper than JSON.stringify can handle),
+// decode unicode escapes then redact the raw text so an escaped secret cannot leak.
 export function redactLine(line, scrub = (s) => s) {
   const f = (s) => redactText(scrub(s));
-  try { return JSON.stringify(mapStrings(JSON.parse(line), f)); } catch { return f(line); }
+  try { return JSON.stringify(mapStrings(JSON.parse(line), f)); } catch { return f(decodeJsonUnicodeEscapes(line)); }
 }
 
 // Returns { write(chunk), end() }: complete lines are appended redacted (folder 700, file 600). Never throws.

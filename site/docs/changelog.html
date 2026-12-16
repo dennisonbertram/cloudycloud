@@ -75,6 +75,13 @@
 <h1>Changelog</h1>
 <p class="lede">Every published release of <a href="https://www.npmjs.com/package/cloudycloud"><code>cloudycloud</code> on npm</a>. Upgrade anytime with <code>npm install -g cloudycloud@latest</code>.</p>
 
+<h2 id="unreleased">Unreleased</h2>
+<ul>
+<li>Fixed a stream redaction leak: when <code>redactLine</code> cannot re-stringify deeply nested JSON (or the line is not valid JSON), JSON <code>\uXXXX</code> escapes are decoded before the raw-text fallback so an escaped secret cannot leak (<code>src/stream.mjs</code>).</li>
+<li>GitHub Actions runs <code>npm ci</code> and <code>npm test</code> on macOS and Ubuntu, Node 20 and 22.</li>
+<li>Unit tests for coordinator env-file mode, the setup banner, and <code>--version</code> tilde shortening now pass on Linux (portable <code>fs.stat</code> mode check; UTF-8 locale picked from those installed; <code>HOME=/</code> is not treated as a tilde prefix).</li>
+</ul>
+
 <h2 id="v0-7-4">0.7.4 — 2026-11-30</h2>
 <ul>
 <li>Fixed saved Claude sign-ins staying marked “needs sign-in” after you sign in by typing the code straight into a coordinator’s Claude screen. When the coordinator copies the working sign-in back, the mark is now cleared, so new coordinators can use it again (<code>src/accounts.mjs</code>).</li>

@@ -6,6 +6,12 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
 
+## Unreleased
+
+- Fixed a stream redaction leak: when `redactLine` cannot re-stringify deeply nested JSON (or the line is not valid JSON), JSON `\uXXXX` escapes are decoded before the raw-text fallback so an escaped secret cannot leak (`src/stream.mjs`).
+- GitHub Actions runs `npm ci` and `npm test` on macOS and Ubuntu, Node 20 and 22.
+- Unit tests for coordinator env-file mode, the setup banner, and `--version` tilde shortening now pass on Linux (portable `fs.stat` mode check; UTF-8 locale picked from those installed; `HOME=/` is not treated as a tilde prefix).
+
 ## 0.7.4 — 2026-11-30
 
 - Fixed saved Claude sign-ins staying marked "needs sign-in" after you sign in by typing the code straight into a coordinator's Claude screen. When the coordinator copies the working sign-in back, the mark is now cleared, so new coordinators can use it again (`src/accounts.mjs`).

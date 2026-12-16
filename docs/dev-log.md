@@ -1,0 +1,19 @@
+# Development log
+
+## 2026-12-16 — E1–E4 from 0.7.4 (`2438a81`)
+
+Branch: `cursor/e1-e4-redaction-ci-58cb`.
+
+- Confirmed baseline diagnosis on Linux Node v22: `redactLine` leaks a unicode-escaped secret at nesting depths 5000, 6000, 10000 and on invalid JSON. `JSON.stringify` throws there; `JSON.parse` does not. Depth 4000 stringify succeeds.
+- E1: decode `\uXXXX` on the `redactLine` fallback; tests at 4000–10000 and invalid JSON.
+- E2: env-file mode via `stat().mode & 0o777`.
+- E3: banner test uses an installed UTF-8 locale or skips.
+- E4: GitHub Actions `ci.yml` (macos-latest, ubuntu-latest × Node 20, 22) and README badge.
+- Extra Linux portability: `--version` tilde test when the checkout is `/workspace` (HOME=/).
+- Release gate on this Linux box (Node v22):
+  - G1: 1990 tests, 1988 pass, 0 fail, 2 skipped (`microsandbox end to end…` needs `CLOUDY_CLOUD_IT_MSB=1`; `self-hosted end to end…` needs `CLOUDY_CLOUD_IT_SSH=1`).
+  - G2: 8 pass, 0 fail, including FUZZ 4 and redactLine probe at all depths.
+  - G3: version/tag/pack contents pass; pack ≠ published tarball (expected: this is not a publish); GitHub release page 404 WARN.
+  - G4: 10 pass. G5: 35 pass, 1 warn (`machines --json` plain-text error). G6 docs: 3 pass, 1 warn (prose/proposal command words). G6 links: 2 fail on CI workflow URLs until the workflow exists on GitHub; 5 warn (401/403).
+  - G9: unreleased notes in changelog + README CI badge / Linux unit-suite wording. No new live-provider claims.
+  - Not run: G7 live-site after deploy, G8 marketing (no launch dir), G10 Mac smoke, G11 tag/publish, G12 X timeline.
