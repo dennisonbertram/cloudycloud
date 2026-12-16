@@ -7,7 +7,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalRepoPath, createNamedSessionTransport, sessionPaths, startNamedSession, serveNamedSession } from '../src/session-transport.mjs';
+import { canonicalRepoPath, createNamedSessionTransport, sessionPaths, startNamedSession, serveNamedSession, UNIX_SOCKET_PATH_MAX } from '../src/session-transport.mjs';
 import { parseServerArgs } from '../src/session-args.mjs';
 
 const home = '/tmp/cloudy-cloud-home';
@@ -50,6 +50,33 @@ test('named sessions use a private, collision-resistant owner path scoped to the
 test('named session names reject blank, path-like, and control-character input', () => {
   for (const name of ['', '../escape', 'a/b', 'bad\nname']) {
     assert.throws(() => sessionPaths({ name, repo: '/work/alpha', home }), /session name/i);
+  }
+});
+
+test('named session sockets fall back to /tmp when TMPDIR would exceed the Unix path limit', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo');
+  mkdirSync(repo);
+  const previous = process.env.TMPDIR;
+  let owner;
+  try {
+    process.env.TMPDIR = longTmp;
+    const overflow = join(longTmp, 'cc-xxxxxxxx-xxxxxxxxxxxxxxxxxxxxxxxxxxxx', 's');
+    assert.ok(Buffer.byteLength(overflow) > UNIX_SOCKET_PATH_MAX, `fixture TMPDIR is not long enough: ${Buffer.byteLength(overflow)} bytes`);
+    const paths = sessionPaths({ name: 'work', repo, home: join(longTmp, 'home') });
+    assert.match(paths.socket, /^\/tmp\/cc-[a-f0-9]{8}-[a-f0-9]{28}\/s$/);
+    assert.ok(Buffer.byteLength(paths.socket) <= UNIX_SOCKET_PATH_MAX, `socket path is ${Buffer.byteLength(paths.socket)} bytes: ${paths.socket}`);
+    owner = await serveNamedSession({ name: 'work', repo, home: join(longTmp, 'home'), deps: { open: new Set() }, idleCheckMs: 60_000 });
+    assert.equal(owner.paths.socket, paths.socket);
+    await new Promise((resolve, reject) => {
+      const socket = createConnection(owner.paths.socket);
+      socket.once('connect', () => { socket.end(); resolve(); });
+      socket.once('error', reject);
+    });
+  } finally {
+    process.env.TMPDIR = previous;
+    await owner?.close();
+    rmSync(longTmp, { recursive: true, force: true });
   }
 });
 

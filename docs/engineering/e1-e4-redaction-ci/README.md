@@ -16,7 +16,7 @@ Work on `cursor/e1-e4-redaction-ci-58cb` from `2438a81` (release 0.7.4). No push
 - **E1 (`src/stream.mjs`):** `mapStrings` was already iterative, but V8 `JSON.stringify` still throws `Maximum call stack size exceeded` at about depth 5000. Parsed lines are re-stringified with an iterative writer so the stored JSONL record stays valid (control characters stay escaped). Invalid JSON still decodes `\uXXXX` then redacts the raw text.
 - **E2 (`test/run-subagent.test.mjs`):** GNU `stat -f` is `--file-system` and succeeds, so `stat -c %a` never ran. Node `stat().mode & 0o777` is the same on macOS and Linux.
 - **E3 (`test/install.test.mjs`):** bash wordmark rendering needs a generated UTF-8 locale. The test no longer hard-codes `en_US.UTF-8`.
-- **E4:** added GitHub Actions CI and a README badge.
+- **E4:** added GitHub Actions CI and a README badge. macOS jobs then failed because named-session sockets under nested `TMPDIR` exceeded Darwin's 104-byte `sun_path`; `sessionPaths` now falls back to `/tmp`.
 - **Also (`test/launcher.test.mjs`):** `--version` tilde shortening when HOME is `/` (checkout at `/workspace`) matches the launcher, which will not treat `/` as a prefix.
 
 ## What this does not claim

@@ -9,3 +9,4 @@ Facts that keep being true across tasks. Details of one change live next to that
 - **Never mark an unrun test as passing.** Opt-in live checks (microsandbox, self-hosted, real providers) are NOT RUN, never PASS.
 - **`HOME=/` is not a tilde prefix.** `bin/cloudy-cloud --version` skips shortening when home is `/`. Tests that set HOME to `dirname(repo)` break if the repo is `/workspace`.
 - **Redirected `node --test` is TAP.** Grep for `ℹ tests` misses counts; also parse `# tests`.
+- **macOS Unix sockets are 104 bytes including NUL.** `os.tmpdir()` plus `cc-<8>-<28>/s` is usually safe (~90 bytes under `/var/folders/…/T`). Nested TMPDIR (test `tmp-cleanup.mjs`, IDEs) overflows; Node then `listen`s without creating the file and `chmod` is ENOENT. Fall back to `/tmp`, as the SSH control socket already does.

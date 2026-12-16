@@ -10,6 +10,8 @@
 6. **`node --test` writes TAP when stdout is not a TTY.** Growth checks that grep spec-reporter `ℹ tests` lines look like total failure on redirected runs. Parse `# tests` as well.
 7. **GitHub Actions default checkout is shallow (`fetch-depth: 1`).** `toolBundle` of HEAD then cannot be `git fetch`ed into a coordinator sandbox (`Failed to traverse parents`). CI must use `fetch-depth: 0`. The same failure hits a user who cloned with `--depth 1`.
 8. **Decoding `\uXXXX` on a parsed line is not a safe stringify fallback.** It turns `\u001b` / `\u000a` into literals, so `normalise` drops the record. Parsed values need an iterative JSON writer; unicode-decode is only for invalid JSON.
+9. **macOS CI named-session failures were one cause:** Unix socket path 114 bytes (`/private/var/folders/…/T/cc-test-XXXXXX/cc-<8>-<28>/s`). `listen` returns without creating the file; `chmod` is ENOENT; `cloudycloud run` says the owner did not open its private socket. Default user TMPDIR is ~90 bytes and fine; nested TMPDIR is not. Product falls back to `/tmp`.
+10. **Node 22-only cancel test** (`working` vs `cancelled`) is a race: cancel can land before the retry sleep starts. Poll `cancelTask` until it reports cancelled. Unrelated to sockets.
 
 ## How we checked
 

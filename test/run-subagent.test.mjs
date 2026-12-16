@@ -3671,7 +3671,12 @@ test('a cancel during the provider retry wait ends the turn instead of running a
   assert.match(await wait([id]), /status: idle/); // turn 1 (pi run 1) is fine
   await msg(id, 'again');
   for (let i = 0; piRuns < 2 && i < 100; i++) await tick(10); // turn 2's first run fails, then the backoff begins
-  const cancelled = await cancelTask(`cc-${id}-t2`, deps);
+  let cancelled;
+  for (let i = 0; i < 40; i++) {
+    cancelled = await cancelTask(`cc-${id}-t2`, deps);
+    if (cancelled.status === 'cancelled') break;
+    await tick(25);
+  }
   assert.equal(cancelled.status, 'cancelled');
   assert.match(cancelled.statusMessage, /Turn cancelled/);
   const r = await wait([id], 5);

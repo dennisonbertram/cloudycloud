@@ -7,8 +7,18 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const NAME_MAX = 128;
+// Darwin sockaddr_un.sun_path is 104 bytes including NUL; Linux UNIX_PATH_MAX is 108.
+export const UNIX_SOCKET_PATH_MAX = process.platform === 'darwin' ? 103 : 107;
 const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const hash = (s) => createHash('sha256').update(s).digest('hex');
+function socketDirFor(dirName) {
+  const candidates = [join(tmpdir(), dirName)];
+  if (process.platform !== 'win32') candidates.push(join('/tmp', dirName));
+  for (const dir of candidates) {
+    if (process.platform === 'win32' || Buffer.byteLength(join(dir, 's')) <= UNIX_SOCKET_PATH_MAX) return dir;
+  }
+  return join(process.platform === 'win32' ? tmpdir() : '/tmp', `cc-${hash(dirName).slice(0, 16)}`);
+}
 function ensurePrivateSocketDir(paths) {
   mkdirSync(paths.socketDir, { recursive: true, mode: 0o700 });
   chmodSync(paths.socketDir, 0o700);
@@ -32,8 +42,10 @@ export function sessionPaths({ name, repo, home = homedir(), uid = process.getui
   const userHome = resolve(home);
   const key = hash(`${uid}\0${userHome}\0${name}\0${root}`);
   const state = join(userHome, '.config', 'cloudy-cloud', 'sessions');
-  // Keep the Unix socket short on macOS, with a per-owner mode-700 directory under the system temp directory.
-  const socketDir = join(tmpdir(), `cc-${hash(String(uid)).slice(0, 8)}-${key.slice(0, 28)}`);
+  // Keep the Unix socket under sockaddr_un's path cap. macOS tmpdir() is often already
+  // ~50–70 bytes (/var/folders/…/T, or /private/var/… after realpath); a nested TMPDIR
+  // (tests, IDEs) overflows 104 bytes. Fall back to /tmp, same as the SSH control socket.
+  const socketDir = socketDirFor(`cc-${hash(String(uid)).slice(0, 8)}-${key.slice(0, 28)}`);
   const socket = join(socketDir, 's');
   return { name, repo: root, key, socketDir, socket, metadata: join(state, `${key}.json`), lock: join(state, `${key}.lock`) };
 }
@@ -299,17 +311,20 @@ export async function serveNamedSession({ name, repo, home = process.env.CLOUDY_
     onConnection?.(socket);
     socket.on('close', () => { clients.delete(socket); scheduleIdleCheck(); });
   });
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(paths.socket, () => { server.removeListener('error', reject); resolve(); });
-  });
+  // Record the owner before listen so a waiter that connects as soon as the
+  // socket exists can already read pid and socket path from metadata.
+  writeMetadata(paths, ownerMetadata);
   try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(paths.socket, () => { server.removeListener('error', reject); resolve(); });
+    });
     chmodSync(paths.socket, 0o600);
-    writeMetadata(paths, ownerMetadata);
   } catch (e) {
     for (const socket of clients) socket.destroy();
     await new Promise((resolve) => server.close(resolve));
     safeUnlink(paths, paths.socket);
+    if (metadata(paths)?.pid === process.pid) safeUnlink(paths, paths.metadata);
     try { rmdirSync(paths.socketDir); } catch { /* the next startup checks the owned path */ }
     throw e;
   }
