@@ -174,12 +174,22 @@ test('FUZZ 4: stream redaction survives rechunking, unicode escapes, and deep ne
     assert.ok(!redNormal.includes('FUZZSECRETTOKEN'), 'unicode-escaped secret leaked in normal JSON');
 
     // 2. Deeply nested JSON (depths that overflow JSON.stringify, and one that does not)
-    // containing a unicode-escaped secret. The fallback path must not leak.
+    // containing a unicode-escaped secret. The record must stay valid JSON and not leak.
     for (const n of [4000, 5000, 6000, 8000, 10000]) {
       const deepJson = `${'['.repeat(n)}"${escTok}"${']'.repeat(n)}`;
       const redDeep = redactLine(deepJson, scrub);
       assert.ok(!redDeep.includes('FUZZSECRETTOKEN'), `unicode-escaped secret leaked at nesting depth ${n}`);
+      JSON.parse(redDeep);
     }
+    const deepResult = `{"type":"result","is_error":false,"result":"hello \\u001b[31m\\u000a ${escTok}","pad":${'['.repeat(5000)}0${']'.repeat(5000)}}`;
+    const stored = redactLine(deepResult, scrub);
+    assert.ok(!stored.includes('FUZZSECRETTOKEN'));
+    assert.equal(stored.includes('\n') || stored.includes('\u001b'), false);
+    JSON.parse(stored);
+    const ev = normalise(`${stored}\n`, { harness: 'claude' });
+    assert.equal(ev.length, 1);
+    assert.equal(ev[0].kind, 'result');
+    assert.ok(!ev[0].text.includes('FUZZSECRETTOKEN'));
 
     // 2b. Invalid JSON containing unicode-escaped secrets must not leak on the raw-text fallback.
     const fullyEsc = [...tok].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('');

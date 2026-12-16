@@ -8,7 +8,7 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 
 ## Unreleased
 
-- Fixed a stream redaction leak: when `redactLine` cannot re-stringify deeply nested JSON (or the line is not valid JSON), JSON `\uXXXX` escapes are decoded before the raw-text fallback so an escaped secret cannot leak (`src/stream.mjs`).
+- Fixed a stream redaction leak: deeply nested JSON is re-stringified with an iterative writer so escaped secrets cannot leak and the stored line stays valid JSON; invalid JSON still decodes `\uXXXX` before the raw-text fallback (`src/stream.mjs`).
 - GitHub Actions runs `npm ci` and `npm test` on macOS and Ubuntu, Node 20 and 22.
 - Unit tests for coordinator env-file mode, the setup banner, and `--version` tilde shortening now pass on Linux (portable `fs.stat` mode check; UTF-8 locale picked from those installed; `HOME=/` is not treated as a tilde prefix).
 

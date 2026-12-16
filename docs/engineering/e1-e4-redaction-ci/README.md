@@ -13,7 +13,7 @@ Work on `cursor/e1-e4-redaction-ci-58cb` from `2438a81` (release 0.7.4). No push
 
 ## What changed
 
-- **E1 (`src/stream.mjs`):** `mapStrings` was already iterative, but V8 `JSON.stringify` still throws `Maximum call stack size exceeded` at about depth 5000. The catch path ran `redactText(scrub(line))` on the raw JSON, which does not match `\u0073k-ant-…`. The fallback now decodes `\uXXXX` (repeated a few times for double encoding) before redacting.
+- **E1 (`src/stream.mjs`):** `mapStrings` was already iterative, but V8 `JSON.stringify` still throws `Maximum call stack size exceeded` at about depth 5000. Parsed lines are re-stringified with an iterative writer so the stored JSONL record stays valid (control characters stay escaped). Invalid JSON still decodes `\uXXXX` then redacts the raw text.
 - **E2 (`test/run-subagent.test.mjs`):** GNU `stat -f` is `--file-system` and succeeds, so `stat -c %a` never ran. Node `stat().mode & 0o777` is the same on macOS and Linux.
 - **E3 (`test/install.test.mjs`):** bash wordmark rendering needs a generated UTF-8 locale. The test no longer hard-codes `en_US.UTF-8`.
 - **E4:** added GitHub Actions CI and a README badge.

@@ -9,6 +9,7 @@
 5. **`--version` tilde test assumes the repo is not `/<name>`.** The launcher refuses `HOME=/` as a tilde prefix. A checkout at `/workspace` sets the test's HOME to `/`; expect the unshortened path in that case.
 6. **`node --test` writes TAP when stdout is not a TTY.** Growth checks that grep spec-reporter `ℹ tests` lines look like total failure on redirected runs. Parse `# tests` as well.
 7. **GitHub Actions default checkout is shallow (`fetch-depth: 1`).** `toolBundle` of HEAD then cannot be `git fetch`ed into a coordinator sandbox (`Failed to traverse parents`). CI must use `fetch-depth: 0`. The same failure hits a user who cloned with `--depth 1`.
+8. **Decoding `\uXXXX` on a parsed line is not a safe stringify fallback.** It turns `\u001b` / `\u000a` into literals, so `normalise` drops the record. Parsed values need an iterative JSON writer; unicode-decode is only for invalid JSON.
 
 ## How we checked
 
