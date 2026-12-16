@@ -10,6 +10,7 @@ Branch: `cursor/e1-e4-redaction-ci-58cb`.
 - E3: banner test uses an installed UTF-8 locale or skips.
 - E4: GitHub Actions `ci.yml` (macos-latest, ubuntu-latest × Node 20, 22) and README badge.
 - Extra Linux portability: `--version` tilde test when the checkout is `/workspace` (HOME=/).
+- CI: `actions/checkout` `fetch-depth: 0` so coordinator tests can `git fetch` the tool bundle (shallow HEAD bundles omit parent objects).
 - Release gate on this Linux box (Node v22):
   - G1: 1990 tests, 1988 pass, 0 fail, 2 skipped (`microsandbox end to end…` needs `CLOUDY_CLOUD_IT_MSB=1`; `self-hosted end to end…` needs `CLOUDY_CLOUD_IT_SSH=1`).
   - G2: 8 pass, 0 fail, including FUZZ 4 and redactLine probe at all depths.

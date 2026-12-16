@@ -22,7 +22,11 @@ jobs:
         os: [macos-latest, ubuntu-latest]
         node: [20, 22]
     steps:
+      # Full history: a shallow clone's git bundle of HEAD cannot be fetched into a
+      # coordinator sandbox (missing parent objects). See docs/engineering/e1-e4-redaction-ci.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}

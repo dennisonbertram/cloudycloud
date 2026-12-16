@@ -8,6 +8,7 @@
 4. **GNU `stat -f %Lp` would fail and fall through to `stat -c`.** On GNU coreutils `-f` is `--file-system` and exits 0, so the `||` fallback never runs.
 5. **`--version` tilde test assumes the repo is not `/<name>`.** The launcher refuses `HOME=/` as a tilde prefix. A checkout at `/workspace` sets the test's HOME to `/`; expect the unshortened path in that case.
 6. **`node --test` writes TAP when stdout is not a TTY.** Growth checks that grep spec-reporter `ℹ tests` lines look like total failure on redirected runs. Parse `# tests` as well.
+7. **GitHub Actions default checkout is shallow (`fetch-depth: 1`).** `toolBundle` of HEAD then cannot be `git fetch`ed into a coordinator sandbox (`Failed to traverse parents`). CI must use `fetch-depth: 0`. The same failure hits a user who cloned with `--depth 1`.
 
 ## How we checked
 
