@@ -10,7 +10,7 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 
 - Fixed a stream redaction leak: deeply nested JSON is re-stringified with an iterative writer so escaped secrets cannot leak and the stored line stays valid JSON; invalid JSON still decodes `\uXXXX` before the raw-text fallback (`src/stream.mjs`).
 - GitHub Actions runs `npm ci` and `npm test` on macOS and Ubuntu, Node 20 and 22.
-- Named-session Unix sockets fall back to `/tmp` when `TMPDIR` would exceed the platform path cap (104 bytes on macOS), so `cloudycloud run` still opens the private socket. Creating that directory now refuses a planted symlink or a directory owned by another user without changing the target's mode (`src/session-transport.mjs`).
+- Named-session Unix sockets fall back to `/tmp` when `TMPDIR` would exceed the platform path cap (104 bytes on macOS), so `cloudycloud run` still opens the private socket. Creating that directory now refuses a planted symlink, a non-directory, or a directory owned by another user without changing the target's mode. A leftover file in an owned socket dir (for example `.DS_Store`) no longer stops the session from starting (`src/session-transport.mjs`).
 - Unit tests for coordinator env-file mode, the setup banner, and `--version` tilde shortening now pass on Linux (portable `fs.stat` mode check; UTF-8 locale picked from those installed; `HOME=/` is not treated as a tilde prefix).
 
 ## 0.7.4 — 2026-11-30

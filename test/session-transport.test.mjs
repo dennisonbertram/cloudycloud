@@ -147,6 +147,61 @@ test('named session says the /tmp dir is owned by someone else instead of throwi
   }
 });
 
+test('named session starts when a leftover file sits in its own socket dir', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo'), userHome = join(longTmp, 'home');
+  mkdirSync(repo);
+  const originalTmp = process.env.TMPDIR;
+  let owner, socketDir;
+  try {
+    process.env.TMPDIR = longTmp;
+    const paths = sessionPaths({ name: 'leftover', repo, home: userHome });
+    socketDir = paths.socketDir;
+    mkdirSync(socketDir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(socketDir, '.DS_Store'), 'x');
+    writeFileSync(paths.socket, 'stale socket');
+    owner = await serveNamedSession({ name: 'leftover', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 60_000 });
+    assert.equal(lstatSync(join(socketDir, '.DS_Store')).isFile(), true);
+    assert.equal(lstatSync(paths.socket).isSocket(), true);
+    await new Promise((resolve, reject) => {
+      const socket = createConnection(owner.paths.socket);
+      socket.once('connect', () => { socket.end(); resolve(); });
+      socket.once('error', reject);
+    });
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    await owner?.close();
+    if (socketDir) rmSync(socketDir, { recursive: true, force: true });
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
+test('named session refuses a regular file at the socket dir instead of ENOTDIR', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo'), userHome = join(longTmp, 'home');
+  mkdirSync(repo);
+  const originalTmp = process.env.TMPDIR;
+  let planted;
+  try {
+    process.env.TMPDIR = longTmp;
+    planted = sessionPaths({ name: 'file-squat', repo, home: userHome }).socketDir;
+    writeFileSync(planted, 'not a directory');
+    await assert.rejects(
+      serveNamedSession({ name: 'file-squat', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 60_000 }),
+      /is not a directory.*cannot start/,
+    );
+    await assert.rejects(
+      startNamedSession({ name: 'file-squat', repo, home: userHome, timeoutMs: 100 }),
+      /is not a directory.*cannot start/,
+    );
+    assert.equal(lstatSync(planted).isFile(), true);
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    if (planted) try { rmSync(planted); } catch { /* leftover squat file */ }
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
 test('named clients reconnect through the live owner socket when TMPDIR differs', async () => {
   const dir = mkdtempSync('/tmp/cc-cross-tmp-');
   const repo = join(dir, 'repo'), userHome = join(dir, 'home'), ownerTmp = join(dir, 'owner-tmp'), clientTmp = join(dir, 'client-tmp');
@@ -269,6 +324,7 @@ test('a subprocess named owner preserves workers across disconnects and concurre
     const stale = sessionPaths({ name: 'shared', repo, home: userHome });
     mkdirSync(stale.socketDir, { recursive: true, mode: 0o700 });
     mkdirSync(dirname(stale.metadata), { recursive: true, mode: 0o700 });
+    writeFileSync(join(stale.socketDir, '.DS_Store'), 'x');
     writeFileSync(stale.socket, 'stale socket');
     writeFileSync(stale.metadata, JSON.stringify({ pid: 2_147_483_647 }));
     return Promise.all([

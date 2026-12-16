@@ -14,6 +14,7 @@
 10. **Node 22-only cancel test** (`working` vs `cancelled`) is a race: cancel can land before the retry sleep starts. Poll `cancelTask` until it reports cancelled. Unrelated to sockets.
 11. **`chmodSync` follows a symlink.** `ensurePrivateSocketDir` used to mkdir, chmod, then lstat. A planted symlink to a 755 dir we own is flipped to 700, then refused as not a directory. lstat first; chmod only via `open(O_NOFOLLOW|O_DIRECTORY)` + `fchmod`. On this Node, `open` of a symlink with those flags is `ENOTDIR`, not `ELOOP`.
 12. **Hashed `/tmp/cc-<16>` socket fallback is unreachable.** `dirName` is always 40 bytes (`cc-<8>-<28>`). `/tmp/<40>/s` is 47 bytes, under Darwin 103 and Linux 107. The third candidate was dead code.
+13. **Ignoring only `ENOENT` on rmdir of the socket dir is a start-blocking regression.** The old `clearStale` also ignored `ENOTEMPTY`. After the squat-safe rmdir, a leftover `.DS_Store` (Finder) in an owned dir made `serveNamedSession` and `startNamedSession` throw `ENOTEMPTY` on every retry. `ENOTEMPTY` is non-fatal again; symlink / non-dir / other-owner still skip rmdir and are refused later. Unlink `<dir>/s` only when `lstat` says the parent is a directory we own, or `rmSync` of `s` follows a planted symlink (`EACCES`) or hits `ENOTDIR` when the path is a regular file.
 
 ## How we checked
 

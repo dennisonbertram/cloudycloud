@@ -129,7 +129,21 @@ const tryConnect = (socketPath) => new Promise((resolve) => {
 
 function safeUnlink(paths, file) {
   if (file !== paths.socket && file !== paths.metadata && file !== paths.lock) return;
-  try { rmSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  try { rmSync(file); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return;
+    throw e;
+  }
+}
+
+function ownedSocketDirStat(dir) {
+  try {
+    const st = lstatSync(dir);
+    if (st.isSymbolicLink() || !st.isDirectory() || (process.getuid && st.uid !== process.getuid())) return null;
+    return st;
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
 }
 
 function metadata(paths) {
@@ -159,18 +173,17 @@ function ownerSocketPaths(paths, m) {
 
 function clearStale(paths, m = metadata(paths), socketPaths = ownerSocketPaths(paths, m)) {
   if (m && Number.isInteger(m.pid) && isAlive(m.pid)) return false;
-  safeUnlink(socketPaths, socketPaths.socket);
-  safeUnlink(paths, paths.metadata);
   const tryRemoveSocketDir = (dir) => {
+    if (!ownedSocketDirStat(dir)) return;
     try { rmdirSync(dir); } catch (e) {
-      if (e.code === 'ENOENT') return;
-      let st;
-      try { st = lstatSync(dir); } catch { throw e; }
-      // A planted symlink, file, or other-owner dir is refused later, not rmdir'd.
-      if (st.isSymbolicLink() || !st.isDirectory() || (process.getuid && st.uid !== process.getuid())) return;
+      if (e.code === 'ENOENT' || e.code === 'ENOTEMPTY') return;
       throw e;
     }
   };
+  // Unlink s only when the parent is a real directory we own. Otherwise rmSync
+  // follows a planted symlink or ENOTDIR/EACCES on a file at socketDir.
+  if (ownedSocketDirStat(socketPaths.socketDir)) safeUnlink(socketPaths, socketPaths.socket);
+  safeUnlink(paths, paths.metadata);
   tryRemoveSocketDir(socketPaths.socketDir);
   if (socketPaths.socketDir !== paths.socketDir) tryRemoveSocketDir(paths.socketDir);
   return true;
