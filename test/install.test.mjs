@@ -497,7 +497,9 @@ test('pty: the spinner leaves no stray characters and shows the result line', ()
   assert.match(r.text, /Waiting a bit/);
   assert.match(r.text, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
   const last = r.text.split('\r').pop();
-  assert.match(last, /\u001b\[K\u001b\[\?25h/);
+  // After spin_stop restores the cursor, only ANSI and spaces may appear before the result mark.
+  // A stray character between spin_stop and ok() would fail this (the looser \e[K\e[?25h match would not).
+  assert.match(last, /\u001b\[K\u001b\[\?25h(?:\u001b\[[0-9;?]*[A-Za-z]|\s)*[✔\[]/);
   // SPIN_T is bash SECONDS after `sleep 1`; a slow runner can report 2s (CI run 49889027612).
   assert.match(r.text, /Finished {2}\u001b\[[0-9;]*m\d+s/);
   assert.match(r.text, /✔[^\n]*Finished/);

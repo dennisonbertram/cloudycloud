@@ -1,5 +1,15 @@
 # Development log
 
+## 2026-12-16 — Harden #126 queued-wait test, changelog HTML, spinner assertion
+
+Branch: `cursor/harden-queued-wait-test-f9bc` from `591eef4`.
+
+- Confirmed the #126 flake against the code: `runSubagent` returns `status: starting` and does not await `work()`; `ctx.queue.create` is later in `setup()`. Not a product bug. The test waited only until the third id was queued, then required that id to be `2 ahead`.
+- Test now waits until each of the three list blocks includes `waiting for a free machine slot (1 running on the pro plan)`, then asserts someone is `2 ahead` and `wait` on all three shows the reason.
+- `site/docs/changelog.html` Unreleased socket bullet now matches `changelog.md` (symlink / non-directory / other-owner / leftover file). Other Unreleased bullets already matched.
+- Spinner test: after `\e[K\e[?25h`, only ANSI/whitespace until `✔`/`[`. Proof: `printf x` after `spin_stop` still passes the old regex and fails the new one. Clean run passes both.
+- This VM's global git `insteadOf` rewrites `https://github.com/` to an x-access-token URL, so two origin-base tests hit real GitHub. Whole-file loops use `GIT_CONFIG_GLOBAL=/tmp/cc-test-gitconfig`. First unisolated run: tests=263 pass=261 fail=2 (those two), #126 pass, duration ~653s. Isolated single-test #126 after the fix: pass, 436ms. Spinner test: pass, 1.1s.
+
 ## 2026-12-16 — E1–E4 from 0.7.4 (`2438a81`)
 
 Branch: `cursor/e1-e4-redaction-ci-58cb`.
