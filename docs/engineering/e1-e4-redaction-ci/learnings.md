@@ -12,6 +12,8 @@
 8. **Decoding `\uXXXX` on a parsed line is not a safe stringify fallback.** It turns `\u001b` / `\u000a` into literals, so `normalise` drops the record. Parsed values need an iterative JSON writer; unicode-decode is only for invalid JSON.
 9. **macOS CI named-session failures were one cause:** Unix socket path 114 bytes (`/private/var/folders/…/T/cc-test-XXXXXX/cc-<8>-<28>/s`). `listen` returns without creating the file; `chmod` is ENOENT; `cloudycloud run` says the owner did not open its private socket. Default user TMPDIR is ~90 bytes and fine; nested TMPDIR is not. Product falls back to `/tmp`.
 10. **Node 22-only cancel test** (`working` vs `cancelled`) is a race: cancel can land before the retry sleep starts. Poll `cancelTask` until it reports cancelled. Unrelated to sockets.
+11. **`chmodSync` follows a symlink.** `ensurePrivateSocketDir` used to mkdir, chmod, then lstat. A planted symlink to a 755 dir we own is flipped to 700, then refused as not a directory. lstat first; chmod only via `open(O_NOFOLLOW|O_DIRECTORY)` + `fchmod`. On this Node, `open` of a symlink with those flags is `ENOTDIR`, not `ELOOP`.
+12. **Hashed `/tmp/cc-<16>` socket fallback is unreachable.** `dirName` is always 40 bytes (`cc-<8>-<28>`). `/tmp/<40>/s` is 47 bytes, under Darwin 103 and Linux 107. The third candidate was dead code.
 
 ## How we checked
 
@@ -19,3 +21,4 @@
 - Isolated `JSON.parse` / `JSON.stringify` at 3000–10000 to split walker vs stringify.
 - Invalid JSON containing `\u0073k-ant-…` and a fully `\uXXXX`-escaped token.
 - Focused `node --test` files, then the full suite under `env -i` via `checks/01-unit-tests.sh`.
+- Reviewer squat scripts: symlink to a 755 dir we own was chmod'd to 700 on `3cc050f`; after the fix the target stays 755 and the session refuses. `/tmp/cc-<8>-<28>/s` is 47 bytes.

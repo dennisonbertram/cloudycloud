@@ -3,7 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createConnection } from 'node:net';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +76,73 @@ test('named session sockets fall back to /tmp when TMPDIR would exceed the Unix 
   } finally {
     process.env.TMPDIR = previous;
     await owner?.close();
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
+test('named session refuses a planted symlink and does not chmod the target', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo'), userHome = join(longTmp, 'home'), victim = mkdtempSync('/tmp/cc-symlink-victim-');
+  mkdirSync(repo);
+  chmodSync(victim, 0o755);
+  const before = lstatSync(victim).mode;
+  const originalTmp = process.env.TMPDIR;
+  let planted;
+  try {
+    process.env.TMPDIR = longTmp;
+    const paths = sessionPaths({ name: 'sym', repo, home: userHome });
+    planted = paths.socketDir;
+    assert.match(planted, /^\/tmp\/cc-[a-f0-9]{8}-[a-f0-9]{28}$/);
+    symlinkSync(victim, planted);
+    await assert.rejects(
+      serveNamedSession({ name: 'sym', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 60_000 }),
+      /is a symlink.*cannot start/,
+    );
+    await assert.rejects(
+      startNamedSession({ name: 'sym', repo, home: userHome, timeoutMs: 100 }),
+      /is a symlink.*cannot start/,
+    );
+    assert.equal(lstatSync(victim).mode, before);
+    assert.equal(lstatSync(victim).mode & 0o777, 0o755);
+    assert.ok(lstatSync(planted).isSymbolicLink());
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    if (planted) try { rmSync(planted); } catch { /* leftover squat link */ }
+    rmSync(victim, { recursive: true, force: true });
+    rmSync(longTmp, { recursive: true, force: true });
+  }
+});
+
+test('named session says the /tmp dir is owned by someone else instead of throwing EPERM', async () => {
+  const longTmp = mkdtempSync(join('/tmp', `${'n'.repeat(70)}-`));
+  const repo = join(longTmp, 'repo'), userHome = join(longTmp, 'home');
+  mkdirSync(repo);
+  const originalTmp = process.env.TMPDIR;
+  const origGetuid = process.getuid;
+  const realUid = origGetuid();
+  const fakeUid = realUid + 1;
+  let planted;
+  try {
+    process.env.TMPDIR = longTmp;
+    process.getuid = () => fakeUid;
+    planted = sessionPaths({ name: 'taken', repo, home: userHome }).socketDir;
+    process.getuid = origGetuid;
+    mkdirSync(planted, { recursive: true, mode: 0o755 });
+    chmodSync(planted, 0o755);
+    writeFileSync(join(planted, 'keep'), 'x');
+    const before = lstatSync(planted).mode;
+    process.getuid = () => fakeUid;
+    await assert.rejects(
+      serveNamedSession({ name: 'taken', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 60_000 }),
+      new RegExp(`owned by another user \\(uid ${realUid}\\).*cannot start`),
+    );
+    process.getuid = origGetuid;
+    assert.equal(lstatSync(planted).mode, before);
+    assert.equal(lstatSync(planted).mode & 0o777, 0o755);
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    process.getuid = origGetuid;
+    if (planted) rmSync(planted, { recursive: true, force: true });
     rmSync(longTmp, { recursive: true, force: true });
   }
 });

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -12,20 +12,81 @@ export const UNIX_SOCKET_PATH_MAX = process.platform === 'darwin' ? 103 : 107;
 const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 function socketDirFor(dirName) {
-  const candidates = [join(tmpdir(), dirName)];
-  if (process.platform !== 'win32') candidates.push(join('/tmp', dirName));
-  for (const dir of candidates) {
-    if (process.platform === 'win32' || Buffer.byteLength(join(dir, 's')) <= UNIX_SOCKET_PATH_MAX) return dir;
-  }
-  return join(process.platform === 'win32' ? tmpdir() : '/tmp', `cc-${hash(dirName).slice(0, 16)}`);
+  const underTmpdir = join(tmpdir(), dirName);
+  if (process.platform === 'win32' || Buffer.byteLength(join(underTmpdir, 's')) <= UNIX_SOCKET_PATH_MAX) return underTmpdir;
+  // dirName is always `cc-<8 hex>-<28 hex>` (40 bytes). `/tmp/<40>/s` is 47 bytes,
+  // under Darwin's 103 and Linux's 107, so a hashed `/tmp/cc-<16>` name is unused.
+  return join('/tmp', dirName);
 }
-function ensurePrivateSocketDir(paths) {
-  mkdirSync(paths.socketDir, { recursive: true, mode: 0o700 });
-  chmodSync(paths.socketDir, 0o700);
-  const st = lstatSync(paths.socketDir);
-  if (!st.isDirectory() || (process.getuid && st.uid !== process.getuid()) || (st.mode & 0o077)) {
-    throw new Error('Named session socket directory is not private to this user.');
+
+function socketDirUnusable(dir, why) {
+  return new Error(`Named session socket directory ${dir} ${why}; the session cannot start.`);
+}
+
+function privateDirCheck(dir, st) {
+  if (st.isSymbolicLink()) throw socketDirUnusable(dir, 'is a symlink');
+  if (!st.isDirectory()) throw socketDirUnusable(dir, 'is not a directory');
+  if (process.getuid && st.uid !== process.getuid()) {
+    throw socketDirUnusable(dir, `is owned by another user (uid ${st.uid})`);
   }
+}
+
+function chmodOwnedDirectory(dir, expected) {
+  const noFollow = constants.O_NOFOLLOW;
+  if (noFollow) {
+    let fd;
+    try {
+      fd = openSync(dir, (constants.O_RDONLY ?? 0) | (constants.O_DIRECTORY ?? 0) | noFollow | (constants.O_CLOEXEC ?? 0));
+    } catch (e) {
+      let st;
+      try { st = lstatSync(dir); } catch { throw e; }
+      privateDirCheck(dir, st);
+      throw e;
+    }
+    try {
+      const st = fstatSync(fd);
+      if (st.dev !== expected.dev || st.ino !== expected.ino) throw socketDirUnusable(dir, 'changed during setup');
+      if (process.getuid && st.uid !== process.getuid()) throw socketDirUnusable(dir, `is owned by another user (uid ${st.uid})`);
+      fchmodSync(fd, 0o700);
+      const after = fstatSync(fd);
+      if ((after.mode & 0o077) || after.uid !== st.uid || after.dev !== st.dev || after.ino !== st.ino) {
+        throw socketDirUnusable(dir, 'is not private to this user');
+      }
+    } finally {
+      closeSync(fd);
+    }
+    return;
+  }
+  chmodSync(dir, 0o700);
+  const after = lstatSync(dir);
+  if (after.dev !== expected.dev || after.ino !== expected.ino || after.isSymbolicLink() || !after.isDirectory()) {
+    throw socketDirUnusable(dir, 'changed during setup');
+  }
+  privateDirCheck(dir, after);
+  if (after.mode & 0o077) throw socketDirUnusable(dir, 'is not private to this user');
+}
+
+function ensurePrivateSocketDir(paths) {
+  const dir = paths.socketDir;
+  let st;
+  try {
+    st = lstatSync(dir);
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  if (!st) {
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+    } catch (e) {
+      try { privateDirCheck(dir, lstatSync(dir)); } catch (checkErr) {
+        if (checkErr.message?.startsWith('Named session socket directory')) throw checkErr;
+      }
+      throw e;
+    }
+    st = lstatSync(dir);
+  }
+  privateDirCheck(dir, st);
+  chmodOwnedDirectory(dir, st);
 }
 
 function validateName(name) {
@@ -100,8 +161,18 @@ function clearStale(paths, m = metadata(paths), socketPaths = ownerSocketPaths(p
   if (m && Number.isInteger(m.pid) && isAlive(m.pid)) return false;
   safeUnlink(socketPaths, socketPaths.socket);
   safeUnlink(paths, paths.metadata);
-  try { rmdirSync(socketPaths.socketDir); } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTEMPTY') throw e; }
-  if (socketPaths.socketDir !== paths.socketDir) try { rmdirSync(paths.socketDir); } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTEMPTY') throw e; }
+  const tryRemoveSocketDir = (dir) => {
+    try { rmdirSync(dir); } catch (e) {
+      if (e.code === 'ENOENT') return;
+      let st;
+      try { st = lstatSync(dir); } catch { throw e; }
+      // A planted symlink, file, or other-owner dir is refused later, not rmdir'd.
+      if (st.isSymbolicLink() || !st.isDirectory() || (process.getuid && st.uid !== process.getuid())) return;
+      throw e;
+    }
+  };
+  tryRemoveSocketDir(socketPaths.socketDir);
+  if (socketPaths.socketDir !== paths.socketDir) tryRemoveSocketDir(paths.socketDir);
   return true;
 }
 

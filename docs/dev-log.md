@@ -13,6 +13,7 @@ Branch: `cursor/e1-e4-redaction-ci-58cb`.
 - CI: `actions/checkout` `fetch-depth: 0` so coordinator tests can `git fetch` the tool bundle (shallow HEAD bundles omit parent objects).
 - E1 follow-up: iterative `stringifyJson` for parsed deep JSON (unicode-decode fallback was leaking control chars into stored JSONL).
 - macOS CI: named-session sockets fall back to `/tmp` when TMPDIR would exceed 104 bytes; long-TMPDIR regression in `test/session-transport.test.mjs`. Poll cancel during provider retry wait (Node 22 race).
+- `/tmp` fallback made socket-dir squatting matter more: `ensurePrivateSocketDir` now lstats first and chmods via `O_NOFOLLOW`/`fchmod`. Planted symlink leaves the target's mode unchanged and refuses to start. Other-owner `/tmp` dir says it is owned by someone else instead of throwing EPERM. Removed unreachable hashed `/tmp/cc-<16>` fallback (`/tmp/<40>/s` is 47 bytes). Linux `npm test` after this: tests=1993 pass=1991 fail=0 skipped=2.
 - Release gate on this Linux box (Node v22):
   - G1: 1990 tests, 1988 pass, 0 fail, 2 skipped (`microsandbox end to end…` needs `CLOUDY_CLOUD_IT_MSB=1`; `self-hosted end to end…` needs `CLOUDY_CLOUD_IT_SSH=1`).
   - G2: 8 pass, 0 fail, including FUZZ 4 and redactLine probe at all depths.
