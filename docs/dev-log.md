@@ -1,5 +1,15 @@
 # Development log
 
+## 2026-12-17 — Max-depth test: drop create-order assertion, hold timeout
+
+Branch: `cursor/max-depth-flake-1db6` (same as #231). Product code unchanged.
+
+- Remaining timing assumption: after waiting only for the coordinator, `created.at(-1)` was asserted to be the worker. Delaying the worker's `createSandbox` by 1.5s (before or after the hold) made that assertion fail 3/3 (`'3' !== undefined`).
+- Fix: wait for the hold then both agents; identify coordinator by env/`open.get(id)`, worker by `open.get(workerId)`; do not assert `created.at(-1)`. Hold timeout 5s with `clearTimeout` on release.
+- Slow worker (fixed test): delay 1.5s before hold **3/3 pass**; delay 1.5s after hold **3/3 pass**; no hold **3/3 pass**. Skip coordinator release: fail in 5313ms with `coordinator sandbox was not created within 5000ms; worker createSandbox is still held`. Reverted delays and skip.
+- Whole-file `test/run-subagent.test.mjs` loops (8 parallel workers, own TMPDIR each, isolated gitconfig, 01:44:48Z–01:52:25Z): **16/16 pass**, 263/263 each, max-depth fail = 0. Earlier `84e5ddb` 30/30 still stands.
+- Full `setsid -w npm test` Linux Node v22, isolated gitconfig: tests=1998 pass=1996 fail=0 skipped=2 (microsandbox / self-hosted live). duration_ms=319874. `npm pack --dry-run` after.
+
 ## 2026-12-17 — Coordinator max-depth test flake
 
 Branch: `cursor/max-depth-flake-1db6` from `1e7baac` (#230).
