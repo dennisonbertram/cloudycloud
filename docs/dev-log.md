@@ -1,5 +1,16 @@
 # Development log
 
+## 2026-12-17 — Coordinator max-depth test flake
+
+Branch: `cursor/max-depth-flake-1db6` from `1e7baac` (#230).
+
+- Root cause is a test race, not the refusal at `src/run-subagent.mjs:1598`. `start()` returns before `createSandbox`. The test waited only for the depth-2 coordinator, then asserted `created.at(-1).envs.CLOUDY_CLOUD_DEPTH === '3'`. Under load the coordinator sandbox is often first, so `at(-1)` is the worker (`undefined !== '3'`). Same start-before-sandbox ordering as #126.
+- Fix: gate the worker create until the coordinator sandbox exists; identify the coordinator by env and `open.get(id)`; assert `created.at(-1)` is the worker.
+- Forced race: old `at(-1)` assertion failed (`undefined !== '3'`). Fixed test passed on the same gate.
+- Product mutation (`if (false &&` on the max-depth refusal): focused test failed `r.isError` (`undefined !== true`). Reverted. `git diff -- src/run-subagent.mjs` empty.
+- Whole-file `test/run-subagent.test.mjs` loops (8 parallel workers, own TMPDIR each, isolated gitconfig, 00:32:06Z–00:46:45Z): **30/30 pass**, 263/263 each, max-depth fail = 0. Unfixed natural loops were already counted on #230 (1/32 on `591eef4`, 5/30 on the first #230 push). Forced-race unfixed assertion: 1/1 fail (`undefined !== '3'`).
+- Full `setsid -w npm test` Linux Node v22, isolated gitconfig: tests=1998 pass=1996 fail=0 skipped=2 (microsandbox / self-hosted live). duration_ms=317965. `npm pack --dry-run`: cloudycloud@0.7.4, 80 files.
+
 ## 2026-12-16 — Review of #230: docs URLs, exact ahead counts, apostrophe
 
 Branch: `cursor/harden-queued-wait-test-f9bc` (same as #230).

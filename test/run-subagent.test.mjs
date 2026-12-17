@@ -1901,12 +1901,37 @@ test('a coordinator at max depth is refused before any sandbox; depth goes up by
   assert.equal(r.isError, true);
   assert.match(x.text(r), /maximum depth of 3/);
   assert.equal(x.created.length, 0);
-  // A worker at that depth is fine, and a coordinator one level lower gets depth 3.
-  assert.ok(await x.start({ prompt: 'hi' }));
-  x.deps.env = { ...LONG_ENV, CLOUDY_CLOUD_DEPTH: '2', CLOUDY_CLOUD_MAX_DEPTH: '3' };
-  const id = await x.start({ role: 'coordinator' });
-  await x.wait([id]);
-  assert.equal(x.created.at(-1).envs.CLOUDY_CLOUD_DEPTH, '3');
+  // Start returns before the sandbox exists. The worker and the depth-2 coordinator then race
+  // git snapshot work; under load the coordinator sandbox is often created first, so
+  // created.at(-1) was the worker (no CLOUDY_CLOUD_DEPTH) and this assertion flaked.
+  // Hold the worker's create until the coordinator sandbox exists, then identify the
+  // coordinator by its env, not by creation order.
+  let releaseWorker = () => {};
+  const workerGate = new Promise((resolve) => { releaseWorker = resolve; });
+  const orig = x.deps.createSandbox;
+  x.deps.createSandbox = async (envs, opts, labels, p) => {
+    if (labels?.role !== 'coordinator') await workerGate;
+    const s = await orig(envs, opts, labels, p);
+    if (labels?.role === 'coordinator') releaseWorker();
+    return s;
+  };
+  try {
+    const workerId = await x.start({ prompt: 'hi' });
+    assert.ok(workerId);
+    x.deps.env = { ...LONG_ENV, CLOUDY_CLOUD_DEPTH: '2', CLOUDY_CLOUD_MAX_DEPTH: '3' };
+    const id = await x.start({ role: 'coordinator' });
+    assert.ok(id);
+    await x.wait([id]);
+    const coord = x.created.find((s) => s.envs?.CLOUDY_CLOUD_DEPTH === '3');
+    assert.equal(coord?.envs.CLOUDY_CLOUD_DEPTH, '3');
+    assert.equal(x.deps.open.get(id).envs.CLOUDY_CLOUD_DEPTH, '3');
+    // The forced order: coordinator sandbox first, then the worker. created.at(-1) is the worker.
+    assert.equal(x.created.at(-1).envs?.CLOUDY_CLOUD_DEPTH, undefined);
+    await x.wait([workerId]);
+  } finally {
+    releaseWorker();
+    await killAll(x.open);
+  }
 });
 
 test('the per-session agent cap refuses further starts', async () => {
