@@ -2,6 +2,8 @@
 
 Facts that keep being true across tasks. Details of one change live next to that work under `docs/engineering/`.
 
+- **Do not run `site/build-md.py` for a version bump.** It rewrites every page `.md`, sitemap lastmod, and historical changelog punctuation. Patch the same pins 0.7.3/0.7.4 used: package files, site JSON-LD, changelog pair, `llms.txt`, `llms-full.txt`.
+- **README vs STATUS: self-hosted coordinators.** STATUS records the 2026-11-26 Studio Docker/SSH check with synthetic credentials. Do not claim they have never been run on a Mac Studio.
 - **V8 `JSON.stringify` is recursive.** `JSON.parse` of 10000 nested arrays succeeds on Node v22; stringify throws `RangeError` around depth 5000. An iterative JS walker (`mapStrings`) does not make later `JSON.stringify` safe. Tool-use events must serialise without the C++ call stack. That is a different bug from `redactLine`'s stringify-fallback leak (escaped secrets in the stored JSONL line).
 - **A 4 KB truncated preview is not a redaction proof.** A secret at the leaves of a deep tree sits past `INPUT_MAX`. Assert redaction on the full serialised payload (`redactText`, not length-capped `redact`).
 - **Redaction fallback is a security boundary.** Invalid JSON must decode `\uXXXX` before raw-text redaction. Valid JSON that overflows `JSON.stringify` (~5000 nested arrays in V8) must be re-stringified with an iterative writer: decoding `\uXXXX` in place turns control characters into literals, which drops the JSONL record.

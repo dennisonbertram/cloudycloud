@@ -1,5 +1,15 @@
 # Development log
 
+## 2026-12-17 — 0.7.5 release-prep
+
+Branch: `cursor/release-0.7.5-f42c` from `710553b`. Version bump only; no tag, no GitHub release, no npm publish.
+
+- Pins: `package.json` / `package-lock.json` 0.7.5; site JSON-LD `softwareVersion`; `site/llms.txt`; changelog "through" lines; `site/llms-full.txt` 0.7.5 section.
+- Changelog: Unreleased → `0.7.5 — 2026-12-17` in `.md` and `.html` (parity, including #232 already in the named-session bullet on main). #230/#231 test-only, not listed.
+- README: self-hosted coordinators now match STATUS (2026-11-26 Studio check, synthetic credentials; no live model turn).
+- Historical 0.7.4 changelog entries and engineering notes left as-is.
+- Full `setsid -w npm test` Linux Node v22, `GIT_CONFIG_GLOBAL=/dev/null`: tests=2000 pass=1998 fail=0 skipped=2. duration_ms=343341. `npm pack --dry-run`: cloudycloud@0.7.5, filename cloudycloud-0.7.5.tgz, 80 files.
+
 ## 2026-12-17 — Named-session owner idle vs waitForOwner
 
 Branch: `cursor/session-transport-flake-f46c` from `a9e0035`.
