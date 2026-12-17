@@ -1,5 +1,16 @@
 # Development log
 
+## 2026-12-17 — Named-session owner idle vs waitForOwner
+
+Branch: `cursor/session-transport-flake-f46c` from `a9e0035`.
+
+- Job 153976914380 (Ubuntu Node 22, run 49955303671) log was readable: test 1918, 8038ms, `Named session "shared" owner did not open its private socket`, stack `startNamedSession` line 268, `Promise.all` index 0. Suite 1998 tests, 1995 pass, 1 fail, 2 skipped.
+- Ruled out two callers both spawning: lock `wx` serializes; loser error is `Timed out waiting`. Leftover `.DS_Store` / stale `s` / `O_NOFOLLOW` / `/tmp` fallback did not delete the listening socket.
+- Root cause: test owner idle 100ms starts at listen; `waitForOwner` probes every 50ms and drops the connection. A delayed parent misses that window; owner unlinks metadata so `stopWhenOwnerExited` cannot fire; full 8s timeout.
+- Unfixed + 500ms parent stall after spawn: exact CI error in 8518ms. Fixed: same stall 3/3 pass. Grace=0: idle test `ENOENT`. No child `exit` watch: crash test 8026ms. Stall hook reverted.
+- Product: first idle `max(idleCheckMs, 10s)`; watch spawned child exit; waiters follow `metadata.socket`.
+- Stress: 8 workers × 7 file runs = **56/56 pass**, 728/728 tests. Full `setsid -w npm test`: tests=2000 pass=1998 fail=0 skipped=2. `npm pack --dry-run`: 80 files, 0.7.4.
+
 ## 2026-12-17 — Max-depth test: drop create-order assertion, hold timeout
 
 Branch: `cursor/max-depth-flake-1db6` (same as #231). Product code unchanged.

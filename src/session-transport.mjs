@@ -9,6 +9,10 @@ import { fileURLToPath } from 'node:url';
 const NAME_MAX = 128;
 // Darwin sockaddr_un.sun_path is 104 bytes including NUL; Linux UNIX_PATH_MAX is 108.
 export const UNIX_SOCKET_PATH_MAX = process.platform === 'darwin' ? 103 : 107;
+// First idle-close after listen must outlast startNamedSession's default wait, so a
+// waiter can attach even when the parent's event loop is delayed. After the first
+// client disconnects, idleCheckMs applies as before.
+export const NAMED_SESSION_STARTUP_GRACE_MS = 10_000;
 const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 function socketDirFor(dirName) {
@@ -189,14 +193,26 @@ function clearStale(paths, m = metadata(paths), socketPaths = ownerSocketPaths(p
   return true;
 }
 
-async function waitForOwner(paths, timeoutMs = 8000, stopWhenOwnerExited = true) {
+function probeOwnerPaths(paths) {
+  const m = metadata(paths);
+  if (!m) return paths;
+  try { return ownerSocketPaths(paths, m); } catch { return paths; }
+}
+
+async function waitForOwner(paths, timeoutMs = 8000, stopWhenOwnerExited = true, childDead = () => false) {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
-    if (await tryConnect(paths.socket)) return paths;
+    if (childDead()) return null;
+    const probe = probeOwnerPaths(paths);
+    if (await tryConnect(probe.socket)) return probe;
+    if (probe.socket !== paths.socket && await tryConnect(paths.socket)) return paths;
     const m = metadata(paths);
     if (stopWhenOwnerExited && m && Number.isInteger(m.pid) && !isAlive(m.pid)) return null;
     await new Promise((r) => setTimeout(r, 50));
   }
+  if (childDead()) return null;
+  const probe = probeOwnerPaths(paths);
+  if (await tryConnect(probe.socket)) return probe;
   return (await tryConnect(paths.socket)) ? paths : null;
 }
 
@@ -219,7 +235,7 @@ export async function startNamedSession({ name, repo, home = homedir(), env = pr
   if (await tryConnect(currentPaths.socket)) return currentPaths;
   if (current && Number.isInteger(current.pid) && isAlive(current.pid)) {
     const ready = await waitForOwner(currentPaths, timeoutMs);
-    if (ready) return currentPaths;
+    if (ready) return ready;
     throw new Error(`Named session "${name}" has a live owner process but its socket is unavailable.`);
   }
 
@@ -230,7 +246,7 @@ export async function startNamedSession({ name, repo, home = homedir(), env = pr
   } catch (e) {
     if (e.code !== 'EEXIST') throw e;
     const ready = await waitForOwner(paths, timeoutMs, false);
-    if (ready) return paths;
+    if (ready) return ready;
     let lock;
     for (let i = 0; i < 10 && !lock?.pid; i++) {
       try { lock = JSON.parse(readFileSync(paths.lock, 'utf8')); } catch { lock = null; }
@@ -250,7 +266,7 @@ export async function startNamedSession({ name, repo, home = homedir(), env = pr
     if (existingPaths.socket !== paths.socket && await tryConnect(existingPaths.socket)) return existingPaths;
     if (existing && Number.isInteger(existing.pid) && isAlive(existing.pid)) {
       const ready = await waitForOwner(existingPaths, timeoutMs);
-      if (ready) return existingPaths;
+      if (ready) return ready;
       throw new Error(`Named session "${name}" has a live owner process but its socket is unavailable.`);
     }
     clearStale(paths, existing, existingPaths);
@@ -259,10 +275,12 @@ export async function startNamedSession({ name, repo, home = homedir(), env = pr
       detached: true, stdio: 'ignore', env: { ...env, CLOUDY_CLOUD_SESSION_HOME: home }, cwd: paths.repo,
     });
     let spawnError;
-    child.once('error', (e) => { spawnError = e; });
+    let childDead = false;
+    child.once('error', (e) => { spawnError = e; childDead = true; });
+    child.once('exit', () => { childDead = true; });
     child.unref();
-    const ready = await waitForOwner(paths, timeoutMs);
-    if (ready) return paths;
+    const ready = await waitForOwner(paths, timeoutMs, true, () => childDead);
+    if (ready) return ready;
     try { child.kill('SIGTERM'); } catch { /* startup process may already have exited */ }
     const m = metadata(paths);
     throw new Error(m?.error || (spawnError ? `Could not start named session owner: ${spawnError.message}` : `Named session "${name}" owner did not open its private socket.`));
@@ -381,12 +399,12 @@ export async function serveNamedSession({ name, repo, home = process.env.CLOUDY_
     if (m?.pid === process.pid) safeUnlink(paths, paths.metadata);
     await onClose?.();
   };
-  const scheduleIdleCheck = () => {
+  const scheduleIdleCheck = (ms = idleCheckMs) => {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       if (!clients.size && !deps.open?.size) void close();
       else if (!closed) scheduleIdleCheck();
-    }, idleCheckMs);
+    }, ms);
     idleTimer.unref?.();
   };
   const server = createServer((socket) => {
@@ -412,7 +430,7 @@ export async function serveNamedSession({ name, repo, home = process.env.CLOUDY_
     try { rmdirSync(paths.socketDir); } catch { /* the next startup checks the owned path */ }
     throw e;
   }
-  scheduleIdleCheck();
+  scheduleIdleCheck(Math.max(idleCheckMs, NAMED_SESSION_STARTUP_GRACE_MS));
   return {
     paths, server, close,
     recordPlacement: ({ provider, machine, id, branch, root }) => {
