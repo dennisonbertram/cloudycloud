@@ -29,4 +29,4 @@ Product code is unchanged.
 
 ## What this does not claim
 
-Live providers, Mac Studio, and `checks/*.sh` (not in this repo) are unchanged. This is not an npm release.
+Live providers, Mac Studio, and `checks/*.sh` (not in this repo) are unchanged. This is not an npm release. The first `3a5db5d` push job `test (ubuntu-latest, node 22)` failed on `session-transport` (`Named session "shared" owner did not open its private socket`); the matching pull_request job on that SHA passed, as did main at `1e7baac`. That test is outside this change.

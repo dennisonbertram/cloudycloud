@@ -9,6 +9,7 @@ Branch: `cursor/max-depth-flake-1db6` (same as #231). Product code unchanged.
 - Slow worker (fixed test): delay 1.5s before hold **3/3 pass**; delay 1.5s after hold **3/3 pass**; no hold **3/3 pass**. Skip coordinator release: fail in 5313ms with `coordinator sandbox was not created within 5000ms; worker createSandbox is still held`. Reverted delays and skip.
 - Whole-file `test/run-subagent.test.mjs` loops (8 parallel workers, own TMPDIR each, isolated gitconfig, 01:44:48Z–01:52:25Z): **16/16 pass**, 263/263 each, max-depth fail = 0. Earlier `84e5ddb` 30/30 still stands.
 - Full `setsid -w npm test` Linux Node v22, isolated gitconfig: tests=1998 pass=1996 fail=0 skipped=2 (microsandbox / self-hosted live). duration_ms=319874. `npm pack --dry-run` after.
+- First `3a5db5d` push CI: ubuntu Node 22 failed on `test/session-transport.test.mjs` (`Named session "shared" owner did not open its private socket`), 1995 pass / 1 fail. Same SHA pull_request ubuntu Node 22 passed; the other 7 jobs passed. Unrelated to the max-depth test. Trivial commit retriggers CI (Actions reruns are 403).
 
 ## 2026-12-17 — Coordinator max-depth test flake
 
