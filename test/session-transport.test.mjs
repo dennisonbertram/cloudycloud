@@ -247,6 +247,51 @@ test('legacy named session metadata still reconnects through the local socket pa
   }
 });
 
+test('named session owner does not idle-exit before the first client attaches', async () => {
+  const dir = mkdtempSync('/tmp/cc-startup-idle-');
+  const repo = join(dir, 'repo'), userHome = join(dir, 'home');
+  mkdirSync(repo);
+  const originalTmp = process.env.TMPDIR;
+  let owner;
+  try {
+    process.env.TMPDIR = '/tmp';
+    owner = await serveNamedSession({ name: 'grace', repo, home: userHome, deps: { open: new Set() }, idleCheckMs: 50 });
+    // Longer than idleCheckMs, shorter than NAMED_SESSION_STARTUP_GRACE_MS.
+    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((resolve, reject) => {
+      const socket = createConnection(owner.paths.socket);
+      socket.once('connect', () => { socket.end(); resolve(); });
+      socket.once('error', reject);
+    });
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    await owner?.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('named session start fails promptly if the owner process exits before it listens', async () => {
+  const dir = mkdtempSync('/tmp/cc-crash-owner-');
+  const repo = join(dir, 'repo'), userHome = join(dir, 'home');
+  mkdirSync(repo);
+  const crashing = join(dir, 'crash-owner.mjs');
+  writeFileSync(crashing, 'process.exit(1);\n');
+  const originalTmp = process.env.TMPDIR;
+  try {
+    process.env.TMPDIR = '/tmp';
+    const started = Date.now();
+    await assert.rejects(
+      startNamedSession({ name: 'crash', repo, home: userHome, ownerEntry: crashing, timeoutMs: 8000 }),
+      /did not open its private socket|Could not start named session owner/,
+    );
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 2000, `owner crash should fail promptly, took ${elapsed}ms`);
+  } finally {
+    process.env.TMPDIR = originalTmp;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('mcp-server accepts workspace binding and named owner mode without changing default stdio options', () => {
   assert.deepEqual(parseServerArgs([]), { session: undefined, repo: undefined, owner: false });
   assert.deepEqual(parseServerArgs(['--repo', '/work/project']), { session: undefined, repo: '/work/project', owner: false });
