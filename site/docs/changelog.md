@@ -1,12 +1,12 @@
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.3.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.
 
 Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
 
-## Unreleased
+## 0.7.5 — 2026-12-17
 
 - Fixed `normalise` throwing `RangeError` (maximum call stack) on `tool_use` payloads nested about 5000 levels or more. Tool arguments are serialised iteratively, then redacted and truncated as before (`src/stream.mjs`).
 - Fixed a stream redaction leak: deeply nested JSON is re-stringified with an iterative writer so escaped secrets cannot leak and the stored line stays valid JSON; invalid JSON still decodes `\uXXXX` before the raw-text fallback (`src/stream.mjs`).
