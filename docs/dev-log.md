@@ -1,5 +1,29 @@
 # Development log
 
+## 2026-12-16 — Review of #230: docs URLs, exact ahead counts, apostrophe
+
+Branch: `cursor/harden-queued-wait-test-f9bc` (same as #230).
+
+- Docs: the link checker treated a git `url.*.insteadOf` rewrite (access-token host prefix) as a URL and 404'd. Reworded every such mention in markdown and HTML so no rewrite URL appears in prose. No token value.
+- #126: list and wait now assert ahead counts `{0,1,2}` on each agent's own entry. Mutation: `queued, ${ahead + 1} ahead` produced `[0, 2, 3]` and still contained `2 ahead` in the list (old assertion would pass); new test failed. Reverted; focused test then passed.
+- `changelog.html` Unreleased socket bullet: `target's` (straight apostrophe) to match `changelog.md`.
+- Whole-file `test/run-subagent.test.mjs` × 3 parallel: 263/263 pass each, #126 pass. Full `setsid npm test`: tests=1998 pass=1996 fail=0 skipped=2, duration_ms=324339.
+
+## 2026-12-16 — Harden #126 queued-wait test, changelog HTML, spinner assertion
+
+Branch: `cursor/harden-queued-wait-test-f9bc` from `591eef4`.
+
+- Confirmed the #126 flake against the code: `runSubagent` returns `status: starting` and does not await `work()`; `ctx.queue.create` is later in `setup()`. Not a product bug. The test waited only until the third id was queued, then required that id to be `2 ahead`.
+- Test now waits until each of the three list blocks includes `waiting for a free machine slot (1 running on the pro plan)`, then asserts someone is `2 ahead` and `wait` on all three shows the reason.
+- `site/docs/changelog.html` Unreleased socket bullet now matches `changelog.md` (symlink / non-directory / other-owner / leftover file). Other Unreleased bullets already matched.
+- Spinner test: after `\e[K\e[?25h`, only ANSI/whitespace until `✔`/`[`. Proof: `printf x` after `spin_stop` still passes the old regex and fails the new one. Clean run passes both.
+- This VM's global git insteadOf rewrite injects an access-token host prefix on GitHub remotes, so two origin-base tests hit real GitHub. Loops and `npm test` use `GIT_CONFIG_GLOBAL=/tmp/cc-test-gitconfig` and `GIT_TERMINAL_PROMPT=0`. `npm test` inside tmux hung on `install.test.mjs` (controlling TTY); `setsid -w npm test` matches #229 and finishes.
+- Whole-file `test/run-subagent.test.mjs` loops (6 parallel workers, own TMPDIR each, ~220–280s/run under load):
+  - Unfixed (`591eef4`): 2 sequential + 30 parallel = 32 runs. **#126 fail = 0** (did not reproduce). 1 unrelated fail: `a coordinator at max depth is refused before any sandbox`.
+  - Fixed (`4419684`): 30 parallel runs. **#126 fail = 0**. 5 unrelated fails, all the same coordinator-max-depth test (12-way load with the before loop).
+- Isolated #126 test after the fix: pass, 436ms. Spinner test: pass, 1.1s. Spinner proof: `printf x` after `spin_stop` passes the old regex, fails the new one.
+- Full `setsid npm test` Linux Node v22: tests=1998 pass=1996 fail=0 skipped=2 (microsandbox / self-hosted live). duration_ms=330471. `npm pack --dry-run`: cloudycloud@0.7.4, 80 files.
+
 ## 2026-12-16 — E1–E4 from 0.7.4 (`2438a81`)
 
 Branch: `cursor/e1-e4-redaction-ci-58cb`.
