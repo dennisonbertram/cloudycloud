@@ -58,7 +58,7 @@ Cloudy Cloud stops a subagent after 60 idle minutes. Default ephemeral sessions 
 
 ### Delete deadline
 
-The fixed time at which Instabox deletes a machine in any state: 6 hours by default for workers (set `CLOUDY_CLOUD_WORKER_HOURS`, up to 24) and at most 24 hours for a cloud coordinator. It cannot be extended, so push your work before it.
+The fixed time at which Instabox deletes a machine in any state: 6 hours by default for workers (set `CLOUDY_CLOUD_WORKER_HOURS`, up to 24), counted from when machine creation starts, not when it finishes, and at most 24 hours for a cloud coordinator. It cannot be extended, so push your work before it.
 
 ### Reaper
 

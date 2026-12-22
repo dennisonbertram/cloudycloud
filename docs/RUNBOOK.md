@@ -326,7 +326,7 @@ Your laptop's cleanup process deletes only machines whose `owner` label is that 
 
 ### 8.5 Delete deadlines and `finish`
 
-Every machine this tool creates has a delete deadline set when it is created (`deleteAfterSeconds`, shown by Instabox as `deleteAt`). Instabox deletes the machine at that time in any state, even if every `cloudycloud` process has died, so orphaned machines cannot pile up. The deadline cannot be changed after create (`PATCH /v1/machines/{id}` has no field for it).
+Every machine this tool creates has a delete deadline set when it is created (`deleteAfterSeconds`, shown by Instabox as `deleteAt`). The lifetime starts when machine creation starts, not when creation finishes, so a secrets wait counts against it. Instabox deletes the machine at that time in any state, even if every `cloudycloud` process has died, so orphaned machines cannot pile up. The deadline cannot be changed after create (`PATCH /v1/machines/{id}` has no field for it).
 
 | Machine | Deadline |
 | --- | --- |
