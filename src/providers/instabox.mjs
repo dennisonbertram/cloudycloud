@@ -29,7 +29,7 @@ const KEY_HOSTS = { CLAUDE_CODE_OAUTH_TOKEN: 'api.anthropic.com', ANTHROPIC_API_
 // Attach the org's GH_TOKEN secret (a proxy placeholder) plus any MCP_<NAME>_TOKEN secrets in one PATCH (the selection is
 // replaced, so all names go together), and wait until Instabox has applied them. The wait is long because the proxy took 78 s on a slow
 // day (2026-12-22), and until it applies the placeholders reach GitHub unswapped (HTTP 401).
-export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 2000, timeoutMs = 180_000, includeGithubToken = true } = {}) {
+export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 2000, timeoutMs = 180_000, includeGithubToken = true, signal } = {}) {
   const url = `${API}/${encodeURIComponent(id)}/secrets`;
   // The fields errorScreen renders are our authored words only; transport and HTTP body text is diagnostic
   // detail — server text can carry a forged label line, so it never goes into short/reason/next (#185).
@@ -56,6 +56,7 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
   await call('PATCH', JSON.stringify({ secrets: [...(includeGithubToken ? ['GH_TOKEN'] : []), ...names] }));
   const applied = (x) => x?.appliedRevision >= x?.revision;
   for (const deadline = Date.now() + timeoutMs; ; await new Promise((r) => setTimeout(r, pollMs))) {
+    signal?.throwIfAborted(); // a stopped worker must not hold its machine for the rest of the wait
     const d = await (await call('GET')).json().catch(() => ({}));
     if (applied(d.proxy) && applied(d.guest)) return;
     if (Date.now() >= deadline) throw Object.assign(new Error(`${guide('secret_not_applied', { id, seconds: timeoutMs / 1000 })}\n${SECRET_HELP} (not applied within ${timeoutMs / 1000} s)`), { local: true });
@@ -376,7 +377,7 @@ export function createProvider(env, deps = {}) {
     },
 
     // `secrets` are MCP secret names; the adapter adds GH_TOKEN itself and never sees a token value.
-    async create({ image = 'agent-browser', envs, labels, name, ttlSeconds = workerSeconds(env), secrets = [], neverSuspend = false, retry = true, kind, size, egress, includeGithubToken = true } = {}) {
+    async create({ image = 'agent-browser', envs, labels, name, ttlSeconds = workerSeconds(env), secrets = [], neverSuspend = false, retry = true, kind, size, egress, includeGithubToken = true, signal } = {}) {
       if (egress) throw Object.assign(new Error('Instabox cannot limit where a machine connects.'), { code: 'egress_unsupported', local: true });
       const key = apiKey();
       const kindName = kind?.name ?? 'linux';
@@ -396,7 +397,7 @@ export function createProvider(env, deps = {}) {
         });
       } catch (e) { throw e?.code === 'no_capacity' || (kindName !== 'linux' && e?.status === 503 && !e.code) ? Object.assign(e, { code: 'machine_no_capacity' }) : normalize(e); }
       try {
-        if (includeGithubToken || secrets.length) await attachSecrets(sbx.sandboxId, key, fetchFn, secrets, { ...deps.timing, includeGithubToken });
+        if (includeGithubToken || secrets.length) await attachSecrets(sbx.sandboxId, key, fetchFn, secrets, { ...deps.timing, includeGithubToken, signal });
       } catch (e) {
         try { await sbx.kill(); }
         catch {

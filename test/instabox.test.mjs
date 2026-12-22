@@ -2,7 +2,7 @@ import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import { createFakeProvider } from './fake-provider.mjs';
 import assert from 'node:assert/strict';
-import { attachSecrets, createInstaboxSandbox } from '../src/providers/instabox.mjs';
+import { attachSecrets, createInstaboxSandbox, createProvider } from '../src/providers/instabox.mjs';
 import { createLimiter } from '../src/limits.mjs';
 import { createProgress } from '../src/progress.mjs';
 import { runSubagent, waitAgents } from '../src/run-subagent.mjs';
@@ -235,8 +235,26 @@ test('the default secrets wait outlasts a slow proxy and gives up after 3 minute
   assert.ok(stuck.elapsed >= 180_000 && stuck.elapsed < 190_000, `gave up after ${stuck.elapsed} ms`);
 });
 
+test('stopping during the secrets wait ends it at once and deletes the machine', async () => {
+  const { sdk } = fakeSdk();
+  const create = sdk.Sandbox.create;
+  let killed = false;
+  sdk.Sandbox.create = async (...a) => Object.assign(await create(...a), { kill: async () => { killed = true; } });
+  const ac = new AbortController();
+  let gets = 0;
+  const f = async (_url, init) => {
+    if (init.method === 'PATCH') return new Response('{}');
+    if (++gets === 2) ac.abort();
+    return Response.json(pending);
+  };
+  const p = createProvider({ INSTABOX_API_KEY: KEY }, { sdk, fetchFn: f, timing: { pollMs: 5, timeoutMs: 5000 } });
+  await assert.rejects(p.create({ signal: ac.signal }), { name: 'AbortError' });
+  assert.equal(gets, 2);
+  assert.equal(killed, true);
+});
+
 test('a secrets timeout or HTTP error kills the sandbox and names GH_TOKEN and the setup script', async () => {
-  for (const [f, re] of [[fakeFetch({ gets: [pending] }).f, /not applied within/], [fakeFetch({ patchStatus: 403 }).f, /HTTP 403, code missing_scope: lacks scope/]]) {
+  for (const [f, re] of [[fakeFetch({ gets: [pending] }).f, /in 0\.1 seconds[^]*not applied within 0\.1 s/], [fakeFetch({ patchStatus: 403 }).f, /HTTP 403, code missing_scope: lacks scope/]]) {
     let killed = false;
     const { sdk } = fakeSdk();
     const create = sdk.Sandbox.create;

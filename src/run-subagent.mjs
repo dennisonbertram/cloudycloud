@@ -792,7 +792,7 @@ async function setup(a, ctx) {
           a.createAttempt = attempt;
           a.machineCreatingProvider = p;
           let sbx;
-          const createStarted = performance.now();
+          const createStarted = performance.now(), createdFrom = Date.now(); // the machine's lifetime starts before its secrets are ready
           try {
             sbx = await createSandbox({ ...envs, ...baseEnvs }, { deleteAfterSeconds, signal: a.createAbort.signal, ...(a.kind.name !== 'linux' && { kind: a.kind }), ...(a.size && { size: a.size }), ...(a.role === 'coordinator' && { role: 'coordinator' }), ...(secrets.length && { secrets }), ...(a.egressAllow && { egress: { allow: a.egressAllow } }) }, labels, p);
             addStartupTiming(a, 'provider_creation', performance.now() - createStarted);
@@ -805,7 +805,7 @@ async function setup(a, ctx) {
           a.createAttempt = undefined;
           a.uncertainCreate = undefined;
           a.envs = { ...envs, ...baseEnvs };
-          a.deleteAt = Date.now() + deleteAfterSeconds * 1000;
+          a.deleteAt = createdFrom + deleteAfterSeconds * 1000;
           a.serverTtl = p.caps.hasServerTTL;
           a.tokenOnBox = !p.caps.hasProxySecrets && p.caps.hasConsentedSecrets ? (p.text?.hostLabel ?? p.name) : '';
           const reasons = [...(a.skipped ?? []).map((s) => `${s.name} cannot run this request (${s.why})`), ...tried.map((t) => `${t.name} could not start it (${[t.code, t.message].filter(Boolean).join(': ')})`)];
