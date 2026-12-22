@@ -2095,6 +2095,32 @@ test('workers get a 6 hour delete deadline by default, CLOUDY_CLOUD_WORKER_HOURS
   assert.equal(seen[2].deleteAfterSeconds, 86400);
 });
 
+// #234: a.deleteAt uses Date.now() captured before createSandbox, not after it returns.
+// The 6-hour test above allows 60 s of slack, so a revert of that one line still passes it.
+test('the deletion deadline is counted from when machine creation starts, not when it finishes', async () => {
+  const real = Date.now;
+  const CREATE_LAG_MS = 90_000; // longer than the 60 s secrets wait that motivated #234
+  const TTL_MS = 21_600_000;
+  let now = 1_700_000_000_000;
+  Date.now = () => now;
+  try {
+    let createBegan;
+    const x = await setup({
+      createSandbox: async () => {
+        createBegan = Date.now();
+        now += CREATE_LAG_MS;
+        return fakeSandbox();
+      },
+    });
+    const id = await x.start();
+    await x.wait([id]);
+    const deleteAt = x.deps.open.get(id).deleteAt;
+    assert.equal(createBegan, 1_700_000_000_000);
+    assert.equal(deleteAt, createBegan + TTL_MS, 'deadline starts when createSandbox is called, before it returns');
+    assert.notEqual(deleteAt, createBegan + CREATE_LAG_MS + TTL_MS, 'deadline must not start when createSandbox returns');
+  } finally { Date.now = real; }
+});
+
 test('the coordinator hint tells the deadline and the finish step, with no apostrophe', async () => {
   const x = await setup();
   x.deps.env = { ...LONG_ENV };

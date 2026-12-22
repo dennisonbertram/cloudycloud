@@ -126,7 +126,7 @@ your computer                              cloud machine (one per subagent)
 | `cloud_agent_stop` | After the provider confirms deletion or confirms that the machine is already absent. A transient failure leaves the agent tracked as `stop-pending` for retry. |
 | Idle timeout | 60 minutes after the subagent went idle. |
 | Session end | In the default ephemeral mode, quitting the host session ends its workers. With an explicitly named MCP session, workers can remain available to reconnecting clients while that local owner is running. |
-| Delete deadline | Instabox deletes the machine at a fixed time in any state. The default is 6 hours (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24). It cannot be extended. |
+| Delete deadline | Instabox deletes the machine at a fixed time in any state. The default is 6 hours (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24), counted from when machine creation starts, not when it finishes. It cannot be extended. |
 
 Only work a subagent has pushed to GitHub survives if its machine is lost. A single turn of Claude on the machine is stopped after 29 minutes (machine start-up and queueing are not counted).
 

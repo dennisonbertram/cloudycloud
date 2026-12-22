@@ -1,5 +1,15 @@
 # Development log
 
+## 2026-12-22 — Deletion deadline from create start (#234 regression test)
+
+Branch: `cursor/deleteat-from-create-start-c875` from `9742d30`. Test-only lock of `a.deleteAt = createdFrom + ttl`. No tag, no GitHub release, no npm publish.
+
+- New test in `test/run-subagent.test.mjs`: stub `Date.now`, jump 90 s inside `createSandbox`, assert deadline is `createBegan + 6h` not `createBegan + 90s + 6h`.
+- Revert of the #234 assignment: test fails (`1700021690000` vs `1700021600000`). Restore: pass. Revert not committed.
+- README / RUNBOOK / how-it-works / glossary: deadline counted from creation start.
+- `setsid -w npm test` empty gitconfig: tests=2003 pass=2001 fail=0 skipped=2. duration_ms=326966.
+- `npm pack --dry-run`: cloudycloud@0.7.5, 80 files.
+
 ## 2026-12-17 — 0.7.5 release-prep
 
 Branch: `cursor/release-0.7.5-f42c` from `710553b`. Version bump only; no tag, no GitHub release, no npm publish.
