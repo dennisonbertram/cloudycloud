@@ -2,7 +2,7 @@ import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import { createFakeProvider } from './fake-provider.mjs';
 import assert from 'node:assert/strict';
-import { createInstaboxSandbox } from '../src/providers/instabox.mjs';
+import { attachSecrets, createInstaboxSandbox, createProvider } from '../src/providers/instabox.mjs';
 import { createLimiter } from '../src/limits.mjs';
 import { createProgress } from '../src/progress.mjs';
 import { runSubagent, waitAgents } from '../src/run-subagent.mjs';
@@ -214,8 +214,47 @@ test('GH_TOKEN secret is attached with PATCH, then polled until proxy and guest 
   assert.equal(calls.create.opts.envs.GH_TOKEN, undefined);
 });
 
+test('the default secrets wait outlasts a slow proxy and gives up after 3 minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // Runs the wait on the fake clock; the proxy reports applied once `appliedAt` ms have passed.
+  const run = async (appliedAt) => {
+    const start = Date.now();
+    const f = async (_url, init) => (init.method === 'PATCH' ? new Response('{}') : Response.json(Date.now() - start >= appliedAt ? applied : pending));
+    let done;
+    attachSecrets('m-123', KEY, f).then(() => { done = 'applied'; }, (e) => { done = e.message; });
+    for (let i = 0; i < 200 && !done; i++) {
+      await new Promise((r) => setImmediate(r));
+      if (!done) t.mock.timers.tick(1000);
+    }
+    return { done, elapsed: Date.now() - start };
+  };
+  assert.equal((await run(78_000)).done, 'applied');
+  const stuck = await run(Infinity);
+  assert.match(stuck.done, /did not apply the secrets to the machine in 180 seconds/);
+  assert.match(stuck.done, /not applied within 180 s/);
+  assert.ok(stuck.elapsed >= 180_000 && stuck.elapsed < 190_000, `gave up after ${stuck.elapsed} ms`);
+});
+
+test('stopping during the secrets wait ends it at once and deletes the machine', async () => {
+  const { sdk } = fakeSdk();
+  const create = sdk.Sandbox.create;
+  let killed = false;
+  sdk.Sandbox.create = async (...a) => Object.assign(await create(...a), { kill: async () => { killed = true; } });
+  const ac = new AbortController();
+  let gets = 0;
+  const f = async (_url, init) => {
+    if (init.method === 'PATCH') return new Response('{}');
+    if (++gets === 2) ac.abort();
+    return Response.json(pending);
+  };
+  const p = createProvider({ INSTABOX_API_KEY: KEY }, { sdk, fetchFn: f, timing: { pollMs: 5, timeoutMs: 5000 } });
+  await assert.rejects(p.create({ signal: ac.signal }), { name: 'AbortError' });
+  assert.equal(gets, 2);
+  assert.equal(killed, true);
+});
+
 test('a secrets timeout or HTTP error kills the sandbox and names GH_TOKEN and the setup script', async () => {
-  for (const [f, re] of [[fakeFetch({ gets: [pending] }).f, /not applied within/], [fakeFetch({ patchStatus: 403 }).f, /HTTP 403, code missing_scope: lacks scope/]]) {
+  for (const [f, re] of [[fakeFetch({ gets: [pending] }).f, /in 0\.1 seconds[^]*not applied within 0\.1 s/], [fakeFetch({ patchStatus: 403 }).f, /HTTP 403, code missing_scope: lacks scope/]]) {
     let killed = false;
     const { sdk } = fakeSdk();
     const create = sdk.Sandbox.create;

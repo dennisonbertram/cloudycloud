@@ -13,6 +13,7 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 - GitHub Actions runs `npm ci` and `npm test` on macOS and Ubuntu, Node 20 and 22.
 - Named-session Unix sockets fall back to `/tmp` when `TMPDIR` would exceed the platform path cap (104 bytes on macOS), so `cloudycloud run` still opens the private socket. Creating that directory now refuses a planted symlink, a non-directory, or a directory owned by another user without changing the target's mode. A leftover file in an owned socket dir (for example `.DS_Store`) no longer stops the session from starting. A newly listening owner also waits a startup grace before idle-exit, so a client delayed on the event loop still finds the socket; a spawned owner that dies before it listens fails promptly instead of waiting the full start timeout (`src/session-transport.mjs`).
 - Unit tests for coordinator env-file mode, the setup banner, and `--version` tilde shortening now pass on Linux (portable `fs.stat` mode check; UTF-8 locale picked from those installed; `HOME=/` is not treated as a tilde prefix).
+- Workers no longer fail to start when Instabox is slow to apply secrets to a new machine: the wait is now 3 minutes instead of 60 seconds, and the error names the real limit (`src/providers/instabox.mjs`).
 
 ## 0.7.4 — 2026-11-30
 
