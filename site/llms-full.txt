@@ -2304,9 +2304,18 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.2.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.7.5 — 2026-12-22
+
+- Fixed `normalise` throwing `RangeError` (maximum call stack) on `tool_use` payloads nested about 5000 levels or more. Tool arguments are serialised iteratively, then redacted and truncated as before (`src/stream.mjs`).
+- Fixed a stream redaction leak: deeply nested JSON is re-stringified with an iterative writer so escaped secrets cannot leak and the stored line stays valid JSON; invalid JSON still decodes `\uXXXX` before the raw-text fallback (`src/stream.mjs`).
+- GitHub Actions runs `npm ci` and `npm test` on macOS and Ubuntu, Node 20 and 22.
+- Named-session Unix sockets fall back to `/tmp` when `TMPDIR` would exceed the platform path cap (104 bytes on macOS), so `cloudycloud run` still opens the private socket. Creating that directory now refuses a planted symlink, a non-directory, or a directory owned by another user without changing the target's mode. A leftover file in an owned socket dir (for example `.DS_Store`) no longer stops the session from starting. A newly listening owner also waits a startup grace before idle-exit, so a client delayed on the event loop still finds the socket; a spawned owner that dies before it listens fails promptly instead of waiting the full start timeout (`src/session-transport.mjs`).
+- Unit tests for coordinator env-file mode, the setup banner, and `--version` tilde shortening now pass on Linux (portable `fs.stat` mode check; UTF-8 locale picked from those installed; `HOME=/` is not treated as a tilde prefix).
+- Workers no longer fail to start when Instabox is slow to apply secrets to a new machine: the wait is now 3 minutes instead of 60 seconds, and the error names the real limit (`src/providers/instabox.mjs`).
 
 ## 0.7.4 — 2026-11-30
 
