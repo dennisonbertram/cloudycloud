@@ -21,7 +21,7 @@
 <meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
 <meta name="twitter:title" content="Changelog — Cloudy Cloud Docs">
 <meta name="twitter:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-12-17","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-12-22","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"},{"@type":"ListItem","position":3,"name":"Changelog","item":"https://cloudycloud.tech/docs/changelog.html"}]}</script>
 <!--/seo-->
 <meta name="color-scheme" content="light dark">
@@ -75,7 +75,7 @@
 <h1>Changelog</h1>
 <p class="lede">Every published release of <a href="https://www.npmjs.com/package/cloudycloud"><code>cloudycloud</code> on npm</a>. Upgrade anytime with <code>npm install -g cloudycloud@latest</code>.</p>
 
-<h2 id="v0-7-5">0.7.5 — 2026-12-17</h2>
+<h2 id="v0-7-5">0.7.5 — 2026-12-22</h2>
 <ul>
 <li>Fixed <code>normalise</code> throwing <code>RangeError</code> (maximum call stack) on <code>tool_use</code> payloads nested about 5000 levels or more. Tool arguments are serialised iteratively, then redacted and truncated as before (<code>src/stream.mjs</code>).</li>
 <li>Fixed a stream redaction leak: deeply nested JSON is re-stringified with an iterative writer so escaped secrets cannot leak and the stored line stays valid JSON; invalid JSON still decodes <code>\uXXXX</code> before the raw-text fallback (<code>src/stream.mjs</code>).</li>
