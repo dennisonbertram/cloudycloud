@@ -2,7 +2,7 @@ import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import { createFakeProvider } from './fake-provider.mjs';
 import assert from 'node:assert/strict';
-import { createInstaboxSandbox } from '../src/providers/instabox.mjs';
+import { attachSecrets, createInstaboxSandbox } from '../src/providers/instabox.mjs';
 import { createLimiter } from '../src/limits.mjs';
 import { createProgress } from '../src/progress.mjs';
 import { runSubagent, waitAgents } from '../src/run-subagent.mjs';
@@ -212,6 +212,27 @@ test('GH_TOKEN secret is attached with PATCH, then polled until proxy and guest 
   assert.equal(http[0].headers['X-API-Key'], KEY);
   assert.deepEqual(http.slice(1).map((c) => c.method), ['GET', 'GET', 'GET']);
   assert.equal(calls.create.opts.envs.GH_TOKEN, undefined);
+});
+
+test('the default secrets wait outlasts a slow proxy and gives up after 3 minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // Runs the wait on the fake clock; the proxy reports applied once `appliedAt` ms have passed.
+  const run = async (appliedAt) => {
+    const start = Date.now();
+    const f = async (_url, init) => (init.method === 'PATCH' ? new Response('{}') : Response.json(Date.now() - start >= appliedAt ? applied : pending));
+    let done;
+    attachSecrets('m-123', KEY, f).then(() => { done = 'applied'; }, (e) => { done = e.message; });
+    for (let i = 0; i < 200 && !done; i++) {
+      await new Promise((r) => setImmediate(r));
+      if (!done) t.mock.timers.tick(1000);
+    }
+    return { done, elapsed: Date.now() - start };
+  };
+  assert.equal((await run(78_000)).done, 'applied');
+  const stuck = await run(Infinity);
+  assert.match(stuck.done, /did not apply the secrets to the machine in 180 seconds/);
+  assert.match(stuck.done, /not applied within 180 s/);
+  assert.ok(stuck.elapsed >= 180_000 && stuck.elapsed < 190_000, `gave up after ${stuck.elapsed} ms`);
 });
 
 test('a secrets timeout or HTTP error kills the sandbox and names GH_TOKEN and the setup script', async () => {

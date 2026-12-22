@@ -27,8 +27,9 @@ const SECRET_HELP = 'The GH_TOKEN Instabox secret could not be attached to the s
 const KEY_HOSTS = { CLAUDE_CODE_OAUTH_TOKEN: 'api.anthropic.com', ANTHROPIC_API_KEY: 'api.anthropic.com', PARTICLE_API_KEY: 'api.particle.ai', OPENROUTER_API_KEY: 'openrouter.ai' };
 
 // Attach the org's GH_TOKEN secret (a proxy placeholder) plus any MCP_<NAME>_TOKEN secrets in one PATCH (the selection is
-// replaced, so all names go together), and wait until Instabox has applied them.
-export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 2000, timeoutMs = 60_000, includeGithubToken = true } = {}) {
+// replaced, so all names go together), and wait until Instabox has applied them. The wait is long because the proxy took 78 s on a slow
+// day (2026-12-22), and until it applies the placeholders reach GitHub unswapped (HTTP 401).
+export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 2000, timeoutMs = 180_000, includeGithubToken = true } = {}) {
   const url = `${API}/${encodeURIComponent(id)}/secrets`;
   // The fields errorScreen renders are our authored words only; transport and HTTP body text is diagnostic
   // detail — server text can carry a forged label line, so it never goes into short/reason/next (#185).
@@ -57,7 +58,7 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
   for (const deadline = Date.now() + timeoutMs; ; await new Promise((r) => setTimeout(r, pollMs))) {
     const d = await (await call('GET')).json().catch(() => ({}));
     if (applied(d.proxy) && applied(d.guest)) return;
-    if (Date.now() >= deadline) throw Object.assign(new Error(`${guide('secret_not_applied', { id })}\n${SECRET_HELP} (not applied within ${timeoutMs / 1000} s)`), { local: true });
+    if (Date.now() >= deadline) throw Object.assign(new Error(`${guide('secret_not_applied', { id, seconds: timeoutMs / 1000 })}\n${SECRET_HELP} (not applied within ${timeoutMs / 1000} s)`), { local: true });
   }
 }
 
