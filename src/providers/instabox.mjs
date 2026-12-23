@@ -3,7 +3,7 @@ import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, resolve } from 'node:path';
-import { createLimiter } from '../limits.mjs';
+import { createLimiter, neverReached } from '../limits.mjs';
 
 import { guide, guideObj, SECRET_HOSTS } from '../errors.mjs';
 const ARCHIVE_MS = 8 * 60 * 60_000; // backstop; agents are normally stopped sooner.
@@ -34,10 +34,24 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
   // The fields errorScreen renders are our authored words only; transport and HTTP body text is diagnostic
   // detail — server text can carry a forged label line, so it never goes into short/reason/next (#185).
   const fields = (d, extra = {}) => ({ local: true, short: 'The GH_TOKEN Instabox secret could not be attached to the sandbox.', next: 'create it as described in https://github.com/dennisonbertram/cloudycloud/blob/HEAD/docs/RUNBOOK.md, step 2.4', ...extra, details: [d, ...extra.details ?? []] });
+  let deadline = Date.now() + timeoutMs;
+  const nap = (ms) => new Promise((r) => { // a stop ends it early; the caller then sees the aborted signal
+    const done = () => { clearTimeout(t); signal?.removeEventListener('abort', done); r(); };
+    const t = setTimeout(done, ms);
+    if (signal?.aborted) done(); else signal?.addEventListener('abort', done);
+  });
   const call = async (method, body) => {
-    const res = await fetchFn(url, {
+    const send = () => fetchFn(url, {
       method, headers: { 'X-API-Key': apiKey, ...(body && { 'Content-Type': 'application/json' }) }, body,
     }).catch((e) => { const m = String(e?.message ?? '').replaceAll('\n', ' '); throw Object.assign(new Error(`${SECRET_HELP} (${method}: ${m})`), fields(`${method}: ${m}`)); });
+    let res = await send();
+    // The account's request limit, reached when many workers start together. The machine is fine, so wait instead of losing it.
+    for (let n = 1; res.status === 429 && Date.now() < deadline; n++) {
+      const after = Number(res.headers?.get?.('retry-after')) * 1000;
+      await nap(Math.min(after > 0 ? after : pollMs * 2 ** Math.min(n, 4), 30_000, Math.max(0, deadline - Date.now())));
+      signal?.throwIfAborted();
+      res = await send();
+    }
     if (!res.ok) {
       const t = await res.text().catch(() => '');
       let j = {};
@@ -54,12 +68,13 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
     return res;
   };
   await call('PATCH', JSON.stringify({ secrets: [...(includeGithubToken ? ['GH_TOKEN'] : []), ...names] }));
+  deadline = Date.now() + timeoutMs; // a wait for the request limit does not shorten the wait for the secrets
   const applied = (x) => x?.appliedRevision >= x?.revision;
-  for (const deadline = Date.now() + timeoutMs; ; await new Promise((r) => setTimeout(r, pollMs))) {
+  for (; ; await nap(pollMs)) {
     signal?.throwIfAborted(); // a stopped worker must not hold its machine for the rest of the wait
     const d = await (await call('GET')).json().catch(() => ({}));
     if (applied(d.proxy) && applied(d.guest)) return;
-    if (Date.now() >= deadline) throw Object.assign(new Error(`${guide('secret_not_applied', { id, seconds: timeoutMs / 1000 })}\n${SECRET_HELP} (not applied within ${timeoutMs / 1000} s)`), { local: true });
+    if (Date.now() >= deadline) throw Object.assign(new Error(`${guide('secret_not_applied', { id, seconds: timeoutMs / 1000 })}\n${SECRET_HELP} (not applied within ${timeoutMs / 1000} s)`), { local: true, code: 'machine_not_ready' });
   }
 }
 
@@ -386,16 +401,25 @@ export function createProvider(env, deps = {}) {
       const extra = kindName === 'gpu' ? { gpu: kind.gpu ?? 'l4' }
         : kindName === 'macos' ? { acceptMinimumLease: true, ...(kind.model && { model: kind.model }) } : undefined; // ponytail: macos `model` body field is a guess; unverified live
       const { Sandbox } = await loadSdk();
-      let sbx;
+      let sbx, maybeSent = false; // the SDK retries the create itself, so its last error says nothing about earlier attempts
+      const createFetch = async (url, init) => {
+        const creates = init?.method === 'POST' && /\/v1\/machines\/?$/.test(String(url));
+        try { const res = await fetchFn(url, init); maybeSent ||= creates; return res; }
+        catch (e) { maybeSent ||= creates && !neverReached(e); throw e; }
+      };
       try {
         const lifetime = neverSuspend ? { autoSuspendMs: 0 } : { archiveMs: ARCHIVE_MS };
         // Key order is part of the recorded request (golden files): named machines are the coordinator's, the rest are workers or images.
         sbx = await Sandbox.create(image, {
           ...(name ? { apiKey: key, name, ...(envs && { envs }), ...lifetime, metadata: labels } : { apiKey: key, envs, metadata: labels, ...lifetime }),
           ...(size && { vcpus: size.vcpus, memMiB: size.memMiB }),
-          fetch: withDeleteAfter(ttlSeconds, fetchFn, extra),
+          fetch: withDeleteAfter(ttlSeconds, createFetch, extra),
         });
-      } catch (e) { throw e?.code === 'no_capacity' || (kindName !== 'linux' && e?.status === 503 && !e.code) ? Object.assign(e, { code: 'machine_no_capacity' }) : normalize(e); }
+      } catch (e) {
+        if (maybeSent && neverReached(e)) throw Object.assign(e, { code: 'transient' }); // an earlier attempt may have created a machine
+        if (neverReached(e)) throw e;
+        throw e?.code === 'no_capacity' || (kindName !== 'linux' && e?.status === 503 && !e.code) ? Object.assign(e, { code: 'machine_no_capacity' }) : normalize(e);
+      }
       try {
         if (includeGithubToken || secrets.length) await attachSecrets(sbx.sandboxId, key, fetchFn, secrets, { ...deps.timing, includeGithubToken, signal });
       } catch (e) {
@@ -403,6 +427,7 @@ export function createProvider(env, deps = {}) {
         catch {
           throw Object.assign(new Error(`Instabox machine ${sbx.sandboxId} failed setup and cleanup could not be confirmed; refusing to use it or start another provider.`), { code: 'cleanup_unconfirmed', provider: 'instabox', machineId: sbx.sandboxId, allocated: true });
         }
+        if (e && typeof e === 'object') e.cleaned = true; // the machine is confirmed deleted
         throw e;
       }
       const sandbox = wrap(sbx, name, { retry, nameFromInfo: neverSuspend });
@@ -412,6 +437,9 @@ export function createProvider(env, deps = {}) {
       }
       return sandbox;
     },
+
+    // The secrets step of create(), for a machine whose create answer was lost. The selection is replaced, so a repeat is safe.
+    attachSecrets: (id, { secrets = [], signal } = {}) => attachSecrets(id, apiKey(), fetchFn, secrets, { ...deps.timing, signal }),
 
     // A desktop that cannot run (omarchy: no xdotool, no X server) becomes desktop_unavailable; a 403 permission_denied here becomes display_forbidden.
     async desktop(id, fn) {

@@ -299,6 +299,8 @@ test('e2b provider needs E2B_API_KEY, not the Instabox key', () => {
   const mcp = JSON.parse(ok.argv.slice(ok.argv.indexOf('--mcp-config\n') + '--mcp-config\n'.length).split('\n')[0]).mcpServers.cloud.env;
   assert.equal(mcp.E2B_API_KEY, '${E2B_API_KEY:-}');
   assert.equal(mcp.CLOUDY_CLOUD_E2B_TOKEN_ON_BOX, '${CLOUDY_CLOUD_E2B_TOKEN_ON_BOX:-}');
+  for (const name of ['CLOUDY_CLOUD_ROUTE', 'CLOUDY_CLOUD_MAX_MACHINES']) assert.equal(mcp[name], `\${${name}:-}`);
+  assert.equal(mcp.CLOUDY_CLOUD_E2B_KEYS_AT_PROXY, '${CLOUDY_CLOUD_E2B_KEYS_AT_PROXY:-}');
   const noKey = run({ config: `CLOUDY_CLOUD_PROVIDER=e2b\nINSTABOX_API_KEY=${IBK}\n${claude}` });
   assert.equal(noKey.status, 1);
   assert.match(noKey.stderr, /E2B API key/);

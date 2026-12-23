@@ -13,3 +13,4 @@ process.on('exit', () => {
   catch (err) { console.error(`[tmp-cleanup] could not remove ${dir}: ${err.message}`); }
 });
 process.env.CLOUDY_CLOUD_STREAMS = join(dir, 'streams'); // stream copies of fake agents never reach the real home folder
+process.env.CLOUDY_CLOUD_JOBS = join(dir, 'jobs'); // nor do their job records

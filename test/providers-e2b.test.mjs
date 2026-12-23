@@ -2,12 +2,16 @@ import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { contractSuite } from './provider-contract.mjs';
 import { createProvider } from '../src/providers/e2b.mjs';
 import { loadProvider } from '../src/providers/index.mjs';
+import { classifyCreateFailure } from '../src/create-routing.mjs';
+import { createStartQueue } from '../src/limits.mjs';
+import { listAgents, runSubagent, stopAgents, waitAgents } from '../src/run-subagent.mjs';
+import { createFakeProvider, setGithub } from './fake-provider.mjs';
 
 const KEY = 'e2b_test_key_00000000000000000000';
 const GH = 'ghp_e2b_test_secret';
@@ -929,4 +933,197 @@ test('loadProvider knows e2b', async () => {
   const p = await loadProvider({ CLOUDY_CLOUD_PROVIDER: 'e2b' });
   assert.equal(p.name, 'e2b');
   assert.equal(p.keyName, 'E2B_API_KEY');
+});
+
+// ---- CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes: E2B's network proxy adds the keys, the sandbox holds placeholders ----
+const PROXY_CFG = 'E2B_API_KEY=x\nCLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes\n';
+const BASIC = `Basic ${b64(`x-access-token:${GH}`)}`;
+const mkProxy = (z, env = {}, deps) => mk(z, { CLOUDY_CLOUD_CONFIG: cfgFile(PROXY_CFG), ...env }, deps);
+const post = (z) => z.log.find((l) => l.method === 'POST' && l.path === '/v2/sandboxes');
+const rule = (headers) => [{ transform: { headers } }];
+// No value, raw or base64, in anything sent except the create body's network.rules (and our own E2B key header).
+const sweep = (z, values) => {
+  const sent = z.log.map((l) => {
+    const isCreate = l === post(z) || (l.method === 'POST' && l.path === '/v2/sandboxes');
+    const { network, ...rest } = isCreate ? l.body : {};
+    return { url: l.url, headers: { ...l.headers, 'X-API-Key': '' }, body: isCreate ? { ...rest, network: { ...network, rules: undefined } } : l.body instanceof Uint8Array ? Buffer.from(l.body).toString('latin1') : l.body };
+  });
+  const all = JSON.stringify([sent, [...z.files.values()].map((m) => [...m]), [...z.execs.values()]]);
+  for (const v of values) for (const form of [v, b64(v), b64(`x-access-token:${v}`)]) assert.ok(!all.includes(form), 'a credential value left the network rules');
+};
+
+test('e2b keys at proxy: caps follow the setting, and it wins over the token-on-box consent', () => {
+  const z = fakeE2b();
+  const p = mkProxy(z, { CLOUDY_CLOUD_CONFIG: cfgFile(`${PROXY_CFG}CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes\n`) });
+  assert.deepEqual([p.caps.hasProxySecrets, p.caps.localSecrets, p.caps.hasConsentedSecrets], [true, true, false]);
+  const old = mk(z);
+  assert.deepEqual([old.caps.hasProxySecrets, old.caps.localSecrets, old.caps.hasConsentedSecrets], [false, false, true]);
+  assert.equal(old.secretRules({ secrets: [] }), undefined);
+});
+
+test('e2b keys at proxy: the exact create body, and no value reaches the sandbox', async () => {
+  const z = fakeE2b();
+  const p = mkProxy(z, { CLOUDY_CLOUD_CONFIG: cfgFile(`${PROXY_CFG}CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes\n`) });
+  const secrets = ['CLAUDE_CODE_OAUTH_TOKEN'];
+  const s = await create(p, { envs: { FOO: 'bar' }, secrets, inject: { rules: p.secretRules({ secrets }) } });
+  await s.kill();
+  const { metadata, ...body } = post(z).body;
+  const ca = '/etc/ssl/certs/ca-certificates.crt';
+  assert.deepEqual(body, {
+    templateID: 'base', timeout: 3600,
+    envVars: { NODE_EXTRA_CA_CERTS: ca, REQUESTS_CA_BUNDLE: ca, SSL_CERT_FILE: ca, FOO: 'bar', GH_TOKEN: 'cloudy-cloud-placeholder-GH_TOKEN', CLAUDE_CODE_OAUTH_TOKEN: 'cloudy-cloud-placeholder-CLAUDE_CODE_OAUTH_TOKEN' },
+    network: {
+      allowOut: ['github.com', 'api.github.com', 'api.anthropic.com', '*', '0.0.0.0/0'], denyOut: ['0.0.0.0/0'],
+      rules: { 'github.com': rule({ Authorization: BASIC }), 'api.github.com': rule({ Authorization: `Bearer ${GH}` }), 'api.anthropic.com': rule({ Authorization: `Bearer ${OAT}` }) },
+    },
+  });
+  sweep(z, [GH, OAT]);
+});
+
+test('e2b keys at proxy: an egress limit is kept exactly', async () => {
+  const z = fakeE2b();
+  const allow = ['github.com', 'api.github.com', 'api.anthropic.com', 'example.com'];
+  await (await create(mkProxy(z), { secrets: ['CLAUDE_CODE_OAUTH_TOKEN'], egress: { allow } })).kill();
+  assert.deepEqual(post(z).body.network.allowOut, allow);
+  assert.deepEqual(post(z).body.network.denyOut, ['0.0.0.0/0']);
+});
+
+test('e2b keys at proxy: a create without credentials sends no rule and no network change', async () => {
+  const z = fakeE2b();
+  await (await create(mkProxy(z), { includeGithubToken: false })).kill();
+  assert.equal(post(z).body.network, undefined);
+  assert.deepEqual(post(z).body.envVars, {});
+});
+
+test('e2b keys at proxy: the header form for an API key, a profile and an MCP server', () => {
+  const p = mkProxy(fakeE2b(), { ANTHROPIC_API_KEY: 'sk-ant-api', OPENAI_API_KEY: 'sk-openai', MCP_X_TOKEN: 'mcp-tok' });
+  const rules = (o) => p.secretRules(o).slice(2);
+  assert.deepEqual(rules({ secrets: ['ANTHROPIC_API_KEY'] }), [{ host: 'api.anthropic.com', header: 'x-api-key', value: '${ANTHROPIC_API_KEY}' }]);
+  assert.deepEqual(rules({ secrets: ['OPENAI_API_KEY'], profile: { name: 'c', keyName: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' } }),
+    [{ host: 'api.openai.com', header: 'Authorization', value: 'Bearer ${OPENAI_API_KEY}' }]);
+  assert.deepEqual(rules({ secrets: ['MCP_X_TOKEN'], mcp: { servers: { x: { type: 'http', url: 'https://mcp.example.com/mcp', headers: { 'X-Key': '${MCP_X_TOKEN}' } }, plain: { command: 'npx', args: ['y'] } }, literal: [] } }),
+    [{ host: 'mcp.example.com', header: 'X-Key', value: '${MCP_X_TOKEN}' }]);
+});
+
+test('e2b keys at proxy: every key that cannot stay off the machine is refused before any call', async () => {
+  const z = fakeE2b();
+  const T = '${MCP_X_TOKEN}';
+  const p = mkProxy(z, { OPENAI_API_KEY: 'sk-openai', MCP_X_TOKEN: 'mcp-tok-value' });
+  const profile = (baseUrl) => ({ secrets: ['OPENAI_API_KEY'], profile: { name: 'c', keyName: 'OPENAI_API_KEY', baseUrl } });
+  const mcp = (servers, literal = []) => ({ secrets: ['MCP_X_TOKEN'], mcp: { servers, literal } });
+  const http = (url, headers = { Authorization: `Bearer ${T}` }) => ({ type: 'http', url, headers });
+  const many = Object.fromEntries([...Array(9).keys()].map((i) => [`s${i}`, http(`https://m${i}.example.com/`)]));
+  const cases = [
+    [{ secrets: ['ANTHROPIC_API_KEY'] }, /no value for ANTHROPIC_API_KEY\. Next step: add ANTHROPIC_API_KEY=<value> to ~\/\.config\/cloudy-cloud\/env/],
+    [profile('http://api.example.com/v1'), /not at an https DNS name/],
+    [profile('https://api.example.com:8443/v1'), /not at an https DNS name/],
+    [profile('https://203.0.113.9/v1'), /not at an https DNS name/],
+    [{ secrets: [], profile: { name: 'g', auth: 'chatgpt' } }, /ChatGPT login file/],
+    [mcp({ x: { type: 'stdio', command: 'npx', env: { K: T } } }), /MCP server x needs its token on the machine/],
+    [mcp({ x: http(`https://m.example.com/?k=${T}`, {}) }), /MCP server x needs its token on the machine/],
+    [mcp({ x: http('https://m.example.com/') }, ['lit']), /MCP server lit carries a real token/],
+    [mcp({ x: http('https://api.github.com/mcp') }), /Two credentials need the Authorization header on api\.github\.com/],
+    [mcp(many), /11 hosts, and E2B allows network rules for 10/],
+    [{ secrets: ['OPENAI_API_KEY'] }, /No host is known for the secret OPENAI_API_KEY/],
+  ];
+  for (const [o, re] of cases) assert.throws(() => p.secretRules(o), (e) => {
+    assert.match(e.message, re);
+    assert.match(e.message, /Next step: \S/);
+    assert.ok(e.credentialRefusal && !/mcp-tok-value|sk-openai/.test(e.message));
+    return true;
+  });
+  for (const bad of ['x'.repeat(2049), 'a\nb', '${e2b.secrets.x}']) assert.throws(() => mkProxy(z, { GH_TOKEN: bad }).secretRules({}), /cannot be an E2B network rule|header/);
+  await assert.rejects(create(p, { envs: { X: `v ${GH}` } }), /X would put a real key on the E2B machine/);
+  assert.equal(z.log.length, 0);
+});
+
+test('e2b keys at proxy: switching the setting off never sends a pinned job\'s keys to the machine', async () => {
+  const z = fakeE2b();
+  const cfg = cfgFile(PROXY_CFG);
+  const p = mkProxy(z, { CLOUDY_CLOUD_CONFIG: cfg });
+  const off = () => writeFileSync(cfg, 'E2B_API_KEY=x\nCLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes\n', { mode: 0o600 });
+  const inject = { rules: p.secretRules({}) };
+  z.fail.set('/v2/sandboxes', (m) => { if (m !== 'POST') return; off(); return z.respond(429, { message: 'slow down' }, { 'Retry-After': '1' }); });
+  await assert.rejects(create(p, { inject }), /CLOUDY_CLOUD_E2B_KEYS_AT_PROXY is no longer yes/);
+  assert.equal(z.log.filter((l) => l.method === 'POST').length, 1, 'the retry was not sent');
+  await assert.rejects(create(p, { inject }), /CLOUDY_CLOUD_E2B_KEYS_AT_PROXY is no longer yes/);
+  assert.equal(z.log.filter((l) => l.method === 'POST').length, 1);
+});
+
+test('e2b keys at proxy: API errors are scrubbed and a sandbox read never hands back rule values', async () => {
+  const z = fakeE2b();
+  const p = mkProxy(z);
+  z.fail.set('/v2/sandboxes', (m) => (m === 'POST' ? z.respond(400, { message: `bad rule ${BASIC} Bearer ${GH}` }) : undefined));
+  await assert.rejects(create(p), (e) => /<redacted>/.test(e.message) && !e.message.includes(GH) && !e.message.includes(BASIC));
+  z.fail.clear();
+  const s = await create(p);
+  z.store.get(s.id).network = post(z).body.network;
+  const rows = await p.list();
+  assert.equal(rows.length, 1);
+  assert.ok(!JSON.stringify([rows, await p.connect(s.id)]).includes(GH));
+  await s.kill();
+});
+
+// The real core with Instabox-like failover: the first provider is full, so E2B takes the job with keys kept off the machine.
+async function failoverWorld(env = {}) {
+  const git = (cwd, ...args) => { const r = spawnSync('git', args, { cwd, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
+  const repo = mkdtempSync(join(tmpdir(), 'cc-e2b-repo-')), github = mkdtempSync(join(tmpdir(), 'cc-e2b-gh-'));
+  git(repo, 'init', '-q', '-b', 'main');
+  writeFileSync(join(repo, 'a.txt'), 'x\n');
+  git(repo, 'add', '-A');
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+  git(repo, 'remote', 'add', 'origin', 'https://github.com/test/repo.git');
+  mkdirSync(join(github, 'test'));
+  git(github, 'init', '-q', '--bare', '-b', 'main', join(github, 'test', 'repo.git'));
+  setGithub(github);
+  const z = fakeE2b(), events = [];
+  const all = { E2B_API_KEY: KEY, GH_TOKEN: GH, CLAUDE_CODE_OAUTH_TOKEN: OAT, CLOUDY_CLOUD_PROXY_SECRETS: 'CLAUDE_CODE_OAUTH_TOKEN', CLOUDY_CLOUD_CONFIG: cfgFile(PROXY_CFG), CLOUDY_CLOUD_PROFILES: '/nonexistent/p.json', CLOUDY_CLOUD_MCP: '/nonexistent/m.json', CLOUDY_CLOUD_STREAMS: mkdtempSync(join(tmpdir(), 'cc-e2b-st-')), ...env };
+  const first = createFakeProvider({ FAKE_API_KEY: 'k' }, { name: 'instabox' });
+  first.create = async () => { throw Object.assign(new Error('machine limit'), { code: 'quota_exceeded' }); };
+  const e2b = createProvider(all, { fetchFn: z.fetch, sleep: async () => {}, baseEnv: {} });
+  const deps = { provider: first, providers: [first, e2b], open: new Map(), cwd: repo, env: all, sleep: async () => {}, queue: createStartQueue({ sleep: async () => {}, quotaRetryMs: 1, quotaGiveUpMs: 0 }), events: (e) => events.push(e) };
+  const text = (r) => r.content[0].text;
+  const started = text(await runSubagent({ description: 'd', prompt: 'hi' }, deps));
+  const id = started.match(/agent_id: ([0-9a-f]{8})/)?.[1];
+  assert.ok(id, started);
+  const result = text(await waitAgents({ agent_ids: [id], timeout_seconds: 60 }, deps));
+  const agent = deps.open.get(id);
+  const seen = JSON.stringify([started, result, text(await listAgents({}, deps)), events]);
+  await stopAgents({ agent_ids: [id] }, deps).catch(() => {});
+  return { z, result, agent, seen };
+}
+
+test('failover Instabox -> E2B keeps the keys off the machine', async () => {
+  const { z, seen } = await failoverWorld();
+  assert.ok(post(z), `no E2B create: ${seen}`);
+  assert.equal(post(z).body.network.rules['api.anthropic.com'][0].transform.headers.Authorization, `Bearer ${OAT}`);
+  assert.ok([...z.execs.values()].flat().some((c) => /git init/.test(c)), 'the job went on to set the repository up on E2B');
+  sweep(z, [GH, OAT]);
+  for (const v of [GH, OAT, BASIC]) assert.ok(!seen.includes(v), 'a value reached a reply or an event');
+});
+
+test('failover Instabox -> E2B skips E2B when a key exists only as an Instabox secret, naming the line to add', async () => {
+  const { z, agent, result } = await failoverWorld({ CLAUDE_CODE_OAUTH_TOKEN: undefined });
+  assert.equal(z.log.length, 0);
+  const why = agent?.skipped?.find((s) => s.name === 'e2b')?.why ?? result;
+  assert.match(why, /E2B has no value for CLAUDE_CODE_OAUTH_TOKEN\. Next step: add CLAUDE_CODE_OAUTH_TOKEN=<value> to ~\/\.config\/cloudy-cloud\/env/);
+});
+
+test('e2b: a create that never reached the API moves on; a timeout, a reset or any response stays uncertain', async () => {
+  for (const [codes, how] of [
+    [['ENOTFOUND'], 'next'], [['ECONNREFUSED'], 'next'], [['EAI_AGAIN'], 'next'],
+    [['ETIMEDOUT'], 'reconcile'], [['ECONNRESET'], 'reconcile'], [[429, 'ENOTFOUND'], 'reconcile'], [['ttl', 'ENOTFOUND'], 'reconcile'],
+  ]) {
+    const z = fakeE2b();
+    let n = 0;
+    z.fetch = async (_url, init) => {
+      const code = init?.method === 'POST' ? codes[Math.min(n++, codes.length - 1)] : codes.at(-1); // every other call fails like the last create
+      if (typeof code === 'number') return new Response('{}', { status: code });
+      if (code === 'ttl') return Response.json({ message: 'Timeout cannot be greater than 1 hours' }, { status: 400 });
+      throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+    };
+    const e = await create(mk(z), { ttlSeconds: 7200 }).then(() => assert.fail('create must fail'), (x) => x);
+    assert.equal(classifyCreateFailure(e), how, codes.join());
+    assert.equal(e.code, how === 'next' ? 'provider_unreachable' : 'transient');
+  }
 });

@@ -52,7 +52,7 @@ export const TIERS = ['free', 'pro', 'builder', 'team'];
 export const ALL_SIZES = Object.values(ADDS).flat();
 export const offeredBy = (label) => Object.keys(ADDS).find((p) => ADDS[p].includes(label));
 export const SIZES_BY_PLAN = `${ADDS.pro.join(' ')} (pro), ${ADDS.builder} (builder), ${ADDS.team} (team)`;
-const hourly = (label) => { const [v, g] = label.split('x').map(Number); return (v * 0.004 + g * 0.00225).toFixed(3); };
+export const hourly = (label) => { const [v, g] = label.split('x').map(Number); return (v * 0.004 + g * 0.00225).toFixed(3); };
 export const SIZE_COSTS = ALL_SIZES.map((l) => `${l} $${hourly(l)}/h`).join(', ');
 // SIZE_PRICE plus the default for comparison (for a size other than the default 4x8).
 export const sizeCostLine = (vcpus, gib) => `${SIZE_PRICE(vcpus, gib)}${vcpus === 4 && gib === 8 ? '' : ` The default 4x8 costs about $${hourly('4x8')} an hour.`}`;

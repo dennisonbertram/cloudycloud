@@ -17,6 +17,15 @@ test('saved keys load, environment wins, empty means unset, other names ignored'
   assert.equal(loadEnv({ CLOUDY_CLOUD_CONFIG: file + '-missing' }).INSTABOX_API_KEY, undefined);
 });
 
+test('the E2B keys-at-proxy setting and MCP tokens are read from the env file', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'cfg-')), 'env');
+  writeFileSync(file, 'CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes\nMCP_X_TOKEN=tok\nMCP_X_OTHER=no\n');
+  const env = loadEnv({ CLOUDY_CLOUD_CONFIG: file });
+  assert.equal(env.CLOUDY_CLOUD_E2B_KEYS_AT_PROXY, 'yes');
+  assert.equal(env.MCP_X_TOKEN, 'tok');
+  assert.equal(env.MCP_X_OTHER, undefined);
+});
+
 test('envRefresher applies keys added, changed or removed in the env file without a restart', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'cc-envr-')), 'env');
   const base = { CLOUDY_CLOUD_CONFIG: file, GH_TOKEN: 'shell' };

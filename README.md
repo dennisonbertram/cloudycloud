@@ -124,8 +124,9 @@ your computer                              cloud machine (one per subagent)
 | What ends it | When |
 | --- | --- |
 | `cloud_agent_stop` | After the provider confirms deletion or confirms that the machine is already absent. A transient failure leaves the agent tracked as `stop-pending` for retry. |
-| Idle timeout | 60 minutes after the subagent went idle. |
+| Idle timeout | 60 minutes after the subagent went idle. Uncommitted edits to tracked files are pushed to a rescue branch first. |
 | Session end | In the default ephemeral mode, quitting the host session ends its workers. With an explicitly named MCP session, workers can remain available to reconnecting clients while that local owner is running. |
+| Job cap | At `max_minutes`, when you set it. Its work is pushed first. |
 | Delete deadline | Instabox deletes the machine at a fixed time in any state. The default is 6 hours (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24), counted from when machine creation starts, not when it finishes. It cannot be extended. |
 
 Only work a subagent has pushed to GitHub survives if its machine is lost. A single turn of Claude on the machine is stopped after 29 minutes (machine start-up and queueing are not counted).
@@ -134,9 +135,29 @@ Many subagents at once are paced for Instabox's limits. A subagent waiting for a
 
 ## Providers
 
-Use `cloudycloud setup --provider NAME` to configure providers. At runtime, `CLOUDY_CLOUD_PROVIDERS` tries eligible providers in order; if it is unset or empty, the legacy `CLOUDY_CLOUD_PROVIDER` setting is used (default `instabox`). Provider lists must use compatible credential handling. For example, `instabox,microsandbox` keeps model credentials out of the worker guest through provider-side proxying or host-side substitution; `boat,e2b,self-hosted` uses credentials stored on the machine only with each provider’s consent. Mixing these groups is refused because failover cannot change how credentials are delivered. Cloudy Cloud advances after eligible definite create failures such as missing key, capacity, quota or rate limit. For an uncertain create response, it lists machines by the stable agent label and continues only if exactly one machine is found and successfully connected; otherwise it refuses another create. Errors after a sandbox is returned do not trigger provider failover. Provider availability and feature limits differ; see [docs/STATUS.md](docs/STATUS.md) and the provider guides.
+Use `cloudycloud setup --provider NAME` to configure providers. At runtime, `CLOUDY_CLOUD_PROVIDERS` tries eligible providers in order; if it is unset or empty, the legacy `CLOUDY_CLOUD_PROVIDER` setting is used (default `instabox`). Provider lists must use compatible credential handling. For example, `instabox,microsandbox` keeps model credentials out of the worker guest through provider-side proxying or host-side substitution; `boat,e2b,self-hosted` uses credentials stored on the machine only with each provider’s consent. With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, `e2b` keeps keys off the machine too and can join the first group, for example `instabox,e2b`. Mixing these groups is refused because failover cannot change how credentials are delivered. Cloudy Cloud advances after eligible definite create failures such as missing key, capacity, quota or rate limit. For an uncertain create response, it lists machines by the stable agent label and continues only if exactly one machine is found and successfully connected; otherwise it refuses another create. Errors after a sandbox is returned do not trigger provider failover. Provider availability and feature limits differ; see [docs/STATUS.md](docs/STATUS.md) and the provider guides.
 
 Machine commands use the recorded provider. When machine IDs or names collide, pass `provider:id` or `provider:name`.
+
+## Jobs that finish
+
+Give `cloud_agent` a task and a check command. Cloudy Cloud picks a machine, keeps the job going when something fails, and returns a branch with the check result for the exact commit.
+
+| Option of `cloud_agent` | What it does | `cloudycloud run` |
+| --- | --- | --- |
+| `check` | Runs your command after the push. A failure goes back to the worker, 2 rounds by default. | `--check` |
+| `on_loss: "continue"` | Moves the job once to a new machine when its machine is confirmed gone, from the last pushed commit. | `--on-loss continue` |
+| `max_minutes` | Caps the whole job. The work is pushed before the machine is deleted. | `--max-minutes` |
+| `fallback` | Uses another model when the first one fails before or during the job. | |
+| `request_id` | Two calls with the same id start one job. | |
+
+```sh
+cloudycloud run --repo . --check "npm ci && npm test" --on-loss continue --max-minutes 60 -- "Fix the failing date test"
+cloudycloud jobs --since 7d     # every job, with provider, outcome, duration and estimated cost
+cloudycloud providers           # your providers, in the order they are tried
+```
+
+`CLOUDY_CLOUD_ROUTE=cheapest` tries the provider with the lowest known hourly price first, and `CLOUDY_CLOUD_MAX_MACHINES` limits how many machines one session may have. All options are in the [reference](https://cloudycloud.tech/docs/reference.html).
 
 ## Direct MCP and foreground use
 
@@ -229,22 +250,28 @@ Setup asks for the E2B key (`e2b_...`, checked against the E2B API before saving
 ```sh
 CLOUDY_CLOUD_PROVIDER=e2b
 E2B_API_KEY=e2b_...
-# required consent, see below — the value must be exactly `yes`
-CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes
+# keeps keys off the sandbox, see below — the value must be exactly `yes`
+CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes
 GH_TOKEN=<a token with write access>
 CLAUDE_CODE_OAUTH_TOKEN=<your Claude token>
 ```
 
 `cloudycloud setup --check-only` checks the key with one read-only `GET /v2/sandboxes`, the consent, `GH_TOKEN` and a Claude credential — never printing a value.
 
-- **Token-on-box consent is required.** This adapter writes the actual values — `GH_TOKEN`, the Claude credential and any profile keys — into each sandbox (create-time `envVars`, plus `/home/user/.cloudy-cloud-env`, created mode 600 and verified), where anything running in the sandbox could read them. Without `CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes`, `cloud_agent` refuses before any call and says what to add; the consent is re-read from the env file at every create, so removing the line stops new sandboxes right away. Values are never logged.
+- **Keys at E2B's proxy (`CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`).** The sandbox holds only placeholders. The values leave this computer: each create sends them to E2B's API as network rules, and E2B's network proxy puts each one into HTTPS requests to its own exact host.
+  - `GH_TOKEN` goes to `github.com` and `api.github.com`, the Claude credential to `api.anthropic.com`, a profile's key to its own `baseUrl` host, and a shared MCP server's header token to that server's host.
+  - E2B keeps the rules in that sandbox's network settings until it is deleted. Its API documents those settings as part of a sandbox read, so treat anyone with an API key for the same E2B project as able to read them.
+  - Every value must be in `~/.config/cloudy-cloud/env`. If one exists only as an Instabox secret, E2B is skipped and the reason names the line to add.
+  - E2B is also skipped for a key that cannot stay off the machine: a host that is not `https` on port 443, an MCP token outside a request header, a ChatGPT login file, or more than 10 hosts.
+  - This setting wins if both are on. A job that started with it never falls back to keys on the machine.
+- **Otherwise, token-on-box consent is required (`CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes`).** Without the proxy setting, this adapter writes the actual values — `GH_TOKEN`, the Claude credential and any profile keys — into each sandbox (create-time `envVars`, plus `/home/user/.cloudy-cloud-env`, created mode 600 and verified), where anything running in the sandbox could read them. Without `CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes`, `cloud_agent` refuses before any call and says what to add; the consent is re-read from the env file at every create, so removing the line stops new sandboxes right away. Values are never logged.
 - **Ownership:** every sandbox is created with metadata `purpose=cloudy-cloud` and `install=<this installation's id>` (the stable id in `~/.config/cloudy-cloud/install-id`). A team key lists other people's sandboxes, so `list` filters on the metadata server-side *and* re-checks every result; `delete`, `connect`, `metrics` and `publishPort` refuse anything without a matching `install` as `not_found`. The per-session `owner` metadata only scopes the reaper. Foreign sandboxes are never touched.
 - **Server-side deadline.** Each sandbox is created with E2B's own `timeout`, requested at the worker's full deadline up to 24 h (the largest limit any E2B plan documents). If the plan caps a request, the adapter retries 3600 then 300 seconds, and the timeout the plan accepted becomes the real `deleteAt` — stamped into the sandbox metadata, returned on the handle and handed to the worker as its deadline. A refresher re-arms the timeout while the worker runs, so a lost client still ends the sandbox when the timeout lapses, and a resume never asks for more life than the recorded deadline. Kill = delete. Paused sandboxes resume through `POST /v2/sandboxes/{id}/connect`, which rotates the sandbox's access token.
 - **Public previews — every port, always.** Any port a process listens on inside a running E2B sandbox is publicly reachable at `https://<port>-<sandboxID>.e2b.app` by anyone who knows the URL, before and after sharing. `cloudycloud open <id> <port> --share` (and `cloud_agent preview_port`) does not make a port public — the E2B URL is public by design; sharing only hands out the link. There is no per-port unpublish: the URL works until the sandbox is deleted. Plain `cloudycloud open` (a private port forward) is refused: E2B has no tunnel API.
 - **Egress:** `CLOUDY_CLOUD_EGRESS_ALLOW` maps to E2B's create-time `network.allowOut` with `denyOut: 0.0.0.0/0` added. On a custom `E2B_TEMPLATE` the package hosts provisioning may need (`deb.debian.org`, `security.debian.org`, `cli.github.com`, `deb.nodesource.com`, `astral.sh`, `registry.npmjs.org`) are added automatically; the stock `base` template already carries every worker tool, so it installs nothing and needs no extra hosts.
 - **Limits:** no coordinators (`cloud_agent` with `role: "coordinator"` is refused — a sandbox has no Docker socket for sibling workers), no snapshots, display or `cloudycloud shell`, and no machine kinds other than `linux`. Each sandbox starts from a template and is provisioned by an idempotent script for whatever worker tools are missing. The sandbox user has passwordless sudo, so `CLOUDY_CLOUD_APT_PACKAGES` can install apt packages.
 - **Template:** `E2B_TEMPLATE` in `~/.config/cloudy-cloud/env` picks the sandbox template (name or id; default `base`). The stock `base` template is small — about 0.5 GiB RAM — so a bigger worker needs a custom template built with the [E2B template tooling](https://e2b.dev/docs). Custom templates also need `bash` and the provisioning hosts above.
-- **Status:** experimental. Unit-tested against a fake transport and live-tested on 2026-11-22 with fake worker tokens (start, commands, files, public preview, delete, setup, and a full `cloud_agent` run up to the model call). Not yet run with a real agent task. The default `base` template has 0.5 GiB of memory; point `E2B_TEMPLATE` at a bigger template for real work. See [STATUS.md](docs/STATUS.md).
+- **Status:** experimental. Unit-tested against a fake transport and live-tested on 2026-11-22 with fake worker tokens (start, commands, files, public preview, delete, setup, and a full `cloud_agent` run up to the model call). Not yet run with a real agent task, and keys at the proxy have not been run against live E2B. The default `base` template has 0.5 GiB of memory; point `E2B_TEMPLATE` at a bigger template for real work. See [STATUS.md](docs/STATUS.md).
 
 ## Live activity
 
@@ -382,6 +409,8 @@ Both kinds of coordinator work from a git clone or an npm install: a coordinator
 | `cloudycloud dashboard [--demo] [--port N] [--no-open] [--prune]` | Opens the read-only local dashboard. |
 | `cloudycloud watch [NAME\|ID] [--json]` | Prints one line per new step of your running agents, like `tail -f`. |
 | `cloudycloud statusline` | Prints one line of agent activity for a Claude Code status line. |
+| `cloudycloud jobs [ID] [--since 7d] [--json]` | Lists your jobs with provider, outcome, duration and estimated cost, or shows one. |
+| `cloudycloud providers` \| `add NAME` \| `rm NAME` | Lists your providers in the order they are tried, or changes the list. |
 | `cloudycloud machines` \| `machines stop <id-or-name\|--all> [--yes]` | Lists machines across configured providers or deletes them. Use `provider:id` or `provider:name` when selecting a machine across providers; ambiguous bare IDs and names are refused. `stop --all` asks first unless you pass `--yes`. |
 | `cloudycloud protect [owner/repo] [--yes]` | Creates a GitHub ruleset named "cloudy-cloud: protect the default branch" on the default branch: changes need a pull request, force pushes and deletion are refused, and the ruleset has no bypass actors, so nobody it covers can push around it — including you and the cloud agents, which push as you. A repo admin can still edit or disable the ruleset, and the command changes nothing when an equivalent ruleset or classic branch protection already covers the branch. Asks first unless you pass `--yes`; needs `gh` signed in and repo admin. |
 | `cloudycloud branches prune [--yes] [--dry-run]` | Deletes empty or merged `cloudy-cloud/<id>` and `cloudy-cloud/issue-<n>-<id>` branches on origin. A dry run unless you pass `--yes`. |

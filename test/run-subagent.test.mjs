@@ -724,7 +724,8 @@ test('a command-specific 404 does not mark a reachable sandbox gone', async () =
 });
 
 test('a transient prompt write failure keeps the existing session open for an explicit retry', async () => {
-  const { start, wait, msg, created, open } = await setup();
+  const { start, wait, msg, created, open, deps } = await setup();
+  deps.provider.connect = async () => ({}); // the machine still exists; only the connection was lost
   const id = await start();
   await wait([id]);
   const write = created[0].files.write;
@@ -746,7 +747,7 @@ test('a transient prompt write failure keeps the existing session open for an ex
 
 test('a lost safety-push connection does not kill the session or replay the completed command', async () => {
   let lost = false;
-  const { start, wait, msg, created, open } = await setup({
+  const { start, wait, msg, created, open, deps } = await setup({
     createSandbox: async (envs) => {
       const s = await fakeSandbox(getGithub());
       s.envs = envs;
@@ -759,6 +760,7 @@ test('a lost safety-push connection does not kill the session or replay the comp
       return s;
     },
   });
+  deps.provider.connect = async () => ({}); // the machine still exists; only the connection was lost
   const id = await start({ prompt: 'EDIT' });
   const r = await wait([id]);
   assert.match(r, /status: idle/);
@@ -1663,7 +1665,7 @@ test('a dirty task result carries typed preservation fields for MCP clients', as
 
 test('a finished turn whose safety push loses contact stays open without replaying the turn', async () => {
   let turnCalls = 0;
-  const { start, wait, open } = await setup({
+  const { start, wait, open, deps } = await setup({
     createSandbox: async (envs) => {
       const s = await fakeSandbox(getGithub());
       s.envs = envs;
@@ -1676,6 +1678,7 @@ test('a finished turn whose safety push loses contact stays open without replayi
       return s;
     },
   });
+  deps.provider.connect = async () => ({}); // the machine still exists; only the connection was lost
   const id = await start();
   const r = await wait([id]);
   assert.match(r, /status: idle/);

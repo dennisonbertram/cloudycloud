@@ -8,6 +8,7 @@ import { contractSuite } from './provider-contract.mjs';
 import { createProvider } from '../src/providers/boat.mjs';
 import { loadProvider } from '../src/providers/index.mjs';
 import { installId } from '../src/config.mjs';
+import { classifyCreateFailure } from '../src/create-routing.mjs';
 
 const KEY = 'boat_test_key_0000000000000000000000';
 const GH = 'ghp_boat_test_secret';
@@ -704,4 +705,23 @@ test('loadProvider knows boat', async () => {
   const p = await loadProvider({ CLOUDY_CLOUD_PROVIDER: 'boat', BOAT_API_KEY: KEY, CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX: 'yes' });
   assert.equal(p.name, 'boat');
   assert.equal(p.keyName, 'BOAT_API_KEY');
+});
+
+test('boat: a create that never reached the API moves on; a timeout, a reset or any response stays uncertain', async () => {
+  for (const [codes, how] of [
+    [['ENOTFOUND'], 'next'], [['ECONNREFUSED', 'EAI_AGAIN'], 'next'],
+    [['ETIMEDOUT', 'ENOTFOUND'], 'reconcile'], [['ENOTFOUND', 'ECONNRESET'], 'reconcile'], [[503, 'ENOTFOUND'], 'reconcile'],
+  ]) {
+    const z = fakeBoat();
+    let n = 0;
+    z.fetch = async (_url, init) => {
+      const code = init?.method === 'POST' ? codes[Math.min(n++, codes.length - 1)] : codes.at(-1); // every other call fails like the last create
+      if (typeof code === 'number') return new Response('{}', { status: code });
+      if (code === 'ttl') return Response.json({ message: 'Timeout cannot be greater than 1 hours' }, { status: 400 });
+      throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+    };
+    const e = await create(mk(z), { ttlSeconds: 7200 }).then(() => assert.fail('create must fail'), (x) => x);
+    assert.equal(classifyCreateFailure(e), how, codes.join());
+    assert.equal(e.code, how === 'next' ? 'provider_unreachable' : 'transient');
+  }
 });

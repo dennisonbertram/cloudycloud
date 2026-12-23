@@ -36,8 +36,12 @@ function validateRecord(r) {
   if (!Array.isArray(r.egress) || r.egress.some((h) => typeof h !== 'string') || (r.egress.length && egressAllow({ CLOUDY_CLOUD_EGRESS_ALLOW: r.egress.join(',') }).error)) throw new Error('invalid recovery network policy');
   if (r.size !== null && (typeof r.size !== 'string' || !/^\d+x\d+$/.test(r.size))) throw new Error('invalid recovery machine size');
   if (!PROVIDER.test(r.provider) || typeof r.machine !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(r.machine) || typeof r.owner !== 'string' || !/^[A-Za-z0-9_.:-]{1,100}$/.test(r.owner)) throw new Error('invalid recovery machine ownership');
+  if (r.keysOffMachine !== undefined && typeof r.keysOffMachine !== 'boolean') throw new Error('invalid recovery credential mode');
+  if (r.maxMinutes !== undefined && (!Number.isSafeInteger(r.maxMinutes) || r.maxMinutes < 1 || !Number.isFinite(r.capStartedAt))) throw new Error('invalid recovery time cap');
+  if (r.onLoss !== undefined && r.onLoss !== 'continue') throw new Error('invalid recovery on_loss');
+  if (r.checked !== undefined && r.checked !== true) throw new Error('invalid recovery check flag');
   if (!OID.test(r.checkpointSha)) throw new Error('invalid recovery checkpoint commit');
-  const allowed = new Set(['version', 'id', 'branch', 'workspace', 'workspaceRel', 'turnSequence', 'user', 'originRepo', 'harness', 'profile', 'model', 'machineKind', 'size', 'egress', 'checkpointSha', 'provider', 'machine', 'owner']);
+  const allowed = new Set(['version', 'id', 'branch', 'workspace', 'workspaceRel', 'turnSequence', 'user', 'originRepo', 'harness', 'profile', 'model', 'machineKind', 'size', 'egress', 'checkpointSha', 'provider', 'machine', 'owner', 'keysOffMachine', 'maxMinutes', 'capStartedAt', 'onLoss', 'checked']);
   if (Object.keys(r).some((k) => !allowed.has(k))) throw new Error('recovery checkpoint contains unsupported data');
   return r;
 }
@@ -93,10 +97,10 @@ export async function verifyOriginCheckpoint(repo, record, { git = async (cwd, .
   return { ok: true, sha: match[1] };
 }
 
-export function checkpointRecord({ id, branch, workspace, workspaceRel = '', turnSequence = 1, origin, harness, profile, model, machineKind, size, egress, checkpointSha, provider, machine, owner }) {
+export function checkpointRecord({ id, branch, workspace, workspaceRel = '', turnSequence = 1, origin, harness, profile, model, machineKind, size, egress, checkpointSha, provider, machine, owner, keysOffMachine, maxMinutes, capStartedAt, onLoss, checked }) {
   const originRepo = originRepoOf(origin);
   if (!originRepo) throw new Error('recovery requires a GitHub origin');
-  return validateRecord({ version: 1, id, branch, workspace: realpathSync(workspace), workspaceRel, turnSequence, user: userBinding(), originRepo, harness, profile: profile ?? null, model: model ?? '', machineKind, size: size ?? null, egress: egress ?? [], checkpointSha, provider, machine, owner });
+  return validateRecord({ version: 1, id, branch, workspace: realpathSync(workspace), workspaceRel, turnSequence, user: userBinding(), originRepo, harness, profile: profile ?? null, model: model ?? '', machineKind, size: size ?? null, egress: egress ?? [], checkpointSha, provider, machine, owner, ...(maxMinutes && { maxMinutes, capStartedAt }), ...(onLoss && { onLoss }), ...(checked && { checked }), ...(keysOffMachine !== undefined && { keysOffMachine }) });
 }
 
 async function selectedWorkspaceExists(root, workspaceRel) {
@@ -135,7 +139,7 @@ async function acquireLock(env, id) {
 
 const textResult = (text, isError = false) => ({ content: [{ type: 'text', text }], structuredContent: { status: isError ? 'failed' : 'unknown', error: isError, message: text }, ...(isError && { isError: true }) });
 
-async function confirmOriginalGone(record, provider) {
+export async function confirmOriginalGone(record, provider) {
   let rows, listErrors = [];
   try { rows = await provider.list({ purpose: 'cloudy-cloud' }, { onError: (error) => listErrors.push(error) }); }
   catch { return { ok: false, reason: 'the original provider is unreachable; its machine state is unknown' }; }
@@ -191,6 +195,8 @@ export async function recoverFromCheckpoint({ agent_id: id, provider: providerNa
     if (!old.ok) return textResult(old.reason, true);
     const candidates = automatic ? providers.filter((p) => p.name !== record.provider) : [target];
     if (!candidates.length) return textResult('No configured provider is available besides the original provider.', true);
+    // The mode the job started with. Old checkpoints do not carry it; then today's settings of the original provider decide.
+    const keysOffMachine = record.keysOffMachine ?? Boolean(oldProvider.caps?.hasProxySecrets);
     const eligible = [], rejected = [];
     for (const candidate of candidates) {
       let reason;
@@ -198,6 +204,7 @@ export async function recoverFromCheckpoint({ agent_id: id, provider: providerNa
         const profile = resolveProfile(record.profile, record.model || undefined, deps.env ?? process.env, { proxyOnly: !!candidate.caps?.hasProxySecrets && !candidate.caps?.localSecrets });
         if (profile.error || profile.ok?.harness !== record.harness) reason = `the saved profile cannot be restored with the current configuration${profile.error ? `: ${profile.error.split('\n')[0]}` : ''}`;
       }
+      if (keysOffMachine && !candidate.caps?.hasProxySecrets) reason = 'it would put keys on the machine, and this job started with keys kept off it';
       if (!reason && record.egress.length && !candidate.caps?.hasEgressPolicy) reason = 'it cannot enforce the saved network allowlist';
       if (!reason) eligible.push(candidate);
       else rejected.push(`${candidate.name}: ${reason}`);
@@ -212,7 +219,7 @@ export async function recoverFromCheckpoint({ agent_id: id, provider: providerNa
     lockTransferred = true;
     const selectedProvider = automatic ? (started?.structuredContent?.provider ?? started?.structuredContent?.actual_provider) : eligible[0].name;
     const placement = automatic ? (selectedProvider ? `on ${selectedProvider}` : 'using automatic provider placement') : `on ${eligible[0].name}`;
-    const note = `Recovery start requested ${placement} from verified checkpoint ${record.checkpointSha}. It will restore ${record.branch} under agent id ${id} in workspace ${workspaceRel || '.'} and start a fresh ${record.harness} conversation. The previous prompt and conversation were not replayed.`;
+    const note = `Recovery start requested ${placement} from verified checkpoint ${record.checkpointSha}. It will restore ${record.branch} under agent id ${id} in workspace ${workspaceRel || '.'} and start a fresh ${record.harness} conversation. The previous prompt and conversation were not replayed.${record.checked && !previous?.checkArgs ? ' The check command of the job was not saved, so no check runs on the recovered work: run it yourself on the branch.' : ''}`;
     for (const item of started?.content ?? []) if (item.type === 'text') item.text += `\n${note}`;
     started.structuredContent = { status: 'starting', error: false, agent_id: id, branch: record.branch, ...(selectedProvider && { provider: selectedProvider }), requested_provider: automatic ? 'auto' : eligible[0].name, checkpoint_sha: record.checkpointSha, workspace: workspaceRel || '.', message: note };
     return started;

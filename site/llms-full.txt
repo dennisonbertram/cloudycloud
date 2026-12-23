@@ -634,7 +634,7 @@ Two more optional fields on any profile:
 - Or edit `~/.config/cloudy-cloud/env` directly. Keep the file private. To remove all saved keys, delete it.
 - Worker and profile keys in `~/.config/cloudy-cloud/env` reload before each new worker. Replacing the provider API key (such as `INSTABOX_API_KEY`) requires restarting `cloudycloud`.
 
-> Warning: On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, e2b), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.
+> Warning: On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, and e2b unless `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.
 
 
 ---
@@ -651,7 +651,7 @@ The built-in host commands cover Claude Code (`cloudycloud`), Codex (`cloudyclou
 
 ## Command line
 
-These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `doctor`, `protect`, `machines`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
+These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `jobs`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
 
 ### cloudycloud (Claude Code as the main session)
 
@@ -727,6 +727,30 @@ Example:
 
 ```
 cloudycloud setup --check-only
+```
+
+### cloudycloud providers
+
+```
+cloudycloud providers [--json]
+cloudycloud providers add NAME [--first]
+cloudycloud providers rm NAME
+```
+
+Manages the ordered list of providers that run your subagents. `cloudycloud providers` shows each one in the order tried: whether its key is present or missing, whether your keys stay off its machines, and anything that would stop it running a job. No key value is printed.
+
+| Command | Meaning |
+|---|---|
+| `add NAME` | Add `instabox`, `self-hosted`, `microsandbox`, `boat` or `e2b` to the end of the list, keeping the providers you have. It changes nothing if `NAME` handles keys differently from the first provider, or if its key is missing; the message gives the next step. |
+| `--first` | Put the added provider first. |
+| `rm NAME` | Take a provider off the list. Its saved key stays. The last provider cannot be removed. |
+
+A list of several providers is saved as `CLOUDY_CLOUD_PROVIDERS`, a single one as `CLOUDY_CLOUD_PROVIDER`, in the config file. A shell variable of the same name overrides the file, and the command says so. `cloudycloud setup --provider NAME` saves that provider's key and leaves a list of several providers as it is.
+
+Example:
+
+```
+cloudycloud providers add microsandbox
 ```
 
 ### cloudycloud doctor
@@ -854,6 +878,12 @@ Lists Cloudy Cloud machines from the configured providers and can delete one or 
 | `stop <id-or-name>` | Delete one machine at once, without asking. Use `provider:id` or `provider:name` to target a machine when IDs or names overlap across providers (for example `boat:abc123`). Bare IDs or names work only when unambiguous. The command rechecks the selected provider and machine before deletion. |
 | `stop --all` | Delete every machine in the list. It asks once on a terminal. |
 | `--yes` | Say yes to that question; needed to delete without a terminal. |
+
+### cloudycloud jobs
+
+`cloudycloud jobs [--since 7d] [--repo OWNER/NAME] [--json] [ID]` lists the jobs recorded on this computer, newest first: repository, provider, outcome and reason code, branch, duration and cost. The totals say how many jobs they cover and how many have an unknown cost. For each provider it shows the number of jobs, the starts that succeeded of the starts tried, and the median start time with its sample size. With an ID it shows one job in detail.
+
+A job marked running whose session is gone shows as `unknown (its session ended)`. Machine cost is an estimate from the Instabox unit prices, from the machine's start to its confirmed deletion; a provider or machine with no known price reads `unknown`. Model cost is counted only for Claude Code on its own models, over every turn; otherwise it reads `unknown`. Claude Code reports a running total for its session, so the latest total of each session counts once.
 
 ### cloudycloud protect
 
@@ -1019,10 +1049,10 @@ Runs the Cloudy Cloud MCP server on stdio for an MCP client configured outside t
 ### cloudycloud run
 
 ```
-cloudycloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--description TEXT] [--model NAME] [--issue N] [--base REF] [--explain] [--json] -- PROMPT
+cloudycloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--description TEXT] [--model NAME] [--issue N] [--base REF] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--explain] [--json] -- PROMPT
 ```
 
-Runs one worker to completion in the required repository, which must be a git repository with a `github.com` origin. The profile is optional; `--workspace` selects a directory within the bound repository. `--session` attaches to a named MCP owner session; without it, the command creates a temporary owner. `--explain` asks for a local launch preview and exits without starting a worker. The preview reports locally eligible and rejected providers, plus checks that remain unknown until a real launch, such as current capacity, provider acceptance, and model preflight. It does not create a machine or call a model provider. `--json` writes the structured result to stdout; any legacy-configuration migration notice and run ID are written to stderr. For a real run, the ID is printed after worker admission and private record persistence, before waiting for the result. Use `cloudycloud resume RUN-ID` to reconnect after interruption. The command waits for the worker, stops it after collecting the result, and exits nonzero when startup or the worker turn fails. Use `cloudycloud setup --default-profile NAME` to set the default worker profile; without that setting, Claude Code remains the default.
+Runs one worker to completion in the required repository, which must be a git repository with a `github.com` origin. The profile is optional; `--workspace` selects a directory within the bound repository. `--session` attaches to a named MCP owner session; without it, the command creates a temporary owner. `--explain` asks for a local launch preview and exits without starting a worker. The preview reports locally eligible and rejected providers, plus checks that remain unknown until a real launch, such as current capacity, provider acceptance, and model preflight. It does not create a machine or call a model provider. `--json` writes the structured result to stdout; any legacy-configuration migration notice and run ID are written to stderr. For a real run, the ID is printed after worker admission and private record persistence, before waiting for the result. Use `cloudycloud resume RUN-ID` to reconnect after interruption. The command waits for the worker, stops it after collecting the result, and exits nonzero when startup or the worker turn fails. Use `cloudycloud setup --default-profile NAME` to set the default worker profile; without that setting, Claude Code remains the default. `--check` runs a shell command on the worker's machine after the push (see `check` under `cloud_agent`); `--check-rounds` and `--check-timeout` match `check_rounds` and `check_timeout_minutes`. With `--check` the command also exits nonzero when the check failed or did not run. `--max-minutes` caps the whole job (see `max_minutes` under `cloud_agent`). `--timeout` is only how long the command waits: it covers the worker and its checks together, so raise it for a long check. `--on-loss continue` moves the job to one new machine if its machine is lost (see `on_loss` under `cloud_agent`).
 
 ### cloudycloud resume
 
@@ -1048,7 +1078,7 @@ In a terminal Claude Code session that supports MCP tasks, `cloud_agent` and `cl
 
 ### cloud_agent
 
-Starts a subagent in a remote sandbox on the committed and tracked files of the current repository. It does not include untracked files. The repository needs a `github.com` origin. The call returns at once while the sandbox starts and the task runs. The agent pushes its work to the origin branch `cloudy-cloud/<id>`. Nothing is copied into your local repository. The agent stays open for follow-ups until it is stopped or has been idle for 60 minutes.
+Starts a subagent in a remote sandbox on the committed and tracked files of the current repository. It does not include untracked files. The repository needs a `github.com` origin. The call returns at once while the sandbox starts and the task runs. The agent pushes its work to the origin branch `cloudy-cloud/<id>`. Nothing is copied into your local repository. The agent stays open for follow-ups until it is stopped, has been idle for 60 minutes, or reaches its `max_minutes`.
 
 Each turn is limited to 29 minutes by default. `CLOUDY_CLOUD_TURN_MINUTES` changes the limit (see Settings), and the prompt tells the agent when its turn ends. If a turn fails or hits the limit after the agent has started, the agent stays open with its session: call `cloud_agent_message` to continue it. A worker that commits nothing pushes no branch; the result says `No changes, no branch pushed.` and autofix does not start.
 
@@ -1063,14 +1093,22 @@ Each turn is limited to 29 minutes by default. `CLOUDY_CLOUD_TURN_MINUTES` chang
 | `machine` | string | no | `linux` | The kind of machine: `linux`, `android`, `omarchy`, `gpu`, `gpu:TYPE`, `gpu:TYPE:COUNT` (COUNT 1 to 4 for any GPU type), `macos` or `macos:MODEL`. `gpu` and `macos` cost much more (GPU: from $0.765 per GPU-hour; Mac: $0.45 to $1.25 per hour with a 24-hour minimum) and are refused until `CLOUDY_CLOUD_ALLOW_MACHINE_KINDS` in `~/.config/cloudy-cloud/env` names them (for example `gpu,macos`). Only on Instabox. |
 | `size` | string | no | `4x8` | Machine size as VCPUSxGIB, for example `2x4`, `4x8` or `8x16`. Your Instabox plan decides which sizes are allowed; a size no plan lists is refused. |
 | `autofix` | boolean | no | `false` | After the worker pushes, the server opens a pull request for its branch and keeps the worker fixing failed checks, review comments and merge conflicts, for at most `CLOUDY_CLOUD_AUTOFIX_ROUNDS` rounds, before the task ends. The result says whether the pull request is clean. Not for coordinators. |
+| `check` | string | no | none | A shell command of up to 2000 characters, such as `npm ci && npm test`. After a turn whose work is pushed, it runs with `sh` in the worker's own checkout, in the workspace directory, with the worker's permissions and no added secrets. The first line of the result says `Check passed`, `Check FAILED` or `Check not run` with a reason, for one named commit, and the structured `check` field holds `status`, `command`, `sha`, `rounds`, `exit_code` and `reason`. A failure goes back to the same worker with the last 6000 characters of output, then the check runs again. The worker is also asked to commit and push if it left changes, which uses a round. A failed check leaves the agent idle and open; a later message that pushes is checked again. With `autofix`, the check runs first, autofix is skipped if it failed, and the check runs once more if autofix pushed commits. Workers only. |
+| `check_rounds` | integer | no | `2` | How many times a failed check goes back to the worker, 0 to 5. |
+| `check_timeout_minutes` | integer | no | `15` | Time limit for one run of the check, 1 to 60 minutes. At the limit, a machine with coreutils `timeout` stops every process of the check; on one without it (such as macOS) some may keep running and change files during a later turn. |
+| `on_loss` | string | no | none | What to do when the worker's machine is lost during a turn. Left out, the loss is reported and nothing is started. `continue` moves the job to one new machine, at most once per job, also in the first turn and with one configured provider. The loss is confirmed first: a complete provider listing omits the machine and connecting to it answers not found. This is checked for up to 2 minutes, because a provider can list a machine while it deletes it. The new worker starts from the tip of its branch on origin, or from the job's original start (uncommitted edits included) if nothing was pushed. The tip must descend from the job's start or last confirmed commit. The new worker gets the same task (or the follow-up message that was running) and is told to check what the lost worker already did; the earlier conversation is gone. The agent id, branch, check, autofix, size, network limits and key handling stay the same, and the time limits are not extended. The new machine counts toward `CLOUDY_CLOUD_MAX_MACHINES`. The result, `route.continued`, `cloud_agent_list` and `cloudycloud jobs ID` say that it happened and from which commit. Workers only. |
+| `max_minutes` | integer | no | no cap | Cap for the whole job in minutes: a whole number of 15 or more, at most the machine lifetime of the provider (1440 on every provider). It counts from the start of the machine create, over follow-ups, check rounds and autofix. Waiting in the queue does not count; a machine that never became ready and was replaced does. The machine's own deadline is set from it, so it holds even if your computer is off (Boat stops the machine at that time; it is deleted the next time Cloudy Cloud lists machines). A turn ends 5 minutes before the cap. Cloudy Cloud then pushes the branch, saves uncommitted edits to a rescue branch, deletes the machine, and says in the result what was pushed and which call continues. If the edits cannot be saved, the machine is kept until the cap. `CLOUDY_CLOUD_WORKER_HOURS`, when set, still limits the machine lifetime. |
 | `base` | string | no | the local `HEAD` | A branch name or a commit hash of 7 to 40 hex characters. The worker starts from it instead of your local `HEAD`; the server fetches it from origin if needed. Uncommitted edits are ignored when `base` is set. |
-| `fallback` | array of strings | no | the profile's `fallback` in `profiles.json`, else none | Profile names to try, in order, when the chosen profile has no key or the provider refuses the one-token check before the machine starts. It overrides the profile's own `fallback`. The result says which profile ran. |
+| `fallback` | array of strings | no | the profile's `fallback` in `profiles.json`, else none | Profile names to try, in order, when the chosen profile has no key or the provider refuses the one-token check before the machine starts. It overrides the profile's own `fallback`. The result says which profile ran. During the job, when a turn fails because the model is not found or not available, or the provider is overloaded, out of quota or still rate limited after the normal retries, the first fallback with the same agent program, key and host continues the turn on the same machine, with the same files and conversation. This happens at most once per job. The result, the progress and `route.model_fallback` say so. Any other fallback, and any other error, stops the turn, keeps the machine, and the result gives the call that continues. |
+| `request_id` | string | no | none | Your id for this job: 1 to 128 characters of letters, digits and `. _ : -`, unique per repository. A second call with the same `request_id` and prompt returns the first agent's id and current status and starts nothing, also from another process or after a restart. The same id with a different prompt is refused. |
 | `preflight` | boolean | no | `true` | Set `false` to skip the one-token provider check that runs before the machine is created. |
 | `subagent_type` | string | no | none | The name of an agent to run, passed to Claude Code as `--agent` (Claude Code workers only). It may contain only letters, digits and `. _ : -`. |
 | `issue` | string | no | none | A GitHub issue in this repo's origin: a number like `"12"`, or a URL like `https://github.com/<owner>/<repo>/issues/<n>`. The title and body are fetched on your computer with `gh` and quoted into the prompt as untrusted text. The branch is `cloudy-cloud/issue-<n>-<id>`, and an autofix pull request body says `Fixes #<n>`, so merging it closes the issue. Workers only; needs `gh` signed in. |
 | `preview_port` | integer | no | none | A port from 1 to 65535 (a digit string also works) where the worker's app is already running on its machine. After a turn that pushed, a share link is published, the same as `cloudycloud open <id> <port> --share`, and the result shows `Preview: <url>`. The link is never posted to a pull request. Anyone with the link can open the app until the machine is deleted. Needs a provider that supports published links (Instabox, Boat or E2B; E2B URLs are public); if publishing fails, the turn still succeeds and the result gives the manual command. |
 
 When `~/.config/cloudy-cloud/mcp.json` holds at least one valid server, a Claude Code subagent (not a pi, omp, Codex or opencode worker) starts with `--mcp-config` for that file and `--strict-mcp-config`, so a repo's own `.mcp.json` is not loaded on the machine. pi, omp, Codex and opencode workers get the same servers in their own config files. The reply ends with an `MCP servers:` line. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
+
+When a loss cannot be confirmed, with or without `on_loss`, nothing is started. The result says `unknown, not retried`, names the last commit on origin for the branch, and gives the exact `cloud_agent` call that starts a copy on a new branch from that commit. The agent stays open, because the old machine may still be running; `cloud_agent_stop` deletes it. When `on_loss` is set but the job may not continue, the result gives the reason and the same call.
 
 The call is refused if the session has already started `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` agents (default 200), or if the folder is not a git repository with at least one commit and a `github.com` origin.
 
@@ -1080,7 +1118,7 @@ Reports configured worker profiles, providers and machine kinds. It reads local 
 
 ### cloud_agent_explain
 
-Previews the same local request eligibility checks used by `cloud_agent`, without creating a machine, checking provider plans or capacity, probing a model, or making a provider create request. It reports `eligible`, `conditional` or `ineligible`, eligible and rejected providers, and unknown checks. Dynamic capacity, provider acceptance, and model preflight remain unknown. The arguments match `cloud_agent`.
+Previews the same local request eligibility checks used by `cloud_agent`, without creating a machine, checking provider plans or capacity, probing a model, or making a provider create request. It reports `eligible`, `conditional` or `ineligible`, eligible providers in the order they would be tried, a reason for every rejected provider (including missing or refused credentials), and unknown checks. Dynamic capacity, provider acceptance, and model preflight remain unknown. The arguments match `cloud_agent`.
 
 ### cloud_exec
 
@@ -1088,7 +1126,7 @@ Runs a command as literal argv in a fresh Linux sandbox from tracked local git s
 
 ### cloud_agent_recover
 
-Starts a fresh worker conversation from a previously confirmed, pushed checkpoint. It confirms the old machine is positively absent and that the origin branch still points to the exact checkpoint SHA, then starts the same agent ID and branch using only the new message. A named provider targets that provider. `provider: "auto"` tries eligible configured providers other than the checkpoint's original provider; candidates must support the saved profile, harness and egress policy. The normal placement rules only fall through after a definite refusal; an ambiguous create stops without another attempt. It does not replay the old prompt or restore in-memory conversation state. It refuses when the old machine is live or its state is unknown, the checkpoint is missing or the branch moved, or the workspace/user does not match.
+Starts a fresh worker conversation from a previously confirmed, pushed checkpoint. It confirms the old machine is positively absent and that the origin branch still points to the exact checkpoint SHA, then starts the same agent ID and branch using only the new message. A named provider targets that provider. `provider: "auto"` tries eligible configured providers other than the checkpoint's original provider; candidates must support the saved profile, harness and egress policy. The new machine must keep keys off it when the job started that way, whatever the settings say now. The normal placement rules only fall through after a definite refusal; an ambiguous create stops without another attempt. It does not replay the old prompt or restore in-memory conversation state. It refuses when the old machine is live or its state is unknown, the checkpoint is missing or the branch moved, or the workspace/user does not match.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -1116,7 +1154,7 @@ Waits until every listed agent finishes its current turn, or until the timeout p
 
 ### cloud_agent_result
 
-Returns an agent's latest result again, as often as asked, even after `cloud_agent_wait` or a task notification delivered it. If the agent has no result yet it says `no result yet, status running`. If the agent is not open it returns an error with a next step. The tool is read-only.
+Returns an agent's latest result again, as often as asked, even after `cloud_agent_wait` or a task notification delivered it. If the agent has no result yet it says `no result yet, status running`. For an agent that Cloudy Cloud stopped itself, at its `max_minutes` cap or after saving its edits, this session still returns the full result. Any other agent that is not open is answered from the job file (status, branch, pushed commit, rescue branch, check and cost; the reply text is not kept), or with an error and a next step when there is no record. The tool is read-only. Structured results include a `route` object with `provider`, `agent`, `model` (`null` when the agent uses its own default), `skipped` (`name`, `why`), `tried` (`name`, `code`, `message`), `reason` and, after a model fallback during the job, `model_fallback` (`from`, `to`, `reason`), so you can see where a job ran and why. `rescue` (`branch`, `sha`) names the branch that holds saved edits, `cap_at` the time of the `max_minutes` cap, and `cap_reached` is true when the cap ended the job.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -1124,7 +1162,7 @@ Returns an agent's latest result again, as often as asked, even after `cloud_age
 
 ### cloud_agent_list
 
-Lists every agent with its id, description, status, idle minutes and progress (tool uses, tokens, elapsed time and current step). The tool is read-only. With `all: true` it instead lists every machine on the provider labelled `purpose=cloudy-cloud` (other sessions and coordinators included), grouped by its `parent` label. Each worker machine carries the labels `role`, `profile` (`claude` for the default), `parent`, `agent` and a short redacted `description`.
+Lists every agent with its id, description, status, idle minutes and progress (tool uses, tokens, elapsed time and current step). Agents that Cloudy Cloud stopped itself after saving their edits, or at their `max_minutes` cap, are listed with their branch. The tool is read-only. With `all: true` it instead lists every machine on the provider labelled `purpose=cloudy-cloud` (other sessions and coordinators included), grouped by its `parent` label. Each worker machine carries the labels `role`, `profile` (`claude` for the default), `parent`, `agent` and a short redacted `description`.
 
 ### cloud_agent_activity
 
@@ -1142,8 +1180,8 @@ Stops agents owned by this MCP server and deletes their sandboxes. A successful 
 
 ### Limits that apply to the tools
 
-- An agent that is idle for 60 minutes is stopped. Default ephemeral sessions stop their agents when the session ends; named MCP sessions can reconnect to a local owner while that owner is running.
-- A single task is stopped after 29 minutes.
+- An agent that is idle for 60 minutes is stopped. First its commits are pushed, and uncommitted edits to tracked files are saved to a new branch `cloudy-cloud/<id>-rescue-<random>` on origin; the agent's own branch and files are not changed. Untracked files are not saved: the result names up to 20 of them. If the work cannot be saved, the machine is kept until its deadline and the result says so. `cloudycloud branches prune` never lists or deletes a rescue branch; delete one with `git push origin --delete BRANCH`. Default ephemeral sessions stop their agents when the session ends; named MCP sessions can reconnect to a local owner while that owner is running.
+- A single task is stopped after 29 minutes, or 5 minutes before the `max_minutes` cap when that is sooner.
 - Machines start at most `CLOUDY_CLOUD_STARTS_PER_MIN` times a minute. Agents waiting for a machine show the status `queued`.
 - Instabox deletes every machine the tool creates after `CLOUDY_CLOUD_WORKER_HOURS` hours, even if `cloudycloud` has died.
 
@@ -1186,8 +1224,10 @@ Environment variables win over values in the config file. An empty value counts 
 |---|---|---|
 | `CLOUDY_CLOUD_CONFIG` | `~/.config/cloudy-cloud/env` | Path of the config file. |
 | `CLOUDY_CLOUD_ALLOW_MACHINE_KINDS` | none | Comma-separated machine kinds you allow although they cost much more: `gpu`, `macos`. Without it, `cloud_agent` refuses those kinds and starts nothing. |
-| `CLOUDY_CLOUD_PROVIDERS` | unset | Ordered comma- or space-separated provider names to try. Lists must use compatible credential handling: `instabox,microsandbox` keeps model values out of the worker guest through provider proxying or host-side substitution, while `boat,e2b,self-hosted` delivers credentials to the machine only with provider-specific consent. Mixing these groups is refused because failover cannot change the credential model. Cloudy Cloud skips providers that cannot meet the requested machine, feature and credential requirements and advances after eligible definite creation failures such as missing key, capacity, quota or rate limit. A transient or uncertain create response triggers reconciliation using the stable agent label: Cloudy Cloud adopts a match only when exactly one machine is found and connects successfully. If no match, multiple matches, listing errors or connection failure prevent confirmation, it refuses to start another machine. Errors after a sandbox is returned do not trigger provider failover. If unset or empty, the legacy single-provider setting is used. |
+| `CLOUDY_CLOUD_PROVIDERS` | unset | Ordered comma- or space-separated provider names to try. Lists must use compatible credential handling: `instabox,microsandbox` keeps model values out of the worker guest through provider proxying or host-side substitution, while `boat,e2b,self-hosted` delivers credentials to the machine only with provider-specific consent. With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, `e2b` belongs to the first group instead. Mixing these groups is refused because failover cannot change the credential model. Cloudy Cloud skips providers that cannot meet the requested machine, feature and credential requirements and advances after eligible definite creation failures such as missing key, capacity, quota or rate limit, or a provider that could not be reached at all (name lookup failed or connection refused). If an Instabox machine starts but its secrets are never applied, Cloudy Cloud confirms its deletion and tries one replacement per job: the next provider, or the same one if it is the only one. A transient or uncertain create response triggers reconciliation using the stable agent label: Cloudy Cloud adopts a match only when exactly one machine is found and connects successfully, and only after its secrets are confirmed on it; otherwise it deletes that machine and uses the one replacement. If no match, multiple matches, listing errors or connection failure prevent confirmation, it refuses to start another machine. Errors after a sandbox is returned do not trigger provider failover. If unset or empty, the legacy single-provider setting is used. |
 | `CLOUDY_CLOUD_PROVIDER` | `instabox` | Legacy single-provider setting used when `CLOUDY_CLOUD_PROVIDERS` is unset or empty. Providers currently include `instabox`, `boat`, `e2b`, `self-hosted` and `microsandbox`. |
+| `CLOUDY_CLOUD_ROUTE` | `order` | How to order the providers that can run a job. `order` keeps your order. `cheapest` tries the lowest known hourly price for the requested size first. `self-hosted` and `microsandbox` count as $0 because they run on your own machine. Providers with no recorded price (currently `boat` and `e2b`) come after the priced ones, in your order. The first provider in your list still fixes how keys are handled, so price never moves a job to a provider that handles keys differently. Any other value is refused. |
+| `CLOUDY_CLOUD_MAX_MACHINES` | unset | The most machines `cloud_agent` workers and coordinators of one session may have at once, replacements included. More jobs wait in the queue until a machine is deleted. Must be a whole number of 1 or more. Machines started by `cloud_exec` or by a child coordinator are not counted. |
 | `CLOUDY_CLOUD_MSB_BIN` | `~/.local/bin/msb`, then `msb` on PATH | Microsandbox: path of the `msb` program. |
 | `CLOUDY_CLOUD_MSB_SLOTS` | 2 | Microsandbox: how many microVMs run at once. |
 | `CLOUDY_CLOUD_EGRESS_ALLOW` | unset | Hosts a worker machine may connect to, separated by commas or spaces; `*.example.com` covers the domain and its subdomains. The worker can also always reach `github.com`, `api.github.com`, its model host and every configured `https` MCP server host, plus DNS. `off` (or `none`) sets no policy on purpose. The `microsandbox` and `e2b` providers enforce the list; on another provider `cloud_agent` refuses to start while it is set, and a set-but-empty value is an error. Workers only, and only Claude Code workers that reach their model host directly. See [Troubleshooting](https://cloudycloud.tech/docs/troubleshooting.html). |
@@ -1214,6 +1254,7 @@ Environment variables win over values in the config file. An empty value counts 
 | `CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX` | unset | Self-hosted: `yes` means you allowed the GitHub token inside worker containers on your machine. Without it, workers do not start. |
 | `CLOUDY_CLOUD_PROFILES` | `~/.config/cloudy-cloud/profiles.json` | Path of the file that adds or overrides model profiles. Each entry can set `harness` to choose the agent (`claude`, `pi`, `omp`, `codex` or `opencode`), `fallback` (profile names to try in order) and `maxConcurrent` (a positive whole number). |
 | `CLOUDY_CLOUD_MCP` | `~/.config/cloudy-cloud/mcp.json` | Path of the file that lists the MCP servers cloud subagents get. If the file is missing, no servers are sent. |
+| `CLOUDY_CLOUD_JOBS` | `~/.config/cloudy-cloud/jobs` | Folder of the job file. Set it in the environment before you start `cloudycloud`. |
 | `CLOUDY_CLOUD_EVENTS` | `~/.config/cloudy-cloud/events.jsonl` | Path of the event log that the dashboard reads. Set it in the environment before you start `cloudycloud` and the dashboard. |
 | `CLOUDY_CLOUD_WORKER_HOURS` | 6 | Hours until the server deletes a worker or nested coordinator machine. At most 24. A value that is not a positive number uses 6. |
 | `CLOUDY_CLOUD_STARTS_PER_MIN` | 25 | The most machine starts per minute. Extra agents wait in the queue. |
@@ -1227,7 +1268,8 @@ Environment variables win over values in the config file. An empty value counts 
 | `CLOUDY_CLOUD_PROXY_SECRETS` | empty | Comma-separated names of Instabox secrets that hold your Claude token and provider keys, for example `CLAUDE_CODE_OAUTH_TOKEN,PARTICLE_API_KEY,OPENROUTER_API_KEY`. A worker that needs a listed key gets the secret by name, so no key value reaches its environment. On Instabox, a key not listed here is refused (`key_on_machine_refused`) rather than copied to the machine. Has no effect on providers without proxy secrets. |
 | `CLOUDY_CLOUD_DEFAULT_PROFILE` | unset (Claude Code) | Default worker profile when `cloud_agent` does not pass `profile`. Set with `cloudycloud setup --default-profile NAME`. |
 | `CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX` | unset | Boat provider: `yes` consents to placing credential values on boat.dev worker VMs. Without it, workers do not start. |
-| `CLOUDY_CLOUD_E2B_TOKEN_ON_BOX` | unset | E2B provider: `yes` consents to placing credential values in E2B sandboxes. Without it, workers do not start. |
+| `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY` | unset | E2B provider: `yes` keeps keys off the sandbox, so `e2b` can sit in one list with `instabox` and `microsandbox`. The sandbox gets placeholders. The values of `GH_TOKEN`, the model key and shared MCP tokens leave this computer: they are sent to E2B's API, and E2B's network proxy adds each one to HTTPS requests to its own host only. Each value must be in `~/.config/cloudy-cloud/env`; one held only as an Instabox secret makes Cloudy Cloud skip E2B and name the line to add. Wins over `CLOUDY_CLOUD_E2B_TOKEN_ON_BOX`. |
+| `CLOUDY_CLOUD_E2B_TOKEN_ON_BOX` | unset | E2B provider: `yes` consents to placing credential values in E2B sandboxes. Without it or `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, workers do not start. |
 | `E2B_TEMPLATE` | `base` | E2B provider: sandbox template name or id. |
 | `CLOUDY_CLOUD_ENV_FILES` | unset | Comma-separated dotenv file paths bridged onto cloud coordinators (same as repeatable `--env FILE`). |
 | `CLOUDY_CLOUD_ACTIVITY` | `~/.config/cloudy-cloud/activity` | Folder for live activity snapshots read by `watch`, `statusline`, `dashboard` and `cloud_agent_activity`. |
@@ -1250,6 +1292,7 @@ Environment variables win over values in the config file. An empty value counts 
 | `~/.config/cloudy-cloud/profiles.json` | Optional. Adds or overrides model profiles, including each profile's `harness`. See [Models and keys](https://cloudycloud.tech/docs/models.html). |
 | `~/.config/cloudy-cloud/mcp.json` | Optional. The MCP servers that cloud subagents get, in Claude Code's `mcpServers` format, mode 600. `cloudycloud mcp add` writes it. Secret values are stored as `${MCP_<NAME>_TOKEN}` references unless you used `--allow-literal`. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html). |
 | `~/.config/cloudy-cloud/events.jsonl` | The event log. The MCP server appends one JSON line per agent event (agent, message, machine, status, progress, reply). The file has mode 600 inside a folder with mode 700. It holds your prompts and replies, so it stays on your computer. Key-shaped text is redacted before writing, and each text is cut at 20,000 characters. It is never rotated: delete it to clear the history. The dashboard reads the newest 16 MB. |
+| `~/.config/cloudy-cloud/jobs` | The job file: one JSON file per job, read by `cloudycloud jobs` and `cloud_agent_result`, and the `request_id` claims. Folder mode 700, files mode 600. It holds no prompt, reply, command output or key. The newest 5000 jobs are kept; an open job is never removed. Change the location with `CLOUDY_CLOUD_JOBS`. |
 | `~/.config/cloudy-cloud/owner` | An id the MCP server writes next to the config file, so `coordinator finish` can tell which running machines are its workers. You do not need to edit it. |
 
 If you used the tool under its old name, claude-cloud, the first run copies `~/.config/claude-cloud` to `~/.config/cloudy-cloud` and renames the `CLAUDE_CLOUD_` keys in the config file. The old folder is left in place.
@@ -1993,7 +2036,7 @@ Your main session (Claude Code, Codex, opencode, pi or free-pi) and the `cloudyc
 - **Instabox key:** stays in `~/.config/cloudy-cloud/env` (readable only by you) and in the tool server. It is never put in process arguments.
 - **MCP server tokens:** only for servers you added with `cloudycloud mcp add`. The token stays in Instabox as `MCP_<NAME>_TOKEN`, and the machine sees a placeholder that Instabox replaces in request headers to the host you named. The subagent can use the token against that host but cannot read it. Never create the secret without `--host`. With `--allow-literal` the real token is on the machine. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
 - **ChatGPT login file** (`codex-chatgpt` only): your `codex-auth.json` is written to the worker machine, even on Instabox, because it cannot be a proxy secret. Its tokens are scrubbed from replies. Revoke it by signing out in your ChatGPT account.
-- **Provider keys** (for example Particle, OpenRouter, OpenAI): on Instabox, setup stores provider keys as proxy secrets so workers see only a placeholder (a plain value in the env file is refused with `key_on_machine_refused`). On providers without proxy secrets (self-hosted, boat, e2b), keys are written to the worker machine only with your consent. See [Models and keys](https://cloudycloud.tech/docs/models.html).
+- **Provider keys** (for example Particle, OpenRouter, OpenAI): on Instabox, setup stores provider keys as proxy secrets so workers see only a placeholder (a plain value in the env file is refused with `key_on_machine_refused`). On providers without proxy secrets (self-hosted, boat, and e2b unless `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`), keys are written to the worker machine only with your consent. See [Models and keys](https://cloudycloud.tech/docs/models.html).
 
 Create the GitHub token as a fine-grained token, limited to the repos you use, with Contents read and write, Pull requests read and write, Workflows read and write (to push files under `.github/workflows`), and Actions and Commit statuses read (so subagents and Autofix can see CI results).
 
@@ -2304,9 +2347,24 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.8.0.
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.8.0 — 2026-12-23
+
+- **Tested branches.** `cloud_agent` takes `check`, a command such as `npm ci && npm test` that runs on the worker's machine after the push. A failure goes back to the same worker (2 rounds by default, 5 at most), and the result says passed, failed or not run for one named commit. `cloudycloud run` has `--check`, `--check-rounds` and `--check-timeout`, and exits nonzero unless the check passes.
+- **Continue after a lost machine.** With `on_loss: "continue"` (`run --on-loss continue`) a job whose machine is confirmed gone moves once to a new machine, starting from the last commit on its branch, or from its original start if nothing was pushed. When the loss cannot be confirmed, nothing is started, and the result names the last pushed commit and the exact call that starts a copy.
+- **More failures move to another provider or machine.** A provider that cannot be reached is skipped with its reason. A machine whose secrets are never applied is deleted, and one replacement is tried.
+- **Model fallback during a job.** When the model is not found, overloaded, out of quota or still rate limited after the normal retries, a configured `fallback` with the same agent program, key and host continues on the same machine, files and conversation, once per job.
+- **Job history.** `cloudycloud jobs` lists every job with its repo, provider, outcome, reason, branch, duration and estimated cost, plus totals per provider. The files are private to your user and hold no prompt, reply, key or command output. `cloud_agent_result` also answers for jobs of an ended session.
+- **One job per request.** Two `cloud_agent` calls with the same `request_id` return one agent and create one machine, also after a restart.
+- **Limits.** `max_minutes` (`run --max-minutes`) caps a whole job: its work is pushed and saved, then its machine is deleted. `CLOUDY_CLOUD_MAX_MACHINES` caps the machines of a session; more jobs wait.
+- **Unsaved edits are kept.** Before an idle worker is stopped, its uncommitted edits to tracked files are pushed to a rescue branch. If that fails, the machine is kept until its deadline.
+- **Several providers.** `cloudycloud providers`, `providers add NAME` and `providers rm NAME` manage the ordered list and refuse pairs that handle keys differently. `CLOUDY_CLOUD_ROUTE=cheapest` tries the lowest known hourly price first. Results have a `route` field that says where a job ran, what was skipped or tried, and why.
+- **E2B with keys at its proxy (experimental).** With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, E2B sandboxes hold placeholders and E2B's network proxy adds each key to requests for its own host, so E2B can be listed after Instabox.
+- A "not found" answer from a command no longer deletes a worker's machine by itself. The provider's listing and a new connection must confirm that the machine is gone.
+- A run whose worker ran `git fetch` no longer ends as failed with its machine left running: tags that origin also has do not count as unsaved work.
 
 ## 0.7.5 — 2026-12-22
 
@@ -2321,8 +2379,9 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 
 - Fixed saved Claude sign-ins staying marked "needs sign-in" after you sign in by typing the code straight into a coordinator's Claude screen. When the coordinator copies the working sign-in back, the mark is now cleared, so new coordinators can use it again (`src/accounts.mjs`).
 
-## 0.7.3 — 2026-11-29
+## 0.7.3 — 2026-11-30
 
+- **Agent-friendly CLI & `--json` output:** added `--json` output to `cloudycloud machines [ls]`, `cloudycloud coordinator ls`, `cloudycloud mcp ls`, and `cloudycloud branches prune`, surfaced `[--json]` across all JSON-capable commands in `--help`, and noted `(alias: cloudycloud)` in top-level usage.
 - **Security & adversarial fuzzing fixes:** added an adversarial fuzz suite (`test/fuzz-adversarial.test.mjs`) and fixed 7 edge cases caught across the codebase.
 - Blocked case-variant `npm_config_*` variables in the dotenv bridge (`src/env-bridge.mjs`).
 - Blocked cloud metadata (`169.254.0.0/16`), CGNAT (`100.64.0.0/10`), `0.0.0.0/8`, `*.localhost`, and private IPv6 ranges in MCP URL validation (`src/mcpsync.mjs`), plus octal/hex/shorthand IPv4 and `*.localhost` bypasses in microsandbox egress validation (`src/providers/microsandbox.mjs`).

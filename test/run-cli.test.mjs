@@ -452,3 +452,52 @@ test('transient run timeout remains resumable and is not cached as a final resul
   assert.equal(resumedResult.run_id, runId);
   assert.equal(resumedResult.agent_id, record.agent_id);
 });
+
+test('run --on-loss is sent to the worker and takes only "continue"', async (t) => {
+  const f = await fixture(t);
+  const cli = (value) => exec(resolve(root, 'bin/cloudy-cloud'), ['run', '--repo', f.repo, '--session', f.session, '--timeout', '30', '--on-loss', value, '--json', '--', 'say hello'], { env: f.env, timeout: 45_000 }).catch((error) => error);
+  t.after(() => stopOwner(f.session, f.repo, f.home));
+  const bad = await cli('retry');
+  assert.notEqual(bad.code ?? 0, 0);
+  assert.match(`${bad.stdout}${bad.stderr}`, /--on-loss takes the value continue/);
+  assert.equal(JSON.parse((await cli('continue')).stdout.trim()).status, 'completed');
+});
+
+test('run --check exits non-zero for a failed and for a not-run check, though the worker succeeded', async (t) => {
+  const f = await fixture(t);
+  // EDIT commits and pushes, so the check runs; the plain prompt changes nothing, so it cannot run.
+  for (const [prompt, check, status, code] of [['EDIT', 'exit 0', 'passed', 0], ['EDIT', 'exit 1', 'failed', 1], ['say hello', 'exit 0', 'not_run', 1]]) {
+    const session = `${f.session}-${status}`;
+    t.after(() => stopOwner(session, f.repo, f.home));
+    const cli = await exec(resolve(root, 'bin/cloudy-cloud'), ['run', '--repo', f.repo, '--session', session, '--timeout', '30', '--check', check, '--check-rounds', '0', '--json', '--', prompt], { env: f.env, timeout: 45_000 }).catch((error) => error);
+    const result = JSON.parse(cli.stdout.trim());
+    assert.equal(result.check?.status, status, cli.stdout);
+    assert.equal(result.status, 'completed', cli.stdout);
+    assert.equal(cli.code ?? 0, code, `${status}: ${cli.stdout}`);
+  }
+});
+
+test('run --max-minutes caps the job; at the cap the command returns the owner\'s explanation', async (t) => {
+  const f = await fixture(t);
+  t.after(() => stopOwner(f.session, f.repo, f.home));
+  // Once the marker file exists, the clock of the session owner and the command is 11 minutes ahead.
+  const marker = join(f.home, 'later'), clock = join(f.home, 'clock.mjs');
+  await writeFile(clock, `import { existsSync } from 'node:fs';\nconst now = Date.now;\nDate.now = () => now() + (existsSync(${JSON.stringify(marker)}) ? 660_000 : 0);\n`);
+  const env = { ...f.env, NODE_OPTIONS: `${f.env.NODE_OPTIONS} --import ${clock}` };
+  const child = spawn(resolve(root, 'bin/cloudy-cloud'), ['run', '--repo', f.repo, '--session', f.session, '--max-minutes', '15', '--json', '--', 'HANG a while'], { env });
+  let stdout = '', stderr = '';
+  child.stdout.on('data', (d) => { stdout += d; });
+  child.stderr.on('data', (d) => { stderr += d; });
+  const code = new Promise((r) => child.on('close', r));
+  for (const end = Date.now() + 15_000; !/Run ID/.test(stderr) && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 3000)); // the machine has started and the 8-second turn runs
+  await writeFile(marker, '');
+  await code;
+  const result = JSON.parse(stdout.trim());
+  assert.equal(result.max_minutes, 15, stdout);
+  assert.equal(result.cap_reached, true, stdout);
+  assert.match(result.result, /reached its 15-minute cap \(max_minutes\), so its work was ended and its machine deleted/);
+  assert.match(result.action ?? result.result, /call cloud_agent/);
+  assert.notEqual(result.cleanup_error, true);
+  assert.doesNotMatch(stderr, /does not support --max-minutes/);
+});

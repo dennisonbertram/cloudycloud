@@ -54,6 +54,12 @@ const cmds = {
     ['--default-profile NAME', 'Set the worker profile used when a request omits profile'],
     ['CLOUDY_CLOUD_PROVIDERS', 'Set a comma-separated provider list to check readiness for every configured provider'],
   ], note: 'Run it in a terminal: it asks for your keys.' },
+  providers: { desc: 'List, add or remove the sandbox providers that run your subagents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'rm', '<name>']], rows: [
+    ['(no command)', 'Each provider: key present or missing, where your keys go, and what would stop it'],
+    ['add <name>', 'Add instabox, self-hosted, microsandbox, boat or e2b and keep the others'],
+    ['--first', 'Try the added provider before the others'],
+    ['rm <name>', 'Take a provider off the list; its key stays saved'],
+  ], note: 'All providers in one list must handle your keys the same way. No key value is printed.' },
   shell: { desc: 'Open a shell on a cloud machine, or run one command there.', usages: [['shell', ID, '[-- command [args...]]']], rows: [
     ['(no command)', 'Interactive login shell on the machine'],
     ['-- command', 'Run the command, stream its output and exit with its exit code'],
@@ -81,7 +87,7 @@ const cmds = {
     ['--repo PATH', 'Bind workers to this workspace (default: the current directory)'],
     ['--session NAME', 'Share workers across MCP client connections and reconnects; combine with --repo'],
   ], note: 'Named sessions use one private local owner process while workers are open. The server reads its keys from ~/.config/cloudy-cloud/env itself; run `cloudy-cloud setup` once first. Claude Code, Codex, opencode and pi sessions get the same tools through their own cloudy-cloud host command.' },
-  run: { desc: 'Run one Cloudy Cloud worker in the foreground and print its result when it finishes.', usages: [['run', '--repo', 'PATH', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
+  run: { desc: 'Run one Cloudy Cloud worker in the foreground and print its result when it finishes.', usages: [['run', '--repo', 'PATH', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--max-minutes N]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
     ['--repo PATH', 'Required repository with a github.com origin'],
     ['--profile NAME', 'Worker profile (default: saved default profile)'],
     ['--workspace PATH', 'Run the worker in a directory inside the bound repository'],
@@ -91,6 +97,11 @@ const cmds = {
     ['--model NAME', 'Model override where the worker profile supports it'],
     ['--issue N', 'GitHub issue number or URL'],
     ['--base REF', 'Branch name or commit SHA to start from'],
+    ['--check COMMAND', 'Shell command that tests the pushed commit on the worker machine; exit is nonzero unless it passes'],
+    ['--check-rounds N', 'Times a failed check goes back to the worker, 0 to 5 (default: 2)'],
+    ['--check-timeout MINUTES', 'Time limit for one check run, 1 to 60 (default: 15)'],
+    ['--on-loss continue', 'If the machine is confirmed gone during a turn, continue the job once on a new machine from the last pushed commit'],
+    ['--max-minutes N', 'Cap for the whole job, 15 or more, counted from the machine start; its work is pushed and the machine deleted before then (default: no cap)'],
     ['--explain', 'Preview local eligibility without starting a worker'],
     ['--prompt TEXT', 'Task prompt, equivalent to text after --'],
     ['--json', 'Write one structured result object to stdout'],
@@ -128,6 +139,12 @@ const cmds = {
     ['stop --all', 'Delete every machine in the list (asks once on a terminal)'],
     ['--yes', 'Say yes to that question, or delete without a terminal'],
   ], note: `Only machines Cloudy Cloud made are listed or deleted (labels purpose=cloudy-cloud and the older purpose=claude-cloud); a machine without one is never touched. Use provider:id or provider:name to resolve a shared ID or name. On microsandbox, listing also removes expired microVMs. ${WHERE}` },
+  jobs: { desc: 'List the cloud agent jobs recorded on this computer, newest first, with cost and per-provider start results.', usages: [['jobs', '[--since 7d]', '[--repo OWNER/NAME]', '[--json]', '[ID]']], rows: [
+    ['--since 7d', 'Only jobs created in the last N minutes (m), hours (h) or days (d)'],
+    ['--repo OWNER/NAME', 'Only jobs of one repository'],
+    ['--json', 'Write one structured result object to stdout'],
+    ['ID', 'One job in detail'],
+  ], note: 'Records live in ~/.config/cloudy-cloud/jobs (CLOUDY_CLOUD_JOBS), private to you. They hold no prompt, reply, command output or key. Costs are estimates; a cost that is not known reads unknown.' },
   branches: { desc: 'List or delete the cloudy-cloud/<id> branches on origin that add nothing to the default branch (empty, or already merged).', usages: [['branches', 'prune', '[--yes]', '[--dry-run]', '[--json]']], rows: [
     ['(default)', 'Dry run: list what would be deleted'],
     ['--yes', 'Actually delete the listed branches'],
@@ -228,7 +245,7 @@ const hosts = {
 // `node cli-help.mjs <command> [subcommand]` (from bin/cloudy-cloud for `help <command>` and `<command> --help`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [name, sub, ...extra] = process.argv.slice(2).filter((a) => a !== '--help' && a !== '-h');
-  const subs = { mcp: ['add', 'ls', 'rm'], machines: ['ls', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
+  const subs = { providers: ['add', 'rm'], mcp: ['add', 'ls', 'rm'], machines: ['ls', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
   // Options after a known command do not change which help is shown (e.g. `machines stop --all --help`).
   const opts = extra.every((a) => a.startsWith('-'));
   const ok = (name === 'coordinator' && (sub === undefined || Object.hasOwn(guides, sub)) && opts)

@@ -29,10 +29,25 @@ const code = (e) => `${e?.code ?? ''} ${e?.message ?? ''}`;
 export const isRateLimited = (e) => /rate_limited/.test(code(e));
 export const isQuotaExceeded = (e) => /quota_exceeded|concurrency_limit/.test(code(e)); // concurrency_limit: too many machines running at once (#129), retried the same way
 
+// True when an error proves that its request never reached the server: the name lookup failed or the connection was refused.
+// Only error codes count, on the error or a nested cause, never message text. It describes one attempt, not earlier retries.
+export function neverReached(e) {
+  for (let n = 0; e && n < 6; n++, e = e.cause) if (['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED'].includes(e.code)) return true;
+  return false;
+}
+
+// CLOUDY_CLOUD_MAX_MACHINES: the user's cap on this session's live machines. Returns { max } (undefined means no cap) or { error }.
+export function maxMachines(env) {
+  const raw = String(env?.CLOUDY_CLOUD_MAX_MACHINES ?? '').trim();
+  if (!raw) return {};
+  if (/^\d+$/.test(raw) && Number(raw) >= 1) return { max: Number(raw) };
+  return { error: 'CLOUDY_CLOUD_MAX_MACHINES must be a whole number of 1 or more.\nNext step: set CLOUDY_CLOUD_MAX_MACHINES to a whole number such as 5 in ~/.config/cloudy-cloud/env, or remove the line for no limit, then call cloud_agent again.' };
+}
+
 // Start queue: at most perMin (a number or a function returning one) machine creates per rolling minute, in arrival order.
 // create(a, fn) waits for a slot, runs fn (the machine create) and retries it on rate_limited / quota_exceeded.
 // a.status is 'queued' while it waits and 'starting' while fn runs. cancel(a) makes a pending create() reject.
-export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSleep, quotaRetryMs = QUOTA_RETRY_MS, quotaGiveUpMs = QUOTA_GIVE_UP_MS, maxTries = MAX_START_TRIES, liveCount, maxRunning, tierName, profileBusy, softPollMs = 5000, softWaitMs = 10 * MINUTE } = {}) {
+export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSleep, quotaRetryMs = QUOTA_RETRY_MS, quotaGiveUpMs = QUOTA_GIVE_UP_MS, maxTries = MAX_START_TRIES, liveCount, maxRunning, sessionCount, sessionMax, tierName, profileBusy, softPollMs = 5000, softWaitMs = 10 * MINUTE } = {}) {
   const waiting = []; // { a, grant, reject }
   const stamps = []; // times of recent create attempts
   const sleeping = new Map(); // agent -> cancel function while it sleeps between retries
@@ -44,7 +59,9 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
   // A global machine cap or start-rate cap holds the whole queue. A profile cap holds only that profile's requests, so an
   // eligible request behind it can start. The first eligible request wins, preserving FIFO among requests that can start.
   // Capacity waits are local and bounded by softWaitMs; after that the API decides.
-  const full = (e) => { const max = maxRunning?.(); return max > 0 && now() - e.t0 < softWaitMs && liveCount?.(e.a) >= max; };
+  // sessionMax is the user's own cap (CLOUDY_CLOUD_MAX_MACHINES), so unlike the plan's cap its wait never expires.
+  const capped = (e) => { const max = sessionMax?.(); return max > 0 && sessionCount(e.a) >= max; };
+  const full = (e) => { if (capped(e)) return true; const max = maxRunning?.(); return max > 0 && now() - e.t0 < softWaitMs && liveCount?.(e.a) >= max; };
   // Give every waiting agent the note it would show in cloud_agent_list (same wording as queuedText in run-subagent.mjs) and emit it only when it changes; the dashboard reads the note from the event.
   const labelWaiting = (notes) => waiting.forEach(({ a }, i) => {
     const why = notes[i];
@@ -68,7 +85,7 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
       const candidateFull = !headFull && eligibleIndex >= 0 && full(waiting[eligibleIndex]);
       const machineFull = headFull || candidateFull;
       const blockedBy = headFull ? head : candidateFull ? waiting[eligibleIndex] : undefined;
-      const machineNote = blockedBy && `waiting for a free machine slot (${liveCount(blockedBy.a, true)} running on the ${tierName?.() ? `${tierName()} ` : ''}plan)`;
+      const machineNote = blockedBy && (capped(blockedBy) ? `waiting for a free machine slot (${sessionCount(blockedBy.a)} of ${sessionMax()} machines in use; cap set by CLOUDY_CLOUD_MAX_MACHINES)` : `waiting for a free machine slot (${liveCount(blockedBy.a, true)} running on the ${tierName?.() ? `${tierName()} ` : ''}plan)`);
       const grantIndex = machineFull || rateFull ? -1 : eligibleIndex;
       if (grantIndex >= 0) {
         const entry = waiting.splice(grantIndex, 1)[0];
@@ -90,7 +107,7 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
     waiting.push({ a, grant, reject, t0: now() }); if (pumping) wake?.(); pump();
   });
   const nap = (a, ms) => new Promise((resolve, reject) => {
-    sleeping.set(a, () => reject(new Error('cancelled')));
+    sleeping.set(a, (e) => reject(e ?? new Error('cancelled')));
     sleep(ms).then(resolve, reject);
   }).finally(() => sleeping.delete(a));
   // Agents ahead of a in line; undefined when a is not waiting for a slot (it is retrying later or running).
@@ -102,10 +119,19 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
     if (i >= 0) { waiting.splice(i, 1)[0].reject(new Error('cancelled')); reasons.delete(a); wake?.(); }
     sleeping.get(a)?.();
   };
+  // Ends a wait without cancelling the agent. A create that is already running is left alone.
+  q.expire = (a, error) => {
+    a.expired = error; // if a create is running and fails, no new wait starts
+    const i = waiting.findIndex((e) => e.a === a);
+    if (i >= 0) { waiting.splice(i, 1)[0].reject(error); reasons.delete(a); delete a.queueNote; wake?.(); }
+    sleeping.get(a)?.(error);
+  };
   q.create = async (a, fn) => {
     let tries = 0, quotaSince;
+    delete a.expired;
     for (;;) {
       if (a.cancelled) throw new Error('cancelled');
+      if (a.expired) throw a.expired;
       a.status = 'queued';
       await slot(a);
       if (a.cancelled) throw new Error('cancelled');
@@ -113,7 +139,8 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
       try {
         return await fn();
       } catch (e) {
-        if (a.cancelled) throw e;
+        if (a.cancelled || e?.cleaned) throw e; // cleaned: the machine started and was deleted, so its error is not a start limit
+        if (a.expired && (isRateLimited(e) || isQuotaExceeded(e))) throw a.expired; // it would only wait and try again
         if (isRateLimited(e) && ++tries < maxTries) {
           const s = e.retryAfterSeconds ?? e.retryAfter;
           a.status = 'queued';

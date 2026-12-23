@@ -245,3 +245,39 @@ test('cancelling a profile-capped head still lets the next eligible request star
   await q.create(b, async () => { started = true; });
   assert.equal(started, true);
 });
+
+test('the user cap on machines never expires, unlike the plan cap', async () => {
+  const c = clock();
+  let live = 1;
+  const q = createStartQueue({ perMin: 100, now: c.now, sleep: async (ms) => { c.t += ms; if (c.t >= 200_000) live = 0; }, sessionCount: () => live, sessionMax: () => 1, softPollMs: 5000, softWaitMs: 60_000 });
+  const notes = [];
+  const at = await q.create({ emit: (e) => e.note && notes.push(e.note) }, async () => c.t);
+  assert.ok(at >= 200_000, `started at ${at}`);
+  assert.deepEqual(notes, ['waiting for a free machine slot (1 of 1 machines in use; cap set by CLOUDY_CLOUD_MAX_MACHINES)']);
+});
+
+test('a refusal after the machine was created and deleted is not retried as a start limit', async () => {
+  const c = clock();
+  const q = createStartQueue({ perMin: 100, now: c.now, sleep: c.sleep });
+  let n = 0;
+  await assert.rejects(q.create({}, async () => { n++; throw Object.assign(new Error('PATCH returned HTTP 429, code rate_limited'), { cleaned: true }); }), /HTTP 429/);
+  assert.equal(n, 1);
+});
+
+test('expire ends a wait for a machine slot with its own error and does not cancel the agent', async () => {
+  const q = createStartQueue({ sessionMax: () => 1, sessionCount: () => 1 });
+  const a = {};
+  const waiting = q.create(a, async () => assert.fail('must not start'));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(q.ahead(a), 0);
+  q.expire(a, new Error('too late'));
+  await assert.rejects(waiting, /too late/);
+  assert.equal(a.cancelled, undefined);
+  assert.equal(q.ahead(a), undefined);
+});
+
+test('expire during a create that then fails starts no new wait', async () => {
+  const q = createStartQueue({});
+  const a = {};
+  await assert.rejects(q.create(a, async () => { q.expire(a, new Error('too late')); throw Object.assign(new Error('full'), { code: 'quota_exceeded' }); }), /too late/);
+});

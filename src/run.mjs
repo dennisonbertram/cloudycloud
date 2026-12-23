@@ -12,7 +12,7 @@ import { combine, loadProviders } from './providers/index.mjs';
 import { explainSubagent } from './run-subagent.mjs';
 import { CONDITIONAL_STOP_EXTENSION } from './mcp.mjs';
 
-const usage = 'usage: cloudy-cloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--json] [--explain] -- PROMPT';
+const usage = 'usage: cloudy-cloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--json] [--explain] -- PROMPT';
 const resumeUsage = 'usage: cloudy-cloud resume RUN-ID [--json] [--timeout SECONDS]';
 const MAX_TIMEOUT_SECONDS = 86_400;
 const packageVersion = createRequire(import.meta.url)('../package.json').version;
@@ -56,12 +56,17 @@ function parse(argv) {
     if (arg === '--json') { out.json = true; continue; }
     if (arg === '--explain') { out.explain = true; continue; }
     if (arg === '--help' || arg === '-h') { out.help = true; continue; }
-    if (['--repo', '--profile', '--workspace', '--session', '--timeout', '--description', '--model', '--issue', '--base', '--prompt'].includes(arg)) {
+    if (['--repo', '--profile', '--workspace', '--session', '--timeout', '--description', '--model', '--issue', '--base', '--prompt', '--check', '--check-rounds', '--check-timeout', '--on-loss', '--max-minutes'].includes(arg)) {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw new Error(`${arg} needs a value`);
       if (arg === '--timeout') {
         if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > MAX_TIMEOUT_SECONDS) throw new Error(`--timeout must be from 1 to ${MAX_TIMEOUT_SECONDS} seconds`);
         out.timeout = Number(value);
+      } else if (arg === '--check-rounds' || arg === '--check-timeout' || arg === '--max-minutes') {
+        if (!/^\d+$/.test(value)) throw new Error(`${arg} needs a whole number`);
+        out[{ '--check-rounds': 'check_rounds', '--check-timeout': 'check_timeout_minutes', '--max-minutes': 'max_minutes' }[arg]] = Number(value);
+      } else if (arg === '--on-loss' && value !== 'continue') {
+        throw new Error('--on-loss takes the value continue');
       } else out[arg.slice(2).replaceAll('-', '_')] = value;
       continue;
     }
@@ -138,6 +143,11 @@ const applyStopOutcomeCheckpoint = (record, outcome) =>
     ? { ...record, cached_result: { ...record.cached_result, checkpoint_sha: outcome.checkpoint_sha } }
     : record;
 
+const jobOptions = (o) => ({ ...(o.max_minutes !== undefined && { max_minutes: o.max_minutes }), ...checkOptions(o) });
+const checkOptions = (o) => (o.check ? { check: o.check, ...(o.check_rounds !== undefined && { check_rounds: o.check_rounds }), ...(o.check_timeout_minutes !== undefined && { check_timeout_minutes: o.check_timeout_minutes }) } : {});
+// A check that failed or did not run makes the command exit non-zero, even though the worker itself succeeded.
+const checkBad = (result) => Boolean(result.check && result.check.status !== 'passed');
+
 async function run(options, resumeRecord) {
   const repo = await realpath(options.repo).catch(() => { throw new Error(`repo does not exist: ${options.repo}`); });
   if (options.explain) {
@@ -152,13 +162,15 @@ async function run(options, resumeRecord) {
       ...(options.model && { model: options.model }),
       ...(options.issue && { issue: options.issue }),
       ...(options.base && { base: options.base }),
+      ...jobOptions(options),
+      ...(options.on_loss && { on_loss: options.on_loss }),
     }, { env, cwd: repo, provider, providers, open: new Map(), tasks: new Map() });
     return explained.structuredContent ?? { status: 'failed', error: true, message: outputText(explained) || 'No explanation was returned.' };
   }
   if (resumeRecord && repo !== resumeRecord.repo) throw new Error(`Run ${resumeRecord.id} belongs to ${resumeRecord.repo}; resume it from that repository.`);
   const id = resumeRecord?.id ?? randomUUID();
   const name = resumeRecord?.session ?? options.session ?? `run-${randomBytes(6).toString('hex')}`;
-  let record = resumeRecord ?? { id, uid: currentUid(), repo, session: name, agent_id: null, description: options.description ?? options.prompt.replace(/\s+/g, ' ').slice(0, 80), created_at: Date.now() };
+  let record = resumeRecord ?? { id, uid: currentUid(), repo, session: name, agent_id: null, description: options.description ?? options.prompt.replace(/\s+/g, ' ').slice(0, 80), ...(options.check && { check: options.check }), created_at: Date.now() };
   if (!resumeRecord) {
     writeRunRecord(record);
   }
@@ -186,6 +198,8 @@ async function run(options, resumeRecord) {
       ...(options.model && { model: options.model }),
       ...(options.issue && { issue: options.issue }),
       ...(options.base && { base: options.base }),
+      ...jobOptions(options),
+      ...(options.on_loss && { on_loss: options.on_loss }),
     };
     let started;
     try {
@@ -216,6 +230,8 @@ async function run(options, resumeRecord) {
       record = { ...record, agent_id: agentId, turn_id: startData?.turn_id, branch: startData?.branch, provider: startData?.provider, profile: startData?.profile };
       writeRunRecord(record);
       process.stderr.write(`Run ID: ${id}\nResume with: cloudy-cloud resume ${id}\n`);
+      // An older session owner ignores max_minutes; the caller must not believe the job is capped.
+      if (options.max_minutes !== undefined && startData?.max_minutes !== options.max_minutes) process.stderr.write(`The session owner does not support --max-minutes, so this job has no cap.\nNext step: restart the session with an updated cloudycloud, or stop the worker by hand.\n`);
     }
 
     const reconnect = `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)}, then call cloud_agent_result or cloud_agent_wait for agent ${agentId} and stop it after you have preserved the result.`;
@@ -253,7 +269,12 @@ async function run(options, resumeRecord) {
           if (!latest?.isError && latestAgent?.result) agent = { ...agent, ...latestAgent };
         } catch { /* the wait response remains the best available state */ }
       }
-      if (agent && ['idle', 'failed', 'stopped'].includes(agent.status)) {
+      if (agent && (['idle', 'failed', 'stopped'].includes(agent.status) || agent.cap_reached)) {
+        if (agent.cap_reached && agent.result) {
+          // The owner already saved the work and deleted the machine, or says until when it keeps it. There is nothing to stop.
+          final = { ...agent, status: agent.error ? 'failed' : 'completed', error: !!agent.error, session: name, repo, ...(agent.error && { message: agent.result.split('\n').find((l) => l.startsWith('The job reached')) ?? 'The job reached its cap (max_minutes).', ...(!agent.action && { action: 'read the result above' }) }) };
+          break;
+        }
         if (waited?.isError || !agent.result || agent.error || agent.status !== 'idle') {
           final = { ...agent, status: 'failed', error: true, recoverable: true, session: name, repo, action: reconnect };
           if (agent.preserve_worker) final = preserveFailure(agent);
@@ -267,7 +288,9 @@ async function run(options, resumeRecord) {
       timedOut = true;
       final = { status: 'failed', agent_id: agentId, branch: startData?.branch, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Worker did not finish within ${options.timeout} seconds.`, action: `${reconnect} To wait longer next time, increase the limit with --timeout ${Math.min(MAX_TIMEOUT_SECONDS, options.timeout * 2)}.` };
     }
-    if (final.status === 'completed') {
+    // An older session owner ignores `check`; that must not read as success, now or when `resume` replays the saved result.
+    if (record.check && !final.check && !final.error) final.check = { status: 'not_run', command: record.check, reason: 'the session owner did not run it; restart the session with an updated cloudy-cloud' };
+    if (final.status === 'completed' && !final.cap_reached) {
       if (final.preserve_worker) {
         final = preserveFailure(final);
       } else if (!final.turn_id) {
@@ -383,6 +406,7 @@ function print(value, json) {
     if (value.branch) process.stdout.write(`Branch: ${value.branch}\n`);
     if (value.provider) process.stdout.write(`Provider: ${value.provider}\n`);
     if (value.profile) process.stdout.write(`Profile: ${value.profile}\n`);
+    if (checkBad(value)) process.stderr.write(`Check ${value.check.status === 'failed' ? 'failed' : 'did not run'}${value.check.reason ? `: ${value.check.reason}` : ''}.\nNext step: cloudycloud run --repo PATH${value.branch ? ` --base ${value.branch}` : ''} --check ${shellQuote(value.check.command)} -- "fix the failing check"\n`);
   }
 }
 
@@ -409,12 +433,12 @@ export async function main(argv = process.argv.slice(2)) {
         // the user's retry handle — it settles the worker instead of hiding it behind a replay.
         const result = record.cleanup_error ? await settleCachedCleanup(record) : { ...record.cached_result, run_id: id };
         print(result, json);
-        return result.error ? 1 : 0;
+        return result.error || checkBad(result) ? 1 : 0;
       }
       const result = await run({ repo: record.repo, timeout }, record);
       result.run_id = id;
       print(result, json);
-      return result.error ? (process.exitCode === 124 ? 124 : 1) : 0;
+      return result.error || checkBad(result) ? (process.exitCode === 124 ? 124 : 1) : 0;
     } catch (error) {
       if (!id) { process.stderr.write(`${error.message}\n${resumeUsage}\n`); return 2; }
       const result = { status: 'failed', error: true, recoverable: true, run_id: id, message: error.message, action: 'Retry resume; it uses the repository recorded for this run and never starts a replacement worker.' };
@@ -429,7 +453,7 @@ export async function main(argv = process.argv.slice(2)) {
   try {
     const result = await run(options);
     print(result, options.json);
-    return result.error ? (process.exitCode === 124 ? 124 : 1) : 0;
+    return result.error || checkBad(result) ? (process.exitCode === 124 ? 124 : 1) : 0;
   } catch (error) {
     const result = { status: 'failed', error: true, ...(error.runId && { run_id: error.runId }), message: error.message, action: 'check the repo path and MCP owner, then run the command again' };
     print(result, options.json);

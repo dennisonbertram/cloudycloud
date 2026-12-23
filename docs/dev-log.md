@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-23 — 0.8.0: a router for agent jobs
+
+Branch: `router/all`. Stories, rules and design: `docs/ROUTER.md`. Live evidence: `docs/STATUS.md`.
+
+- New modules: `check.mjs`, `jobs.mjs`, `continue.mjs`, `job-cap.mjs`, `rescue.mjs`, `model-fallback.mjs`, `pricing.mjs`, `providers-cli.mjs`.
+- An independent review found that one HTTP 429 while secrets are attached lost the machine and failed the job, and that a recovery of a closed job dropped `max_minutes`. Both are fixed with tests, with three smaller ones: a replacement waited in the queue without a limit, a confirmed loss without `on_loss` read as retained, and `cloud_agent_explain` ignored MCP secrets.
+- A provider can list a machine while it deletes it. Only the live run showed this; the fakes delete at once.
+
 ## 2026-12-22 — Deletion deadline from create start (#234 regression test)
 
 Branch: `cursor/deleteat-from-create-start-c875` from `9742d30`. Test-only lock of `a.deleteAt = createdFrom + ttl`. No tag, no GitHub release, no npm publish.

@@ -34,7 +34,7 @@
 // so long-running work is not bound by the 600 s synchronous cap and abort/timeout kills
 // the process with DELETE .../commands/{processId} (SIGTERM, then SIGKILL after 5 s).
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createLimiter } from '../limits.mjs';
+import { createLimiter, neverReached } from '../limits.mjs';
 import { installId, savedEnv } from '../config.mjs';
 
 const API = 'https://boat.dev/api/v1';
@@ -157,6 +157,7 @@ export function createProvider(env = process.env, deps = {}) {
   // a lost answer can mean the command already ran.
   const ctl = async (method, path, body, { signal, idem, retry = true, headers = {} } = {}) => {
     const key = apiKey(); // no_key must surface as no_key, not be wrapped into transient below
+    let sent = false; // whether any attempt of this call could have reached Boat
     for (let attempt = 0; ; attempt++) {
       let res;
       try {
@@ -167,9 +168,11 @@ export function createProvider(env = process.env, deps = {}) {
         }));
       } catch (e) {
         if (e?.name === 'AbortError') throw e;
+        sent ||= !neverReached(e);
         if (retry && attempt < 3) { await sleep(300 * (attempt + 1)); continue; }
-        throw fail('transient', `The Boat API could not be reached (${scrub(e?.message ?? e).replaceAll('\n', ' ')})`);
+        throw fail('transient', `The Boat API could not be reached (${scrub(e?.message ?? e).replaceAll('\n', ' ')})`, sent ? undefined : { unsent: e });
       }
+      sent = true;
       const t = await res.text().catch(() => '');
       if (res.ok) { try { return JSON.parse(t); } catch { return {}; } }
       let j = {};
@@ -347,6 +350,8 @@ export function createProvider(env = process.env, deps = {}) {
       try {
         rec = (await ctl('POST', '/sandboxes', body, { idem }))?.sandbox;
       } catch (e) {
+        // No attempt got past the name lookup or the connection, so no sandbox can exist: the next provider may be used.
+        if (e.unsent) throw fail('provider_unreachable', e.message, { cause: e.unsent });
         rec = await recover();
         if (!rec?.id) throw e;
       }
@@ -382,6 +387,9 @@ export function createProvider(env = process.env, deps = {}) {
         throw e;
       }
     },
+
+    // create() writes the credentials after the sandbox exists, so one whose create answer was lost has none.
+    async attachSecrets(id) { throw fail('machine_not_ready', `The answer to the Boat create was lost before sandbox ${id} got its credentials, so it was not used.`); },
 
     async connect(id) {
       const rec = await owned(id);

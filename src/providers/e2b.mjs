@@ -20,6 +20,13 @@
 // - Credential values go into the sandbox (create envVars plus a mode-600 env file sourced by
 //   every command) only after CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes, re-read from the env file right
 //   before each credential-bearing POST — a revoked consent stops the dispatch itself.
+// - Keys at the proxy (CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes, wins over the consent above): the sandbox
+//   gets placeholders, and the create body's network.rules make E2B's egress proxy replace the auth
+//   header of HTTPS requests to each key's exact host. The values do leave this computer: they go to
+//   E2B's API and stay in that sandbox's network config until it is deleted. E2B stored secrets would
+//   keep them out of the create body, but they are project-wide records (10 on Hobby) that outlive the
+//   sandbox and need their own naming, rotation and cleanup; inline rules end with the sandbox.
+//   Docs: https://docs.e2b.dev/network/internet-access.md#per-host-request-transforms
 // - Egress: egress.allow maps to E2B's API-enforced network.allowOut (domains, *.suffix wildcards)
 //   with denyOut 0.0.0.0/0, so hasEgressPolicy is true. On a non-base template the provisioning
 //   hosts (apt, gh, node, uv, npm) are added; stock base already carries the tools.
@@ -32,11 +39,13 @@
 //   and after sharing (sharing only hands out the URL; there is no per-port unpublish).
 // Coordinators are refused: a sandbox has no Docker socket for sibling workers.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createLimiter } from '../limits.mjs';
+import { createLimiter, neverReached } from '../limits.mjs';
 import { installId, savedEnv } from '../config.mjs';
+import { egressOk } from './microsandbox.mjs';
 
 const KEY_NAME = 'E2B_API_KEY';
 const CONSENT = 'CLOUDY_CLOUD_E2B_TOKEN_ON_BOX';
+const AT_PROXY = 'CLOUDY_CLOUD_E2B_KEYS_AT_PROXY';
 const HOME = '/home/user'; // the base template's default user
 const ENVFILE = '/home/user/.cloudy-cloud-env'; // consented credential values live here too (mode 600)
 const API = 'https://api.e2b.app'; // fixed: a configurable base could redirect the API key and consented values
@@ -53,6 +62,13 @@ const TTL_LADDER = [3600, 300]; // fallbacks when the plan caps the requested ti
 // Hosts a non-base template may still need for provisioning (apt, gh, node, uv, the claude npm
 // package). The stock base template already carries every tool, so they are added only there.
 const PROVISION_HOSTS = ['deb.debian.org', 'security.debian.org', 'cli.github.com', 'deb.nodesource.com', 'astral.sh', 'registry.npmjs.org'];
+// E2B's proxy re-signs HTTPS to the rule hosts with a CA it adds to the system bundle. git, gh and curl read
+// that bundle; Node and Bun, Python Requests, and httpx or rustls clients are pointed at it. Never copy the CA: it can change.
+const CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt';
+const CA_ENV = { NODE_EXTRA_CA_CERTS: CA_BUNDLE, REQUESTS_CA_BUNDLE: CA_BUNDLE, SSL_CERT_FILE: CA_BUNDLE };
+const RULE_LIMITS = { hosts: 10, headers: 20, host: 128, name: 64, value: 2048 }; // fixed by E2B, for every plan
+const REF = /\$\{([A-Z][A-Z0-9_]*)\}/g;
+const placeholder = (name) => `cloudy-cloud-placeholder-${name}`;
 const MAX_LEN_RE = /max(imum)? (instance|sandbox).*(length|duration|timeout)|timeout cannot be (greater|longer|more) than/i; // live API: 'Timeout cannot be greater than 1 hours'
 const STATUS = { running: 'running', paused: 'stopped' };
 const fail = (code, message, extra) => Object.assign(new Error(message), { code }, extra);
@@ -117,7 +133,9 @@ export function createProvider(env = process.env, deps = {}) {
   // provider was built with is never trusted: the server shares it and refreshes it from the
   // file, so only a fresh savedEnv() read sees a revoked line before the credential POST.
   const baseEnv = deps.baseEnv ?? process.env;
-  const consented = () => (baseEnv[CONSENT] || savedEnv(env)[CONSENT]) === 'yes';
+  const saidYes = (name) => (baseEnv[name] || savedEnv(env)[name]) === 'yes';
+  const atProxy = () => saidYes(AT_PROXY);
+  const consented = () => saidYes(CONSENT);
   const createdIds = new Set(); // ids this process created — ours whatever their metadata says now
   // Ours = our purpose metadata AND this installation's id (or an id we created this run). The
   // per-session owner metadata is NOT an ownership proof: a second session must still see the
@@ -133,6 +151,31 @@ export function createProvider(env = process.env, deps = {}) {
   const SECRETISH = /(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$/;
   const sensitive = new Set(Object.entries(env).filter(([k, v]) => SECRETISH.test(k) && typeof v === 'string' && v.length >= 8).map(([, v]) => v));
   const scrub = (s) => [...sensitive].reduce((t, v) => (typeof v === 'string' && v.length >= 8 ? t.split(v).join('<redacted>') : t), String(s));
+
+  // A refusal made before any create call: credentialRefusal lets the core skip to the next provider.
+  const refuse = (what, next) => fail('no_key', `${what} Next step: ${next}`, { credentialRefusal: true, local: true, short: what, next });
+  const missingKey = (n) => refuse(`E2B has no value for ${n}.`, `add ${n}=<value> to ~/.config/cloudy-cloud/env, then call cloud_agent again.`);
+
+  // The create body's network.rules for secretRules() output, with the values filled in. The result holds real
+  // credentials: it goes into the create POST and nowhere else. Errors name the host and header, never the value.
+  const networkRules = (rules) => {
+    const out = {};
+    for (const { host, header, value, basicUser } of rules) {
+      let v = value.replace(REF, (_, n) => { if (!env[n]) throw missingKey(n); return env[n]; });
+      if (basicUser) v = `Basic ${Buffer.from(`${basicUser}:${v}`).toString('base64')}`;
+      // "${e2b." starts E2B's own placeholder syntax, which its proxy would expand.
+      if (!/^[\x20-\x7e]+$/.test(v) || v.length > RULE_LIMITS.value || header.length > RULE_LIMITS.name || v.includes('${e2b.'))
+        throw refuse(`The ${header} header for ${host} cannot be an E2B network rule (at most ${RULE_LIMITS.value} printable ASCII characters).`, `correct the value of ${[...value.matchAll(REF)].map((m) => m[1]).join(', ')} in ~/.config/cloudy-cloud/env, or run the job on another provider.`);
+      sensitive.add(v); // the encoded form is as secret as the token inside it
+      const headers = (out[host] ??= [{ transform: { headers: {} } }])[0].transform.headers;
+      const same = Object.keys(headers).find((k) => k.toLowerCase() === header.toLowerCase());
+      if (same && headers[same] !== v) throw refuse(`Two credentials need the ${header} header on ${host}, and E2B applies one rule to every request to a host.`, 'remove one of them (cloudy-cloud mcp ls shows the MCP servers, cloudy-cloud mcp rm NAME removes one), or run the job on another provider.');
+      headers[same ?? header] = v;
+      if (Object.keys(headers).length > RULE_LIMITS.headers) throw refuse(`${host} needs more than ${RULE_LIMITS.headers} headers, E2B's limit for one host.`, 'remove headers from that MCP server, or run the job on another provider.');
+    }
+    if (Object.keys(out).length > RULE_LIMITS.hosts) throw refuse(`This job sends keys to ${Object.keys(out).length} hosts, and E2B allows network rules for ${RULE_LIMITS.hosts}.`, 'remove MCP servers you do not need with cloudy-cloud mcp rm NAME (cloudy-cloud mcp ls lists them), or run the job on another provider.');
+    return out;
+  };
 
   const parseErrorBody = async (res) => {
     const t = await res.text().catch(() => '');
@@ -165,11 +208,18 @@ export function createProvider(env = process.env, deps = {}) {
     return tagged(fail('transient', `The E2B API returned HTTP ${status}${msg ? ` (${msg})` : ''}`));
   };
 
+  // A sandbox read can return its network rules, credentials included: dropped here, so no caller ever holds them.
+  const withoutNetwork = (data) => {
+    for (const row of Array.isArray(data) ? data : [data]) if (row && typeof row === 'object') delete row.network;
+    return data;
+  };
+
   // One control-plane call; body objects go as JSON. 429 is retried after Retry-After (outside the
   // slot it holds), anything else normalizes once. Errors never echo the key or headers.
   const ctl = async (method, path, body, { headers = {}, tries = 2, signal, before } = {}) => {
     const key = apiKey();
     sensitive.add(key);
+    let sent = false; // whether any attempt of this call could have reached E2B
     for (let n = 1; ; n++) {
       // `before` runs inside the slot: a consent revoked while the call waited on the limiter
       // stops the credential-bearing POST itself — on every attempt, retries included.
@@ -185,10 +235,12 @@ export function createProvider(env = process.env, deps = {}) {
           });
         } catch (e) {
           if (e?.name === 'AbortError') throw e;
-          throw fail('transient', `The E2B API could not be reached (${scrub(e?.message ?? e).replaceAll('\n', ' ')})`);
+          sent ||= !neverReached(e);
+          throw fail('transient', `The E2B API could not be reached (${scrub(e?.message ?? e).replaceAll('\n', ' ')})`, sent ? undefined : { unsent: e });
         }
       });
-      if (res.ok) { const t = await res.text().catch(() => ''); try { return { data: JSON.parse(t), res }; } catch { return { data: {}, res }; } }
+      sent = true;
+      if (res.ok) { const t = await res.text().catch(() => ''); try { return { data: withoutNetwork(JSON.parse(t)), res }; } catch { return { data: {}, res }; } }
       const e = await parseErrorBody(res);
       if (res.status === 429 && n < tries) { await sleep(Math.max(500, Math.ceil(Number(res.headers?.get?.('retry-after')) || 1) * 1000)); continue; }
       throw httpError(res.status, e, res.headers?.get?.('retry-after'));
@@ -417,21 +469,68 @@ export function createProvider(env = process.env, deps = {}) {
       // hasConsentedSecrets is a getter: consent added to the env file applies to the next create.
       // hasSudo: the base template's user has passwordless sudo (the provisioning script relies
       // on `sudo -n`), so CLOUDY_CLOUD_APT_PACKAGES can install on the stock image.
-      hasServerTTL: true, hasProxySecrets: false, hasSudo: true, get hasConsentedSecrets() { return consented(); }, hasEgressPolicy: true,
+      // hasProxySecrets and localSecrets are getters too: with keys at the proxy the sandbox gets placeholders
+      // and the values come from this computer's env file.
+      hasServerTTL: true, get hasProxySecrets() { return atProxy(); }, get localSecrets() { return atProxy(); }, hasSudo: true,
+      get hasConsentedSecrets() { return !atProxy() && consented(); }, hasEgressPolicy: true,
       hasSnapshots: false, hasPortForward: false, hasPublish: true, hasSizes: false, hasShell: false,
       hasDisplay: false, hasMetrics: true,
       maxForegroundMs: Infinity, maxTtlSeconds: MAX_TTL_SECONDS, startsPerMin: 30, maxConcurrentCalls: 8,
       uploadMaxBytes: 100 * 1024 * 1024, machineKinds: ['linux'],
     },
 
-    async create({ envs = {}, labels = {}, name, ttlSeconds, secrets = [], image: _ignored, role = labels.role, kind, egress, signal, includeGithubToken = true }) {
+    // Keys at the proxy: which header on which exact host carries each secret. The list holds names (`${NAME}`), never
+    // values. Throws a credentialRefusal when a key cannot stay off the machine; undefined when the mode is off.
+    secretRules({ secrets = [], profile, mcp } = {}) {
+      if (!atProxy()) return undefined;
+      if (profile?.auth === 'chatgpt') throw refuse(`Profile ${profile.name} copies a ChatGPT login file onto the machine, and ${AT_PROXY}=yes keeps keys off E2B machines.`, 'use the codex profile with OPENAI_API_KEY, or run the job on another provider.');
+      if (mcp?.literal?.length) throw refuse(`MCP server ${mcp.literal[0]} carries a real token onto the machine, and ${AT_PROXY}=yes keeps keys off E2B machines.`, `remove it with cloudy-cloud mcp rm ${mcp.literal[0]}, or run the job on another provider.`);
+      for (const n of ['GH_TOKEN', ...secrets]) if (!env[n]) throw missingKey(n);
+      const rules = [
+        { host: 'github.com', header: 'Authorization', value: '${GH_TOKEN}', basicUser: 'x-access-token' }, // git over HTTPS
+        { host: 'api.github.com', header: 'Authorization', value: 'Bearer ${GH_TOKEN}' }, // gh
+      ];
+      const add = (url, header, value, what) => {
+        const u = URL.canParse(url) ? new URL(url) : undefined;
+        // Rules match TLS on port 443 by exact DNS name; anything else would send the placeholder, or need the key on the machine.
+        if (u?.protocol !== 'https:' || u.port || u.hostname.length > RULE_LIMITS.host || u.hostname.includes('*') || !egressOk(u.hostname))
+          throw refuse(`${what} is not at an https DNS name on port 443, so E2B's proxy cannot add its key.`, 'give it an https address on port 443, or run the job on another provider.');
+        rules.push({ host: u.hostname, header, value });
+      };
+      const covered = new Set(['GH_TOKEN']);
+      for (const n of secrets) {
+        // Every harness sends a profile's key as Authorization: Bearer (claudeEnv sets ANTHROPIC_AUTH_TOKEN).
+        if (profile?.keyName === n) add(profile.baseUrl, 'Authorization', `Bearer \${${n}}`, `Profile ${profile.name}`);
+        else if (n === 'ANTHROPIC_API_KEY') add('https://api.anthropic.com', 'x-api-key', '${ANTHROPIC_API_KEY}');
+        else if (n === 'CLAUDE_CODE_OAUTH_TOKEN') add('https://api.anthropic.com', 'Authorization', 'Bearer ${CLAUDE_CODE_OAUTH_TOKEN}');
+        else continue;
+        covered.add(n);
+      }
+      for (const [server, e] of Object.entries(mcp?.servers ?? {})) {
+        const refs = (v) => [...JSON.stringify(v ?? '').matchAll(REF)].map((m) => m[1]);
+        const inHeaders = ['http', 'sse'].includes(e.type) ? Object.entries(e.headers ?? {}).filter(([, v]) => refs(v).length) : [];
+        if (refs(e).length !== inHeaders.reduce((n, [, v]) => n + refs(v).length, 0))
+          throw refuse(`MCP server ${server} needs its token on the machine (outside a request header), and ${AT_PROXY}=yes keeps keys off E2B machines.`, `remove it with cloudy-cloud mcp rm ${server}, or run the job on another provider.`);
+        for (const [header, value] of inHeaders) { add(e.url, header, value, `MCP server ${server}`); refs(value).forEach((n) => covered.add(n)); }
+      }
+      const unknown = secrets.find((n) => !covered.has(n));
+      if (unknown) throw refuse(`No host is known for the secret ${unknown}, so E2B's proxy cannot add it.`, 'run the job on another provider.');
+      networkRules(rules); // checks the values and E2B's limits now, before any create
+      return rules;
+    },
+
+    // `inject` (from the core) says this job's keys must stay off the machine: { rules } from secretRules().
+    async create({ envs = {}, labels = {}, name, ttlSeconds, secrets = [], image: _ignored, role = labels.role, kind, egress, signal, includeGithubToken = true, inject }) {
       if (kind && kind.name !== 'linux') throw fail('machine_kind_unsupported', `e2b runs only linux sandboxes, not ${kind.name}. Use machine "linux".`);
       if (role === 'coordinator') throw new Error(api.text.coordinatorRefusal);
       apiKey(); // no_key before the consent check: the key is required either way
       // Token-on-box consent covers a create that carries credentials; a credential-free one (cloudy-cloud
       // exec sends no secrets) needs no consent and never hits stillConsented below either.
       const credentialled = Boolean(includeGithubToken || secrets.length || Object.keys(envs).length);
-      if (credentialled && !consented()) throw new Error(`This adapter writes every worker credential (GH_TOKEN, the Claude credential, profile keys) into each sandbox's environment, where anything running in the sandbox could read it.\nTo allow that, add ${CONSENT}=yes to ~/.config/cloudy-cloud/env, then call cloud_agent again.`);
+      const proxied = atProxy();
+      const proxyOff = () => refuse(`${AT_PROXY} is no longer yes, and this job started with keys kept off the machine.`, `add ${AT_PROXY}=yes to ~/.config/cloudy-cloud/env, then call cloud_agent again.`);
+      if (inject && !proxied) throw proxyOff();
+      if (credentialled && !proxied && !consented()) throw new Error(`This adapter writes every worker credential (GH_TOKEN, the Claude credential, profile keys) into each sandbox's environment, where anything running in the sandbox could read it.\nTo allow that, add ${CONSENT}=yes to ~/.config/cloudy-cloud/env, then call cloud_agent again. To keep the values off the sandbox instead, add ${AT_PROXY}=yes: E2B's network proxy then adds them to requests.`);
       signal?.throwIfAborted?.();
 
       const ttl = Math.min(Math.max(1, ttlSeconds || MAX_TTL_SECONDS), MAX_TTL_SECONDS);
@@ -442,15 +541,21 @@ export function createProvider(env = process.env, deps = {}) {
         if (!/^[A-Za-z0-9_.-]+$/.test(k)) throw new Error(`invalid label name "${k}"`);
         if (typeof v === 'string' && /[\r\n]/.test(v)) throw new Error(`invalid label value for "${k}"`);
       }
-      const vars = { ...envs };
+      const vars = { ...(proxied && credentialled && CA_ENV), ...envs };
+      const rules = proxied && (includeGithubToken || secrets.length) ? networkRules(inject?.rules ?? api.secretRules({ secrets })) : undefined;
+      if (proxied) {
+        const real = Object.entries(env).filter(([k, v]) => SECRETISH.test(k) && typeof v === 'string' && v.length >= 8).map(([, v]) => v);
+        const leaky = Object.keys(envs).find((k) => real.some((v) => String(envs[k]).includes(v)));
+        if (leaky) throw refuse(`${leaky} would put a real key on the E2B machine, and ${AT_PROXY}=yes keeps keys off it.`, 'run the job on another provider.');
+      }
       // With consent GH_TOKEN goes into the sandbox like the self-hosted provider's; other names in
       // `secrets` are MCP tokens the core asked for after the user allowed that server.
       for (const n of [...new Set([...(includeGithubToken ? ['GH_TOKEN'] : []), ...secrets])]) {
         if (env[n] === undefined) throw fail('no_key', `The secret ${n} cannot be put into an E2B sandbox. ${api.text.githubTokenHelp}`);
-        vars[n] = env[n];
+        vars[n] = proxied ? placeholder(n) : env[n];
       }
       for (const n of Object.keys(vars)) if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(n)) throw new Error(`invalid environment variable name "${n}"`);
-      for (const v of Object.values(vars)) if (typeof v === 'string') sensitive.add(v); // never let a written value reach an error string
+      for (const v of Object.values(proxied ? envs : vars)) if (typeof v === 'string') sensitive.add(v); // never let a written value reach an error string
 
       // The Idempotency-Key makes a dropped answer safe to retry (same key replays the original
       // response); the ccIdem metadata lets a list recover the sandbox when every answer was lost.
@@ -458,7 +563,11 @@ export function createProvider(env = process.env, deps = {}) {
       // The stock base image already carries git/gh/node/claude/tmux/uv, so its installs are
       // skipped and it needs no extra egress. A custom template only gets the provisioning hosts.
       const provisionHosts = template === 'base' ? [] : PROVISION_HOSTS;
-      const net = egress?.allow?.length ? { allowOut: [...new Set([...egress.allow, ...provisionHosts])], denyOut: ['0.0.0.0/0'] } : undefined;
+      let net = egress?.allow?.length ? { allowOut: [...new Set([...egress.allow, ...provisionHosts])], denyOut: ['0.0.0.0/0'] } : undefined;
+      // A rule works only for a host that allowOut names, and a name in allowOut needs the deny-all. With no egress
+      // limit, '*' (web traffic by name) and 0.0.0.0/0 (every other port and bare IPs) keep the rest of the internet
+      // open, because allow beats deny. With a limit the user's list stays exactly as it is; the core puts the key hosts in it.
+      if (rules) net = { ...(net ?? { allowOut: [...Object.keys(rules), '*', '0.0.0.0/0'], denyOut: ['0.0.0.0/0'] }), rules };
 
       // A create answer can be lost after the sandbox exists (dropped connection, truncated body).
       // The ccIdem label identifies OUR copy — ambiguous copies (forks share the labels) are
@@ -476,10 +585,10 @@ export function createProvider(env = process.env, deps = {}) {
         return match[0]?.id;
       };
 
-      let created, step = ttl, lastErr;
+      let created, step = ttl, lastErr, sent = false;
       // The fresh file read runs inside ctl before every credential-bearing POST, so a consent the
       // user pulled while this create waited on a retry or a queue slot stops the dispatch itself.
-      const stillConsented = () => { if (!consented()) throw new Error(`Consent for E2B was revoked while this create was queued.\nAdd ${CONSENT}=yes to ~/.config/cloudy-cloud/env, then call cloud_agent again.`); };
+      const stillConsented = () => { if (proxied) { if (!atProxy()) throw new Error(proxyOff().message); } else if (!consented()) throw new Error(`Consent for E2B was revoked while this create was queued.\nAdd ${CONSENT}=yes to ~/.config/cloudy-cloud/env, then call cloud_agent again.`); };
       for (const want of [ttl, ...TTL_LADDER.filter((s) => s < ttl)]) {
         all.deleteAt = new Date(t0 + want * 1000).toISOString(); // stamped from the rung, not the request
         for (let attempt = 0; ; attempt++) {
@@ -493,6 +602,7 @@ export function createProvider(env = process.env, deps = {}) {
             break;
           } catch (e) {
             lastErr = e;
+            sent ||= !e?.unsent;
             if (e?.name === 'AbortError' || signal?.aborted) {
               // The POST may have landed before its answer was lost: the sandbox our ccIdem labels
               // can exist. Recover it by that marker (fresh calls, never the aborted signal) and
@@ -503,6 +613,8 @@ export function createProvider(env = process.env, deps = {}) {
               }
               throw e?.name === 'AbortError' ? e : Object.assign(new Error('aborted'), { name: 'AbortError' });
             }
+            // No create got past the name lookup or the connection, so no sandbox can exist: the next provider may be used.
+            if (!sent) throw fail('provider_unreachable', e.message, { cause: e.unsent });
             if (e.code === 'ttl_capped') break; // plan caps the timeout: try the next rung
             if (e.e2bCode === 'idempotency_in_progress' && attempt < 3) { await sleep(3000); continue; }
             if (e.code === 'transient' || e.code === 'rate_limited' || e.e2bCode === 'idempotency_outcome_unknown') {
@@ -661,7 +773,11 @@ export function createProvider(env = process.env, deps = {}) {
       listMachines: `echo 'header = "X-API-Key: '"$E2B_API_KEY"'"' | curl -s -K - 'https://api.e2b.app/v2/sandboxes?metadata=purpose%3Dcloudy-cloud'`,
       noKeyFix: `E2B_API_KEY is not set.\nCreate a key at https://e2b.dev (dashboard -> API Keys), then add\nE2B_API_KEY=<the key> to ~/.config/cloudy-cloud/env.`,
       apiFix: `Check that the E2B API answers:\n  echo 'header = "X-API-Key: '"$E2B_API_KEY"'"' | curl -s -K - https://api.e2b.app/v2/sandboxes\n(the key goes to curl on stdin, never in argv — the expanded value must not reach a process list or log).`,
-      githubTokenHelp: `This adapter writes GH_TOKEN into the sandbox environment in plaintext.\nAdd GH_TOKEN=<a token with write access> and ${CONSENT}=yes to ~/.config/cloudy-cloud/env.`,
+      get githubTokenHelp() {
+        return atProxy() ? 'E2B\'s network proxy adds GH_TOKEN to requests to github.com and api.github.com; the sandbox holds a placeholder.\nAdd GH_TOKEN=<a token with write access> to ~/.config/cloudy-cloud/env.'
+          : `This adapter writes GH_TOKEN into the sandbox environment in plaintext.\nAdd GH_TOKEN=<a token with write access> and ${CONSENT}=yes to ~/.config/cloudy-cloud/env.`;
+      },
+      missingKey: (n) => missingKey(n).message,
       hostLabel: 'an E2B sandbox',
       coordinatorRefusal: 'Coordinators are not supported on the e2b provider (a sandbox has no Docker socket for sibling workers). Start workers directly from your own session with cloud_agent.',
     },
