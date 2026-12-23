@@ -45,7 +45,7 @@ export const capRefusal = (a) => `${capWhy(a)}, so agent ${a.id} takes no more m
 
 // What the result says when the cap ended the job. `saved` is savedText() of the last save, `s` that save.
 export function capText(a, s, saved) {
-  const pushed = s.push.sha ? `Pushed to ${a.branch} on origin, last commit ${s.push.sha.slice(0, 7)}.` : 'No commit was pushed, because the worker made none.';
+  const pushed = s.push.gone ? `The machine was already gone. Work that was pushed before is on ${a.branch} on origin.` : s.push.sha ? `Pushed to ${a.branch} on origin, last commit ${s.push.sha.slice(0, 7)}.` : 'No commit was pushed, because the worker made none.';
   if (!s.ok) {
     const shell = a.provider?.caps?.hasShell ? `run cloudycloud shell ${a.id} before then and push the work by hand` : 'the work that is only on that machine cannot be reached';
     return `${capWhy(a)}, but its last work could not be saved (${s.why}). Its machine is kept until ${new Date(a.capAt).toISOString()} and is deleted then.\nNext step: ${shell}, then ${nextBase(a, capTip(a, s.push))}.`;

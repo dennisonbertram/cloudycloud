@@ -435,7 +435,7 @@ async function endWork(a, ctx) {
     const again = cap ? now + (deadline - now) / 2 : deadline - LAST_SAVE_MS, told = a.unsaved;
     idleIn(a, ctx, (told || again <= Date.now() ? deadline : again) - Date.now());
     a.unsaved = s.why;
-    return { kept: true, push: s.push, note: told ? '' : cap ? capText(a, s) : `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then.\nNext step: call cloud_agent_message with agent_id ${a.id} and ask it to commit and push, then call cloud_agent_stop.` };
+    return { kept: true, push: s.push, note: told ? '' : cap ? capText(a, s) : `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then.\nNext step: ${a.status === 'failed' ? `this agent takes no messages; ${(a.provider ?? ctx.provider)?.caps?.hasShell ? `run cloudycloud shell ${a.id} and push the work by hand` : 'read the result above'}` : `call cloud_agent_message with agent_id ${a.id} and ask it to commit and push`}, then call cloud_agent_stop.` };
   }
   const saved = savedText(s);
   if (cap) return { push: s.push, note: capText(a, s, saved) };
