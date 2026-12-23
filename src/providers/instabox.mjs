@@ -3,7 +3,7 @@ import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, resolve } from 'node:path';
-import { createLimiter } from '../limits.mjs';
+import { createLimiter, neverReached } from '../limits.mjs';
 
 import { guide, guideObj, SECRET_HOSTS } from '../errors.mjs';
 const ARCHIVE_MS = 8 * 60 * 60_000; // backstop; agents are normally stopped sooner.
@@ -59,7 +59,7 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
     signal?.throwIfAborted(); // a stopped worker must not hold its machine for the rest of the wait
     const d = await (await call('GET')).json().catch(() => ({}));
     if (applied(d.proxy) && applied(d.guest)) return;
-    if (Date.now() >= deadline) throw Object.assign(new Error(`${guide('secret_not_applied', { id, seconds: timeoutMs / 1000 })}\n${SECRET_HELP} (not applied within ${timeoutMs / 1000} s)`), { local: true });
+    if (Date.now() >= deadline) throw Object.assign(new Error(`${guide('secret_not_applied', { id, seconds: timeoutMs / 1000 })}\n${SECRET_HELP} (not applied within ${timeoutMs / 1000} s)`), { local: true, code: 'machine_not_ready' });
   }
 }
 
@@ -386,16 +386,25 @@ export function createProvider(env, deps = {}) {
       const extra = kindName === 'gpu' ? { gpu: kind.gpu ?? 'l4' }
         : kindName === 'macos' ? { acceptMinimumLease: true, ...(kind.model && { model: kind.model }) } : undefined; // ponytail: macos `model` body field is a guess; unverified live
       const { Sandbox } = await loadSdk();
-      let sbx;
+      let sbx, maybeSent = false; // the SDK retries the create itself, so its last error says nothing about earlier attempts
+      const createFetch = async (url, init) => {
+        const creates = init?.method === 'POST' && /\/v1\/machines\/?$/.test(String(url));
+        try { const res = await fetchFn(url, init); maybeSent ||= creates; return res; }
+        catch (e) { maybeSent ||= creates && !neverReached(e); throw e; }
+      };
       try {
         const lifetime = neverSuspend ? { autoSuspendMs: 0 } : { archiveMs: ARCHIVE_MS };
         // Key order is part of the recorded request (golden files): named machines are the coordinator's, the rest are workers or images.
         sbx = await Sandbox.create(image, {
           ...(name ? { apiKey: key, name, ...(envs && { envs }), ...lifetime, metadata: labels } : { apiKey: key, envs, metadata: labels, ...lifetime }),
           ...(size && { vcpus: size.vcpus, memMiB: size.memMiB }),
-          fetch: withDeleteAfter(ttlSeconds, fetchFn, extra),
+          fetch: withDeleteAfter(ttlSeconds, createFetch, extra),
         });
-      } catch (e) { throw e?.code === 'no_capacity' || (kindName !== 'linux' && e?.status === 503 && !e.code) ? Object.assign(e, { code: 'machine_no_capacity' }) : normalize(e); }
+      } catch (e) {
+        if (maybeSent && neverReached(e)) throw Object.assign(e, { code: 'transient' }); // an earlier attempt may have created a machine
+        if (neverReached(e)) throw e;
+        throw e?.code === 'no_capacity' || (kindName !== 'linux' && e?.status === 503 && !e.code) ? Object.assign(e, { code: 'machine_no_capacity' }) : normalize(e);
+      }
       try {
         if (includeGithubToken || secrets.length) await attachSecrets(sbx.sandboxId, key, fetchFn, secrets, { ...deps.timing, includeGithubToken, signal });
       } catch (e) {
@@ -403,6 +412,7 @@ export function createProvider(env, deps = {}) {
         catch {
           throw Object.assign(new Error(`Instabox machine ${sbx.sandboxId} failed setup and cleanup could not be confirmed; refusing to use it or start another provider.`), { code: 'cleanup_unconfirmed', provider: 'instabox', machineId: sbx.sandboxId, allocated: true });
         }
+        if (e && typeof e === 'object') e.cleaned = true; // the machine is confirmed deleted
         throw e;
       }
       const sandbox = wrap(sbx, name, { retry, nameFromInfo: neverSuspend });

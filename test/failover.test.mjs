@@ -12,7 +12,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStartQueue } from '../src/limits.mjs';
 import { setGithub, createFakeProvider } from './fake-provider.mjs';
-import { runSubagent, waitAgents, listAgents, stopAgents, startQueue } from '../src/run-subagent.mjs';
+import { classifyCreateFailure } from '../src/create-routing.mjs';
+import { byPrice } from '../src/pricing.mjs';
+import { runSubagent, explainSubagent, resultAgent, waitAgents, listAgents, stopAgents, startQueue } from '../src/run-subagent.mjs';
 import { combine } from '../src/providers/index.mjs';
 
 const exec = promisify(execFile);
@@ -422,4 +424,171 @@ test('src/run-subagent.mjs keeps no ctx.provider.caps admission reads (capabilit
   const src = await readFile(new URL('../src/run-subagent.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /ctx\.provider\??\.caps/, 'ctx.provider(.?)caps read left');
   assert.doesNotMatch(src, /(?<![\w$.])provider\.caps/, 'bare provider.caps read left');
+});
+
+// ---- placement (docs/ROUTER.md: A2, B3, B4, C1, D3, D5) ----
+
+const notReady = (machine = 'm-1') => Object.assign(err('machine_not_ready', `Instabox did not apply the secrets to ${machine} in time.\nNext step: Retry cloud_agent.`), { cleaned: true });
+const unreachable = (code) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+const routeFor = async (x, id) => (await resultAgent({ agent_id: id }, x.deps)).structuredContent.route;
+
+test('create failures are classified by what is proven about the request', () => {
+  for (const code of ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED']) {
+    assert.equal(classifyCreateFailure(unreachable(code)), 'next', code);
+    assert.equal(classifyCreateFailure(err('network_error', 'x')), 'reconcile');
+    assert.equal(classifyCreateFailure(Object.assign(unreachable(code), { code: 'transient' })), 'reconcile', 'an adapter that marked the create uncertain wins');
+  }
+  for (const code of ['ECONNRESET', 'ETIMEDOUT']) assert.equal(classifyCreateFailure(unreachable(code)), 'reconcile', code);
+  assert.equal(classifyCreateFailure(new Error('getaddrinfo ENOTFOUND api')), 'reconcile', 'message text alone is not proof');
+  assert.equal(classifyCreateFailure(notReady()), 'next');
+  assert.equal(classifyCreateFailure(err('machine_not_ready', 'x')), undefined, 'without a confirmed deletion nothing is retried');
+});
+
+test('a provider that cannot be reached is skipped for the next one', async () => {
+  const { a, b, start, wait } = await setup();
+  a.create = async () => { throw unreachable('ECONNREFUSED'); };
+  assert.match(await wait([await start()]), /status: idle[^]*Started on b because a could not start it/);
+  assert.equal(b.log.create.length, 1);
+});
+
+test('a machine that never became ready is replaced once, on the next provider', async () => {
+  const x = await setup();
+  x.a.create = async () => { throw notReady(); };
+  const id = await x.start();
+  await x.wait([id]);
+  const route = await routeFor(x, id);
+  assert.equal(x.b.log.create.length, 1);
+  assert.deepEqual([route.provider, route.agent, route.model], ['b', 'claude', null]);
+  assert.deepEqual(route.tried.map((t) => [t.name, t.code]), [['a', 'machine_not_ready']]);
+  assert.match(route.reason, /Started on b because a could not start it/);
+});
+
+test('the only provider replaces a machine that never became ready once, then the job fails', async () => {
+  const x = await setup();
+  x.deps.providers = [x.a];
+  const create = x.a.create.bind(x.a);
+  let calls = 0;
+  x.a.create = async (o) => { if (++calls === 1) throw notReady(); return create(o); };
+  assert.match(await x.wait([await x.start()]), /status: idle/);
+  assert.equal(calls, 2);
+  x.a.create = async () => { throw notReady(`m-${++calls}`); };
+  calls = 0;
+  const r = await x.wait([await x.start()]);
+  assert.equal(calls, 2, 'one replacement in total');
+  assert.match(r, /status: failed[^]*already tried a replacement machine: a \(machine_not_ready\), a \(machine_not_ready\)/);
+  assert.match(r, /Next step: Retry cloud_agent/);
+});
+
+test('one replacement is the total across providers', async () => {
+  const { a, b, start, wait } = await setup();
+  let calls = 0;
+  a.create = b.create = async () => { calls++; throw notReady(`m-${calls}`); };
+  assert.match(await wait([await start()]), /Providers tried: a \(machine_not_ready[^]*b \(machine_not_ready/);
+  assert.equal(calls, 2);
+});
+
+test('a machine that is not ready and not confirmed deleted is never replaced', async () => {
+  const { a, b, start, wait } = await setup();
+  let calls = 0;
+  a.create = async () => { calls++; throw err('machine_not_ready', 'secrets not applied'); };
+  assert.match(await wait([await start()]), /status: failed/);
+  assert.equal(calls + b.log.create.length, 1);
+});
+
+test('stopping during the replacement create leaves no machine', async () => {
+  const x = await setup();
+  const create = x.b.create.bind(x.b);
+  let id, stopping;
+  x.a.create = async () => { throw notReady(); };
+  x.b.create = async (o) => { const s = await create(o); stopping = stopAgents({ agent_ids: [id] }, x.deps); return s; };
+  id = await x.start();
+  await x.wait([id]);
+  await stopping;
+  assert.equal(x.b.log.create.length, 1);
+  assert.equal(x.b.machines.size, 0);
+});
+
+test('stopping before the replacement create starts no second machine', async () => {
+  const x = await setup();
+  let id, stopping;
+  x.a.create = async () => { stopping = stopAgents({ agent_ids: [id] }, x.deps); throw notReady(); };
+  id = await x.start();
+  await x.wait([id]);
+  await stopping;
+  assert.equal(x.b.log.create.length, 0);
+});
+
+test('cheapest orders by known price and keeps the user order for the rest', () => {
+  const names = (list, size) => byPrice(list.map((name) => ({ name })), size).map((p) => p.name);
+  assert.deepEqual(names(['boat', 'instabox', 'e2b', 'microsandbox']), ['microsandbox', 'instabox', 'boat', 'e2b']);
+  assert.deepEqual(names(['self-hosted', 'microsandbox'], '8x16'), ['self-hosted', 'microsandbox']);
+});
+
+test('CLOUDY_CLOUD_ROUTE=cheapest starts on the cheaper provider and says so; the default keeps the order', async () => {
+  for (const [env, name] of [[{}, 'boat'], [{ CLOUDY_CLOUD_ROUTE: 'cheapest' }, 'instabox']]) {
+    const x = await setup({ env, a: createFakeProvider({ FAKE_API_KEY: 'k' }, { name: 'boat' }), b: createFakeProvider({ FAKE_API_KEY: 'k' }, { name: 'instabox' }) });
+    const id = await x.start();
+    await x.wait([id]);
+    const route = await routeFor(x, id);
+    assert.equal(route.provider, name);
+    assert.equal(/hourly price/.test(route.reason), name === 'instabox');
+  }
+});
+
+test('cheapest never moves a job to a weaker credential mode', async () => {
+  const x = await setup({ env: { CLOUDY_CLOUD_ROUTE: 'cheapest' }, a: createFakeProvider({ FAKE_API_KEY: 'k' }, { name: 'instabox' }),
+    b: createFakeProvider({ FAKE_API_KEY: 'k' }, { name: 'self-hosted', hasProxySecrets: false, hasConsentedSecrets: true }) });
+  const id = await x.start();
+  await x.wait([id]);
+  const route = await routeFor(x, id);
+  assert.equal(route.provider, 'instabox');
+  assert.match(route.skipped.find((s) => s.name === 'self-hosted').why, /different credential model/);
+  assert.equal(x.b.log.create.length, 0);
+});
+
+test('an unknown route or machine cap is refused with a next step and without echoing the value', async () => {
+  for (const key of ['CLOUDY_CLOUD_ROUTE', 'CLOUDY_CLOUD_MAX_MACHINES']) {
+    const x = await setup({ env: { [key]: 'sk-pasted-by-mistake' } });
+    const r = await runSubagent({ description: 'd', prompt: 'hi' }, x.deps);
+    assert.equal(r.isError, true);
+    assert.match(x.text(r), new RegExp(`${key}[^]*\\nNext step: set ${key}`));
+    assert.doesNotMatch(x.text(r), /sk-pasted/);
+  }
+});
+
+test('CLOUDY_CLOUD_MAX_MACHINES makes the next job wait until a machine is gone', async () => {
+  const x = await setup({ env: { CLOUDY_CLOUD_MAX_MACHINES: '1' } });
+  x.deps.queue = startQueue(x.deps.env, x.a, () => x.deps.open.values(), { softPollMs: 20 });
+  const first = await x.start();
+  await x.wait([first]);
+  const second = await x.start();
+  for (let i = 0; i < 500 && !x.deps.queue.reason(x.deps.open.get(second)); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.match(x.text(await listAgents({}, x.deps)), /1 of 1 machines in use; cap set by CLOUDY_CLOUD_MAX_MACHINES/);
+  assert.equal(x.a.log.create.length, 1);
+  await stopAgents({ agent_ids: [first] }, x.deps);
+  assert.match(await x.wait([second]), /status: idle/);
+  assert.equal(x.a.log.create.length, 2);
+});
+
+test('explain gives the credential reason of every rejected provider, creates nothing and shows no key', async () => {
+  const x = await setup({ env: { CLOUDY_CLOUD_PROXY_SECRETS: undefined } });
+  const { structuredContent: v } = await explainSubagent({ description: 'd', prompt: 'hi' }, x.deps);
+  assert.equal(v.status, 'ineligible');
+  assert.deepEqual(v.rejected_providers.map((p) => p.name), ['a', 'b']);
+  for (const p of v.rejected_providers) assert.match(p.reason, /ANTHROPIC_API_KEY is set as a real value/);
+  assert.ok(!JSON.stringify(v).includes(SECRET));
+  assert.equal(x.a.log.create.length + x.b.log.create.length, 0);
+  // One provider without its own key is rejected; the other stays eligible.
+  const y = await setup();
+  y.a.keyName = 'INSTABOX_API_KEY';
+  const w = (await explainSubagent({ description: 'd', prompt: 'hi' }, y.deps)).structuredContent;
+  assert.deepEqual(w.eligible_providers.map((p) => p.name), ['b']);
+  assert.match(w.rejected_providers[0].reason, /INSTABOX_API_KEY is not set/);
+});
+
+test('every provider keeps its reason when a filter rejects them all', async () => {
+  const x = await setup({ env: { CLOUDY_CLOUD_EGRESS_ALLOW: 'example.com' } });
+  const v = (await explainSubagent({ description: 'd', prompt: 'hi' }, x.deps)).structuredContent;
+  assert.deepEqual(v.rejected_providers.map((p) => p.name), ['a', 'b']);
+  for (const p of v.rejected_providers) assert.match(p.reason, new RegExp(`provider ${p.name} cannot limit where a machine connects`));
 });
