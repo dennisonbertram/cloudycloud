@@ -48,7 +48,9 @@ const FIELDS = {
   machine_s: (v) => opt(v, n), machine_usd: (v) => opt(v, n), model_usd: (v) => opt(v, n),
   owner: (v) => opt(v, str(NAME)), pid: n, claim: (v) => opt(v, str(/^[0-9a-f]{64}$/)),
 };
-const valid = (r) => !!r && typeof r === 'object' && Object.keys(r).length === Object.keys(FIELDS).length && Object.entries(FIELDS).every(([k, ok]) => k in r && ok(r[k]));
+// Written only when the job moved to a replacement machine after a loss.
+const CONTINUED = (c) => str(CODE)(c?.reason) && str(SHA)(c.sha) && Object.keys(c).length === 2;
+const valid = (r) => !!r && typeof r === 'object' && Object.keys(r).length === Object.keys(FIELDS).length + ('continued' in r) && (!('continued' in r) || CONTINUED(r.continued)) && Object.entries(FIELDS).every(([k, ok]) => k in r && ok(r[k]));
 
 // Machine seconds and estimated cost up to now (or to the confirmed deletion). null = unknown.
 export function machineCost(r, { now = Date.now(), alive = alivePid } = {}) {
@@ -147,6 +149,7 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
         created: prior?.created ?? now(), started: null, ended: null, start_ms: prior?.start_ms ?? null, outcome: 'running', reason: null, check: prior?.check ?? null,
         placements: prior?.placements ?? [], usd_per_hour: null, deleted: null, prior_s: carried ? carried.s : 0, prior_usd: carried ? carried.usd : 0,
         machine_s: null, machine_usd: null, model_usd: prior ? prior.model_usd : 0, owner: name(owner), pid: process.pid, claim: claim ?? prior?.claim ?? null,
+        ...(prior?.continued && { continued: prior.continued }),
       };
       const counted = new WeakSet();
       // Claude Code's total_cost_usd is the running total of its session (a resumed run includes the runs before it), so
@@ -160,7 +163,7 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
         r.usd_per_hour = pricePerHour({ provider: r.provider, machine: r.machine, size: r.size });
       };
       const note = () => {
-        r.base_sha = SHA.test(a.sha ?? '') ? a.sha : r.base_sha;
+        if (!r.continued || !r.base_sha) r.base_sha = SHA.test(a.sha ?? '') ? a.sha : r.base_sha;
         save(r);
       };
       const deleted = safe(() => { if (r.started !== null && r.deleted === null) { r.deleted = now(); note(); } });
@@ -191,10 +194,17 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
           } else if (e.type !== 'agent') return;
           note();
         }),
+        // The machine is confirmed gone and one replacement follows: what it cost moves to the job's earlier machines.
+        continued: safe(({ sha, pushed }) => {
+          deleted();
+          const spent = machineCost(r);
+          Object.assign(r, { prior_s: spent.s, prior_usd: spent.usd, started: null, deleted: null, usd_per_hour: null, continued: { reason: 'machine_gone', sha }, ...(pushed && { pushed_sha: sha }) });
+          note();
+        }),
         reason: safe((error) => { const c = str(CODE)(error?.code) ? error.code : classify(error?.message); r.reason = c === 'unknown' ? 'start_failed' : c; }),
         turn: safe((result) => {
-          r.outcome = result.cancelled ? 'stopped' : result.gone ? 'lost' : result.error ? 'failed' : 'done';
-          r.reason = result.cancelled ? 'cancelled' : result.gone ? 'machine_gone' : result.error ? r.reason ?? 'turn_failed' : null;
+          r.outcome = result.cancelled ? 'stopped' : result.unconfirmed ? 'unknown' : result.gone ? 'lost' : result.error ? 'failed' : 'done';
+          r.reason = result.cancelled ? 'cancelled' : result.unconfirmed ? 'loss_unconfirmed' : result.gone ? 'machine_gone' : result.error ? r.reason ?? 'turn_failed' : null;
           r.ended = now();
           if (SHA.test(result.checkpointSha ?? '')) r.pushed_sha = result.checkpointSha;
           // Only the outcome: a.check and result.check.command hold the command, which is never written.
@@ -227,6 +237,8 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
 // The outcome as shown: a job still marked running whose process is gone is not running.
 export const shownOutcome = (r, alive = alivePid) => (r.outcome === 'running' && !alive(r.pid) ? 'unknown (its session ended)' : r.outcome);
 
+const continuedLine = (c) => `continued once on a new machine (${c.reason}) from commit ${c.sha}`;
+
 // cloud_agent_result for an agent that is not open in this session.
 export function jobText(r, { now = Date.now(), alive = alivePid } = {}) {
   const m = machineCost(r, { now, alive });
@@ -235,6 +247,7 @@ export function jobText(r, { now = Date.now(), alive = alivePid } = {}) {
     `status: ${shownOutcome(r, alive)}${r.reason ? ` (${r.reason})` : ''}, from the job file; the agent is not open in this session`,
     `branch: ${r.branch}`,
     `pushed commit: ${r.pushed_sha ?? 'none confirmed'}`,
+    ...(r.continued ? [continuedLine(r.continued)] : []),
     `check: ${r.check ? `${r.check.status}${r.check.sha ? ` at ${r.check.sha}` : ''}, ${r.check.rounds} rounds` : 'none'}`,
     costText(m.usd, r.model_usd, r.deleted === null),
     'The reply text is not kept on this computer.',
@@ -296,6 +309,7 @@ export function jobsCommand(argv, { env = process.env, now = Date.now, alive = a
     `agent ${j.agent}${j.profile ? `, profile ${j.profile}` : ''}, model ${j.model ?? 'default'}, machine ${j.machine}${j.size ? ` ${j.size}` : ''}`,
     `base ${j.base_sha ?? 'unknown'}, pushed ${j.pushed_sha ?? 'none confirmed'}`,
     `check ${j.check ? `${j.check.status}, ${j.check.rounds} rounds` : 'none'}; machine time ${secs(j.machine_s)}; start ${j.start_ms === null ? 'unknown' : secs(j.start_ms / 1000)}`,
+    ...(j.continued ? [continuedLine(j.continued)] : []),
     `starts: ${j.placements.map((p) => `${p.provider} ${p.code} ${secs(p.ms / 1000)}`).join(', ') || 'none'}`,
   ]) : [];
   return {
