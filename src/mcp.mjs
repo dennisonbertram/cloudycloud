@@ -292,6 +292,7 @@ export function buildServer(deps) {
   deps.tasks ??= new Map();
   sharedQueue(deps);
   deps.literals ??= new Set(); // tokens to redact, added when an agent starts and needed by every later call
+  deps.closed ??= new Map(); // results of agents this server stopped by itself
   deps.stoppedBranches ??= new Map(); // branches of stopped agents, for the not-open error of a later call
   const server = new Server({ name: 'cloud', version: packageVersion }, { capabilities: { tools: {}, extensions: { [TASKS_EXTENSION]: {}, [CONDITIONAL_STOP_EXTENSION]: { workspaceProbe: true } } } });
   server.setRequestHandler('tools/list', async () => ({ tools }));

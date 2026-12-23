@@ -48,7 +48,9 @@ const FIELDS = {
   machine_s: (v) => opt(v, n), machine_usd: (v) => opt(v, n), model_usd: (v) => opt(v, n),
   owner: (v) => opt(v, str(NAME)), pid: n, claim: (v) => opt(v, str(/^[0-9a-f]{64}$/)),
 };
-const valid = (r) => !!r && typeof r === 'object' && Object.keys(r).length === Object.keys(FIELDS).length && Object.entries(FIELDS).every(([k, ok]) => k in r && ok(r[k]));
+// Not in every record: where uncommitted edits were saved.
+const EXTRA = { rescue: (v) => str(NAME)(v?.branch) && str(SHA)(v.sha) && Object.keys(v).length === 2 };
+const valid = (r) => !!r && typeof r === 'object' && Object.keys(r).every((k) => k in FIELDS || EXTRA[k]?.(r[k])) && Object.entries(FIELDS).every(([k, ok]) => k in r && ok(r[k]));
 
 // Machine seconds and estimated cost up to now (or to the confirmed deletion). null = unknown.
 export function machineCost(r, { now = Date.now(), alive = alivePid } = {}) {
@@ -146,7 +148,7 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
         provider: null, agent: a.profile?.harness ?? 'claude', profile: name(a.profile?.name), model: name(a.profile?.model ?? a.model), size: name(a.size?.label), machine: name(a.kind?.label) ?? 'linux',
         created: prior?.created ?? now(), started: null, ended: null, start_ms: prior?.start_ms ?? null, outcome: 'running', reason: null, check: prior?.check ?? null,
         placements: prior?.placements ?? [], usd_per_hour: null, deleted: null, prior_s: carried ? carried.s : 0, prior_usd: carried ? carried.usd : 0,
-        machine_s: null, machine_usd: null, model_usd: prior ? prior.model_usd : 0, owner: name(owner), pid: process.pid, claim: claim ?? prior?.claim ?? null,
+        machine_s: null, machine_usd: null, model_usd: prior ? prior.model_usd : 0, ...(prior?.rescue && { rescue: prior.rescue }), owner: name(owner), pid: process.pid, claim: claim ?? prior?.claim ?? null,
       };
       const counted = new WeakSet();
       // Claude Code's total_cost_usd is the running total of its session (a resumed run includes the runs before it), so
@@ -203,6 +205,7 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
           if (result.gone) deleted();
           note();
         }),
+        rescued: safe(({ branch, sha }) => { r.rescue = { branch, sha }; note(); }),
         // Takes this harness run's figure once and returns the result's cost line. Only Claude Code on its own
         // models reports a true cost; one run without it makes the job's model cost unknown.
         costLine: safe((progress) => {
@@ -235,10 +238,11 @@ export function jobText(r, { now = Date.now(), alive = alivePid } = {}) {
     `status: ${shownOutcome(r, alive)}${r.reason ? ` (${r.reason})` : ''}, from the job file; the agent is not open in this session`,
     `branch: ${r.branch}`,
     `pushed commit: ${r.pushed_sha ?? 'none confirmed'}`,
+    ...(r.rescue ? [`uncommitted edits: saved to origin ${r.rescue.branch} at ${r.rescue.sha}`] : []),
     `check: ${r.check ? `${r.check.status}${r.check.sha ? ` at ${r.check.sha}` : ''}, ${r.check.rounds} rounds` : 'none'}`,
     costText(m.usd, r.model_usd, r.deleted === null),
     'The reply text is not kept on this computer.',
-    `Next step: git fetch origin ${r.branch}`,
+    `Next step: git fetch origin ${r.branch}${r.rescue ? ` ${r.rescue.branch}` : ''}`,
   ].join('\n');
 }
 

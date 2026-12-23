@@ -31,6 +31,7 @@ import { checkArgs, checkText, runCheck } from './check.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
 import { classifyCreateFailure, reconcileCreate, routeOf, secureAdopted } from './create-routing.mjs';
 import { byPrice, routeMode } from './pricing.mjs';
+import { saveWork, savedText } from './rescue.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
 
 const run = promisify(execFile);
@@ -50,6 +51,7 @@ const NO_ORIGIN = guide('no_origin');
 // A real key was about to go to a machine whose provider keeps keys off machines.
 export const refused = (name) => Object.assign(new Error(`${name} is set as a real value, not as a proxy secret.\n${guide('key_on_machine_refused')}`), { code: 'key_on_machine_refused', credentialRefusal: true });
 const IDLE_MS = 60 * 60_000;
+const LAST_SAVE_MS = 10 * 60_000; // before the deadline of a machine kept with unsaved work: the last try to save it
 const SETUP_MS = 120_000;
 const WAIT_DEFAULT_S = 600;
 const WAIT_MAX_S = 1500;
@@ -204,6 +206,7 @@ const ctxOf = (deps, tool) => {
   deps.tasks ??= new Map();
   sharedQueue(deps);
   deps.literals ??= new Set();
+  deps.closed ??= new Map(); // id -> { state, text, note, reported } of the last 500 agents this server closed by itself with something to tell
   deps.stoppedBranches ??= new Map(); // id -> branch of the last 500 stopped agents, for the not-open error
   return { ...deps, env: deps.env ?? process.env, ...helpers(deps.env ?? process.env, deps.literals, deps.provider?.keyName, tool) };
 };
@@ -229,7 +232,7 @@ const addStartupTiming = (a, phase, durationMs, status = 'complete') => {
 const finishStartupTimings = (a) => {
   for (const phase of STARTUP_PHASES) if (!a.startupTimings?.[phase]) endStartupTiming(a, phase, 'unavailable', null);
 };
-const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.providers && { route: routeOf(a, harnessOf(a)) }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...(a.result?.check && { check: a.result.check }), ...extra });
+const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.providers && { route: routeOf(a, harnessOf(a)) }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...(a.result?.check && { check: a.result.check }), ...(a.rescue && { rescue: a.rescue }), ...extra });
 const remoteWorkspace = (a) => `${a.home}/repo${a.workspaceRel ? `/${a.workspaceRel.split(/[\\/]/).join('/')}` : ''}`;
 const harnessOf = (a) => a.profile?.harness ?? 'claude'; // 'claude' | 'pi' | 'omp' | 'codex' | 'opencode'
 const PROGRESS = { claude: createProgress, pi: createPiProgress, omp: createOmpProgress, codex: createCodexProgress, opencode: createOpencodeProgress };
@@ -360,7 +363,7 @@ async function stop(a, open, gone) {
       a.createAttempt = undefined;
     }
     if (a.createAttempt) throw new Error(`Machine creation for agent ${a.id} is still unresolved.`);
-    if (a.sandbox) {
+    if (a.sandbox && !a.machineDeleted) {
       try { await a.sandbox.kill(); }
       catch (e) {
         if (e?.code !== 'not_found' && e?.status !== 404) throw e;
@@ -399,11 +402,55 @@ function armIdle(a, ctx) {
   clearTimeout(a.idleTimer);
   if (a.stopPending || a.status === 'stopped') return;
   a.idleSince = Date.now();
+  idleIn(a, ctx, ctx.idleMs ?? IDLE_MS);
+}
+
+function idleIn(a, ctx, ms) {
+  clearTimeout(a.idleTimer);
   a.idleTimer = setTimeout(() => {
     log(`agent ${a.id} idle, stopping`);
-    stop(a, ctx.open, ctx.stoppedBranches).catch((e) => log(`idle stop failed for ${a.id}: ${ctx.scrub(e?.message)}`));
-  }, ctx.idleMs ?? IDLE_MS);
+    idleStop(a, ctx).catch((e) => log(`idle stop failed for ${a.id}: ${ctx.scrub(e?.message)}`));
+  }, Math.min(Math.max(ms, 0), 2 ** 31 - 1));
   a.idleTimer.unref?.();
+}
+
+// Stops an idle agent once its work is safe. When it cannot be saved the machine is kept: one more try shortly before the
+// machine's deadline, then the deadline ends it. A message or a stop that arrives meanwhile wins.
+async function idleStop(a, ctx) {
+  const turn = a.turn, deadline = a.deleteAt ? new Date(a.deleteAt).getTime() : Date.now() + IDLE_MS;
+  const why = `The agent was idle for ${Math.round((ctx.idleMs ?? IDLE_MS) / 60_000)} minutes`;
+  let note = '';
+  if (a.sandbox && !a.machineDeleted && Date.now() < deadline) {
+    a.saving = saveWork(a, ctx, { push: safetyPush, gone: goneProblem });
+    const s = await a.saving;
+    a.saving = undefined;
+    if (s.rescue) { a.rescue = s.rescue; a.job?.rescued(s.rescue); }
+    if (a.turn !== turn || a.stopPending || a.status === 'stopped') return;
+    await keepCheckpoint(a, ctx, s.push);
+    if (a.turn !== turn || a.stopPending || a.status === 'stopped') return;
+    if (!s.ok) {
+      const again = deadline - LAST_SAVE_MS;
+      idleIn(a, ctx, (a.unsaved || again <= Date.now() ? deadline : again) - Date.now());
+      if (!a.unsaved) tell(a, ctx, `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then.\nNext step: call cloud_agent_message with agent_id ${a.id} and ask it to commit and push, then call cloud_agent_stop.`);
+      a.unsaved = s.why;
+      return;
+    }
+    if (savedText(s)) note = `${why}, so it was stopped and its machine deleted.\n${savedText(s)}\nNext step: ${s.rescue ? `git fetch origin ${s.rescue.branch}, or call cloud_agent with base "${s.rescue.branch}" to continue from it` : 'call cloud_agent again if those files are still needed'}.`;
+  } else if (a.unsaved && !a.machineDeleted) note = `The machine reached its deadline at ${iso(deadline)} and was deleted. Its unsaved work is lost, because it could not be saved (${a.unsaved}).\nNext step: git fetch origin ${a.branch} for the work that was pushed.`;
+  if (note) { tell(a, ctx, note); close(a, ctx, note); }
+  await stop(a, ctx.open, ctx.stoppedBranches);
+}
+
+// Adds a note to the agent's latest result, so the next cloud_agent_wait or cloud_agent_result shows it.
+function tell(a, ctx, note) {
+  a.result = { ...a.result, text: `${a.result?.text ?? ''}\n\n${ctx.scrub(note)}`, reported: false };
+  a.emit?.({ type: 'progress', text: note });
+}
+
+// Keeps the result of an agent that this server is about to stop by itself.
+function close(a, ctx, note) {
+  if (ctx.closed.size >= 500) ctx.closed.delete(ctx.closed.keys().next().value);
+  ctx.closed.set(a.id, { state: lifecycle(a, { status: 'stopped' }), text: a.result.text, note: ctx.scrub(note), description: a.description });
 }
 
 // After a turn: push whatever the agent committed (never commits for it) and report what is left.
@@ -1323,6 +1370,8 @@ async function work(a, message, first, ctx, t) {
       try { await a.setupPromise; }
       finally { a.setupPromise = undefined; }
     }
+    if (a.saving) await a.saving; // an idle save reads the files this turn is about to change
+    a.unsaved = undefined;
     if (a.stopPending || a.status === 'stopped') return;
     a.status = 'running';
     a.emit?.({ type: 'status', status: 'running' });
@@ -1392,7 +1441,7 @@ async function work(a, message, first, ctx, t) {
   // A first-turn failure can make the conversation unusable before it can report
   // a session ID. Keep the sandbox when safetyPush found dirty or unconfirmed
   // state; the user can inspect it or explicitly stop it.
-  if (dead && !r.preserve_worker) await a.sandbox?.kill().then(() => a.job?.deleted()).catch(() => {});
+  if (dead && !r.preserve_worker) await a.sandbox?.kill().then(() => { a.machineDeleted = true; a.job?.deleted(); }).catch(() => {});
   armIdle(a, ctx);
   wake(a);
 }
@@ -1841,7 +1890,7 @@ export async function messageAgent({ agent_id: id, message } = {}, deps) {
   const { fail, ok } = ctx;
   if (typeof message !== 'string' || !message) return fail('message is required');
   const a = typeof id === 'string' ? ctx.open.get(id) : undefined;
-  if (!a) return fail(guide('agent_gone', { id }));
+  if (!a) return fail(ctx.closed.get(id)?.note ?? guide('agent_gone', { id }));
   if (a.stopPending) return fail(`Agent ${id} is stopping because its sandbox deletion has not been confirmed. Retry cloud_agent_stop before sending another message.`);
   if (active(a)) return fail(guide('agent_busy', { id }));
   if (a.status === 'failed') return fail(guide('agent_failed', { id }));
@@ -1877,6 +1926,13 @@ export async function waitAgents(args = {}, deps) {
   const states = [];
   const parts = ids.map((id, i) => {
     const a = agents[i];
+    const c = (!a || a.status === 'stopped') && ctx.closed.get(id);
+    if (c) {
+      const again = c.reported;
+      c.reported = true;
+      states.push({ ...c.state, reported: true });
+      return `## ${id}${c.description ? ` (${c.description})` : ''}\nstatus: stopped\n${again ? 'result already delivered; call cloud_agent_result to read it again' : c.text}`;
+    }
     if (!a || a.status === 'stopped') { states.push({ status: 'stopped', agent_id: id, message: 'Not open (stopped, idle for 60 minutes, or never existed).' }); return `## ${id}\nstatus: stopped\nNot open (stopped, idle for 60 minutes, or never existed).`; }
     const head = `## ${id}${a.description ? ` (${a.description})` : ''}\nstatus: ${a.status}`;
     if (active(a) || !a.result) { states.push(lifecycle(a)); return a.status === 'queued' ? `${head}\n${queuedText(a, ctx.queue)}` : head; }
@@ -1927,6 +1983,8 @@ export async function resultAgent(args = {}, deps) {
   const ctx = ctxOf(deps, 'cloud_agent_result');
   const id = idList(args)[0];
   const a = typeof id === 'string' ? ctx.open.get(id) : undefined;
+  const c = (!a || a.status === 'stopped') && ctx.closed.get(id);
+  if (c) return ctx.ok(`(status stopped)\n${c.text}`, c.state);
   const saved = (!a || a.status === 'stopped') && ctx.jobs?.read(id);
   if (saved) return ctx.ok(jobText(saved), { status: shownOutcome(saved), agent_id: id, branch: saved.branch, ...(saved.provider && { provider: saved.provider }) });
   if (!a || a.status === 'stopped') return ctx.fail(guide('agent_gone', { id, branch: a?.branch ?? ctx.stoppedBranches?.get(id) }));
@@ -1949,7 +2007,9 @@ export async function listAgents(args, deps) {
     }
     return tail(fleet.text, { agents: fleet.agents, scope: 'provider', provider_errors: fleet.providerErrors.map((error) => ({ provider: error?.provider ?? null, code: error?.code ?? 'provider_list_failed', message: ctx.scrub(error?.message ?? error) })) });
   }
-  if (!open.size) return tail('No agents.', { agents: [] });
+  const ended = [...ctx.closed].filter(([id]) => !open.has(id)).slice(-20).map(([id, c]) => ({ id, ...c }));
+  const endedText = ended.map((c) => `${c.id}  stopped  ${c.description}\n    ${c.note.replaceAll('\n', '\n    ')}`);
+  if (!open.size) return tail(endedText.join('\n') || 'No agents.', { agents: ended.map((c) => c.state) });
   const usage = await usageOf([...open.values()], ctx);
   const seg = (a) => usage.get(a) ?? '';
   const agents = [...open.values()];
@@ -1957,7 +2017,8 @@ export async function listAgents(args, deps) {
     `${a.id}  ${a.status}${a.profile ? `  profile ${a.profile.name}` : ''}${a.kind.name !== 'linux' ? `  machine ${a.kind.label}` : ''}${a.role === 'coordinator' ? '  role coordinator' : ''}${a.provider?.name ? `  provider ${a.provider.name}` : ''}  idle ${active(a) ? 0 : Math.floor((Date.now() - a.idleSince) / 60_000)} min${a.deleteAt ? `  deleted at ${new Date(a.deleteAt).toISOString()}` : ''}${seg(a)}  ${a.description}` +
     (hasMcp(a) ? `\n    mcp ${Object.keys(a.mcp.servers).join(', ')}` : '') +
     (a.turn?.progress.model || a.profile ? `\n    ${modelLine(a.turn?.progress ?? { model: '' }, a.profile && { model: a.profile.model, host: profileHost(a.profile), name: a.profile.name })}` : '') +
-    (a.turn ? `\n    ${a.turn.id}: ${statusOf(a.turn, ctx)}` : ''))).join('\n'), ...(spend ? [spend] : [])].join('\n'), { agents: agents.map((a) => lifecycle(a, { description: a.description })) });
+    (a.rescue ? `\n    uncommitted edits saved to origin ${a.rescue.branch} at ${a.rescue.sha.slice(0, 7)}` : '') +
+    (a.turn ? `\n    ${a.turn.id}: ${statusOf(a.turn, ctx)}` : ''))).join('\n'), ...endedText, ...(spend ? [spend] : [])].join('\n'), { agents: [...agents.map((a) => lifecycle(a, { description: a.description })), ...ended.map((c) => c.state)] });
 }
 
 // Usage segment per running or idle agent, placed before the description. Never throws; a failure reads "usage n/a (unavailable)", slowness "(timeout)", no samples "(none yet)".
@@ -1989,6 +2050,24 @@ async function usageOf(agents, { provider, usageBudgetMs = 3000 }) {
   return new Map(out); // snapshot: a read that finishes after the budget cannot change the output
 }
 
+// A command-level not_found can also mean "not ready" (Boat maps sandbox_not_ready to it): only an
+// independent provider lookup that reports the machine gone authorizes deletion. Returns why not, or undefined.
+async function goneProblem(a, ctx) {
+  let confirm;
+  try { await (a.provider ?? ctx.provider).connect(a.sandbox.id); }
+  catch (e) { confirm = e; }
+  if (confirm === undefined) return 'the workspace could not be inspected, but the provider still reaches the machine — it is not confirmed gone';
+  if (confirm?.code === 'not_found' && !confirm.foreign && !confirm.exists) return undefined;
+  return `the machine state could not be confirmed (${ctx.scrub(confirm?.message)})`;
+}
+
+// A push after the turn ended can carry a commit the turn result did not know about: the recovery state must name it.
+async function keepCheckpoint(a, ctx, push) {
+  if (!push?.sha || a.role !== 'worker' || a.recoveryRecord?.checkpointSha === push.sha) return;
+  try { await saveWorkerCheckpoint(a, ctx, push.sha); }
+  catch (e) { log('recheck checkpoint could not be saved:', ctx.scrub(e?.message)); }
+}
+
 // Conditional stop rechecks the live workspace before deleting: the turn-idle guard cannot see work
 // added after the result was collected (e.g. through cloudy-cloud shell). The check pushes any new
 // commit to the agent's branch (safetyPush does), and flags uncommitted files plus repository state
@@ -1997,20 +2076,10 @@ async function recheckWorkspace(a, ctx) {
   if (!a.sandbox) return { safe: false, detail: 'the worker has no live machine to inspect' };
   const check = await safetyPush(a, ctx);
   if (check.gone) {
-    // A command-level not_found can also mean "not ready" (Boat maps sandbox_not_ready to it): only an
-    // independent provider lookup that reports the machine gone authorizes deletion.
-    let confirm;
-    try { await (a.provider ?? ctx.provider).connect(a.sandbox.id); }
-    catch (e) { confirm = e; }
-    if (confirm === undefined) return { safe: false, detail: 'the workspace could not be inspected, but the provider still reaches the machine — it is not confirmed gone', check };
-    if (confirm?.code === 'not_found' && !confirm.foreign && !confirm.exists) return { safe: true, check };
-    return { safe: false, detail: `the machine state could not be confirmed (${ctx.scrub(confirm?.message)})`, check };
+    const detail = await goneProblem(a, ctx);
+    return detail ? { safe: false, detail, check } : { safe: true, check };
   }
-  if (check?.sha && a.role === 'worker' && a.recoveryRecord?.checkpointSha !== check.sha) {
-    // The recheck pushed a commit the turn result did not know about: the cached recovery state must name it.
-    try { await saveWorkerCheckpoint(a, ctx, check.sha); }
-    catch (e) { log('recheck checkpoint could not be saved:', ctx.scrub(e?.message)); }
-  }
+  await keepCheckpoint(a, ctx, check);
   if (check.error || check.failed || check.preserve_worker !== false || check.workspace_dirty !== false) {
     return { safe: false, detail: check.where ?? 'the workspace could not be verified', check };
   }
