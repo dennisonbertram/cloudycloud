@@ -151,3 +151,15 @@ test('a failed check is recorded as failed', async () => {
   assert.deepEqual(deps.jobs.read(id).check, { status: 'failed', sha: check.sha, rounds: 0 });
   await f.stop(deps, id);
 });
+
+test('model cost keeps the latest total of each session and sums different sessions', async () => {
+  const f = await setup();
+  const h = createJobs(f.env).track({ id: 'eeeeeeee', branch: 'cloudy-cloud/eeeeeeee' });
+  const run = (session_id, total_cost_usd) => h.costLine({ final: { session_id, total_cost_usd } });
+  assert.match(run('s1', 0.0085), /model \$0\.0085/);
+  assert.match(run('s1', 0.0095), /model \$0\.0095/);
+  assert.match(run('s2', 0.02), /model \$0\.0295/);
+  assert.match(run('s1', 0.0105), /model \$0\.0305/);
+  assert.match(run('s1', undefined), /model unknown/);
+  assert.match(run('s1', 0.0115), /model unknown/);
+});

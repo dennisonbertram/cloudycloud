@@ -242,7 +242,7 @@ Lists Cloudy Cloud machines from the configured providers and can delete one or 
 
 `cloudycloud jobs [--since 7d] [--repo OWNER/NAME] [--json] [ID]` lists the jobs recorded on this computer, newest first: repository, provider, outcome and reason code, branch, duration and cost. The totals say how many jobs they cover and how many have an unknown cost. For each provider it shows the number of jobs, the starts that succeeded of the starts tried, and the median start time with its sample size. With an ID it shows one job in detail.
 
-A job marked running whose session is gone shows as `unknown (its session ended)`. Machine cost is an estimate from the Instabox unit prices, from the machine's start to its confirmed deletion; a provider or machine with no known price reads `unknown`. Model cost is counted only for Claude Code on its own models, over every turn; otherwise it reads `unknown`.
+A job marked running whose session is gone shows as `unknown (its session ended)`. Machine cost is an estimate from the Instabox unit prices, from the machine's start to its confirmed deletion; a provider or machine with no known price reads `unknown`. Model cost is counted only for Claude Code on its own models, over every turn; otherwise it reads `unknown`. Claude Code reports a running total for its session, so the latest total of each session counts once.
 
 ### cloudycloud protect
 

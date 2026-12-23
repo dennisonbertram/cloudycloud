@@ -148,6 +148,9 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
         machine_s: null, machine_usd: null, model_usd: prior ? prior.model_usd : 0, owner: name(owner), pid: process.pid, claim: claim ?? prior?.claim ?? null,
       };
       const counted = new WeakSet();
+      // Claude Code's total_cost_usd is the running total of its session (a resumed run includes the runs before it), so
+      // the latest figure of each session counts, plus what earlier machines of this job had already recorded.
+      const sessions = new Map(), priorModelUsd = r.model_usd;
       let attemptAt = null;
       const safe = (fn) => (...args) => { try { return fn(...args); } catch { return undefined; } };
       const started = (provider, at) => {
@@ -199,13 +202,16 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
           if (result.gone) deleted();
           note();
         }),
-        // Adds this harness run's model cost once and returns the result's cost line. Only Claude Code on its own
+        // Takes this harness run's figure once and returns the result's cost line. Only Claude Code on its own
         // models reports a true cost; one run without it makes the job's model cost unknown.
         costLine: safe((progress) => {
           if (!counted.has(progress)) {
             counted.add(progress);
             const cost = r.agent === 'claude' && !a.profile ? progress.final?.total_cost_usd : undefined;
-            r.model_usd = r.model_usd !== null && n(cost) ? r.model_usd + cost : null;
+            if (r.model_usd !== null && n(cost)) {
+              sessions.set(progress.final.session_id ?? progress.sessionId ?? progress, cost);
+              r.model_usd = [...sessions.values()].reduce((t, v) => t + v, priorModelUsd);
+            } else r.model_usd = null;
             note();
           }
           return `\n${costText(machineCost(r, { now: now(), alive }).usd, r.model_usd, r.deleted === null)}`;

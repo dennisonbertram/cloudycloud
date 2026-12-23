@@ -17,8 +17,10 @@ sid=${SID}
 resumed=""
 [ "$1" = "-p" ] && [ "$2" = "--resume" ] && resumed="resumed $3 "
 reply() {
+  # As Claude Code does, total_cost_usd is the session's running total (one cent a run), not this run's cost.
+  cost=$(( $(cat ../cost.n 2>/dev/null || echo 0) + 1 )); echo "$cost" > ../cost.n
   printf '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":10,"output_tokens":5}}}\\n'
-  printf '{"type":"result","subtype":"success","is_error":false,"session_id":"%s","result":"%s","total_cost_usd":0.01,"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":7}}\\n' "$sid" "$1"
+  printf '{"type":"result","subtype":"success","is_error":false,"session_id":"%s","result":"%s","total_cost_usd":%d.%02d,"usage":{"input_tokens":10,"cache_read_input_tokens":90,"output_tokens":7}}\\n' "$sid" "$1" $((cost / 100)) $((cost % 100))
 }
 commit() { git add -A; git -c user.name=x -c user.email=x@x commit -qm "$1"; }
 case "$p" in
