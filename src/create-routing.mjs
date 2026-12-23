@@ -25,8 +25,9 @@ export function routeOf(a, agent) {
   const provider = a.provider?.name ?? null, skipped = unique(a.skipped), tried = unique(a.tried), cheapest = a.routeMode === 'cheapest';
   const reason = (a.providerNote ?? (provider ? `Started on ${provider}, the first provider that can run this request.`
     : tried.length || skipped.length ? 'No provider has started a machine for this job.' : 'No provider has been tried yet.'))
+    + (a.modelSwitch && !a.modelSwitch.failed ? ` Moved from profile ${a.modelSwitch.from} to its fallback ${a.modelSwitch.to} during the job (${a.modelSwitch.reason}).` : '')
     + (cheapest ? ' Providers were ordered by hourly price (CLOUDY_CLOUD_ROUTE=cheapest).' : '');
-  return { provider, agent, model: a.profile?.model ?? a.model ?? null, skipped, tried, reason };
+  return { provider, agent, model: a.profile?.model ?? a.model ?? null, skipped, tried, reason, ...(a.modelSwitch && { model_fallback: { ...a.modelSwitch } }) };
 }
 
 const ambiguous = (provider, message, extra = {}) => Object.assign(

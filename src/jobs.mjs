@@ -205,6 +205,8 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
           if (result.gone) deleted();
           note();
         }),
+        // A fallback took over during the job: the record names what runs now.
+        profile: safe((p) => { r.profile = name(p.name); r.model = name(p.model); note(); }),
         rescued: safe(({ branch, sha }) => { r.rescue = { branch, sha }; note(); }),
         // Takes this harness run's figure once and returns the result's cost line. Only Claude Code on its own
         // models reports a true cost; one run without it makes the job's model cost unknown.

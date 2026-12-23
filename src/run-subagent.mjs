@@ -31,6 +31,7 @@ import { checkArgs, checkText, runCheck } from './check.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
 import { classifyCreateFailure, reconcileCreate, routeOf, secureAdopted } from './create-routing.mjs';
 import { byPrice, routeMode } from './pricing.mjs';
+import { continueOnFallback, definiteModelError, providerErrorOf } from './model-fallback.mjs';
 import { saveWork, savedText } from './rescue.mjs';
 import { capArg, capFits, capTooLong, machineSeconds, countLostMachine, startCap, carryCap, workLeft, capDue, capWhy, capRefusal, capText } from './job-cap.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
@@ -580,21 +581,37 @@ async function turn(a, message, ctx, t) {
     const why = !c.retryable ? '' : c.kind === 'model_not_found' && !answered.has(a.profile.name) ? `\nThe model is not available to this key (profile ${a.profile.name} has not answered in this session).\n${guide('model_not_found', { profiles: a.profile.name })}` : `\nGave up after ${n + 1} attempt${n ? 's' : ''}.\n${guide('provider_unavailable', { id: a.id, profile: a.profile.name })}`;
     return { ...r, text: ctx.scrub(`${r.text}\n${providerDetail(r.text)}${why}`) };
   };
+  const halted = () => t.cancelled || a.status === 'stopped' || a.stopPending;
+  let note = '', moved = false;
+  const say = (r) => (note ? { ...r, text: `${note}\n${r.text}` } : r);
+  // The end of a failed attempt: `plain` is the result without a fallback. A definite model error may go on instead (moved).
+  const end = async (r, plain = r) => {
+    moved = false;
+    const kind = a.fallbacks?.length && !r.gone && !r.uncertainExecution && !halted() && definiteModelError(r.modelError);
+    if (!kind) return say(plain);
+    if (!a.sessionId && validSession(a, r.sessionId)) a.sessionId = r.sessionId;
+    const f = await continueOnFallback(a, ctx, { kind, message, pushed: !!(r.checkpointSha ?? a.recoveryRecord), late: deadline - Date.now() < RETRY_MIN_LEFT_MS && 'less than 5 minutes of the turn are left', startGateway: (x) => startGateway(x, ctx) });
+    if (halted()) return say({ cancelled: true, text: 'Turn cancelled. The agent is still open.' });
+    if (!f.note) return say({ ...plain, text: `${r.text}\n\n${f.text}` });
+    note = f.note;
+    message = f.message;
+    moved = true;
+    t.progress = PROGRESS[harnessOf(a)]();
+  };
   for (let n = 0; ; n++) {
     const r = await turnOnce(a, message, ctx, t, deadline);
-    if (!max) return r;
-    if (!r.error || r.pushOnly) { answered.add(a.profile.name); return r; } // any finished run counts as answered; a push failure after one must not rerun the task
-    if (r.cancelled || r.gone) return r;
-    const c = classifyProviderError(r.classText ?? r.text);
-    if (!c) return r;
+    if (!r.error || r.pushOnly) { if (max) answered.add(a.profile.name); return say(r); } // any finished run counts as answered; a push failure after one must not rerun the task
+    if (r.cancelled || r.gone) return say(r);
+    const c = max ? classifyProviderError(r.classText ?? r.text) : null;
+    if (!c) { const done = await end(r); if (moved) { n = -1; continue; } return done; }
     const ok = c.retryable && (c.kind !== 'model_not_found' || answered.has(a.profile.name));
-    if (!ok || r.uncertainExecution || n >= max || t.cancelled || a.status === 'stopped' || a.stopPending || deadline - Date.now() < RETRY_MIN_LEFT_MS) return giveUp(r, c, n);
+    if (!ok || r.uncertainExecution || n >= max || halted() || deadline - Date.now() < RETRY_MIN_LEFT_MS) { const done = await end(r, giveUp(r, c, n)); if (moved) { n = -1; continue; } return done; }
     t.progress = PROGRESS[harnessOf(a)]();
     const wait = Math.min(RETRY_WAIT_MS[Math.min(n, 2)], Math.max(deadline - Date.now(), 0));
     a.emit?.({ type: 'progress', text: `provider error (${providerDetail(r.text).replace('Provider status: ', '')}), retrying in ${wait / 1000}s (attempt ${n + 2} of ${max + 1})` });
     await nap(wait, t, ctx.sleep); // the wait ends early on cancel or stop
-    if (t.cancelled || a.status === 'stopped' || a.stopPending) return { cancelled: true, text: `Turn cancelled. The agent is still open.` };
-    if (deadline - Date.now() < RETRY_MIN_LEFT_MS) return giveUp(r, c, n);
+    if (halted()) return say({ cancelled: true, text: `Turn cancelled. The agent is still open.` });
+    if (deadline - Date.now() < RETRY_MIN_LEFT_MS) return end(r, giveUp(r, c, n)); // too late for a fallback too, so this always ends the turn
   }
 }
 
@@ -687,7 +704,8 @@ async function turnOnce(a, message, ctx, t, deadline) {
     const noSessionNote = retainedWithoutSession
       ? '\nThe sandbox is retained because workspace or push state may be uncommitted or unconfirmed. No session ID was reported, so this conversation cannot be resumed. Inspect the workspace or explicitly stop the agent.'
       : '';
-    return { error: true, gone: turnGone, preserve_worker: !!preserve_worker, workspace_dirty, push_status, uncertainExecution: !turnGone && (failure.exitCode === undefined || commandNotFound), ...(checkpointSha && { checkpointSha }), text: pat(`Subagent failed, exit code ${code}.${limit}\n${stderr}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`),
+    const last = t.progress.final ?? PARSE[h](failure.stdout ?? '').final;
+    return { error: true, modelError: pat(scrub(providerErrorOf(h, last))), sessionId: last?.session_id, gone: turnGone, preserve_worker: !!preserve_worker, workspace_dirty, push_status, uncertainExecution: !turnGone && (failure.exitCode === undefined || commandNotFound), ...(checkpointSha && { checkpointSha }), text: pat(`Subagent failed, exit code ${code}.${limit}\n${stderr}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`),
       classText: pat(`Subagent failed, exit code ${code}.${limit}\n${classified}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`) };
   }
   // A sandbox that does not stream still returns the whole output; parse that instead.
@@ -713,7 +731,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     }
   }
   const resultError = !!(error || failed || gone || pushError);
-  return { text: pat(`${text}\n\n${where}\n${totals(a, t)}`), error: resultError, gone, pushed: where.startsWith('Pushed to'), preserve_worker, workspace_dirty, push_status, ...(checkpointSha && { checkpointSha }), ...(!error && (failed || gone || pushError) ? { pushOnly: true } : {}) };
+  return { text: pat(`${text}\n\n${where}\n${totals(a, t)}`), error: resultError, ...(error && { modelError: pat(scrub(providerErrorOf(harnessOf(a), j))) }), gone, pushed: where.startsWith('Pushed to'), preserve_worker, workspace_dirty, push_status, ...(checkpointSha && { checkpointSha }), ...(!error && (failed || gone || pushError) ? { pushOnly: true } : {}) };
 }
 
 // Stay 1 MiB under the provider's upload limit. Over that, upload only the commits GitHub lacks.
@@ -1665,7 +1683,7 @@ export async function runSubagent(args, deps) {
   }
   if (egress.error) return fail(egress.error, false, { local: true, short: egress.short, details: egress.details, next: egress.next });
   if (egress.list.length && (why = narrow((p) => p.caps.hasEgressPolicy, (p) => `CLOUDY_CLOUD_EGRESS_ALLOW is set, but provider ${p.name} cannot limit where a machine connects, so the agent was not started.\nNext step: remove CLOUDY_CLOUD_EGRESS_ALLOW from ~/.config/cloudy-cloud/env to run without an egress limit, or set CLOUDY_CLOUD_PROVIDER=microsandbox to run agents in local microVMs that enforce it, then call cloud_agent again.`))) return fail(why);
-  let profile, fallbackNote;
+  let profile, fallbackNote, fallbacks = [];
   if (profileName !== undefined) {
     // Try the profile, then each fallback in order. A start-time failure (no key, or a refused one-token check) moves on; the result says which one ran.
     if (args.fallback !== undefined && !(Array.isArray(args.fallback) && args.fallback.every((n) => typeof n === 'string'))) return fail('invalid fallback: must be a list of profile names');
@@ -1694,6 +1712,7 @@ export async function runSubagent(args, deps) {
         for (const x of rejected) skipped.push({ name: x.provider.name, why: `${names[i]}: ${x.error.split('\n')[0]}` });
         cands = cands.filter((p) => accepted.has(p));
         profile = eligible[0].profile;
+        fallbacks = i ? names.slice(i + 1) : args.fallback ?? profile.fallback ?? []; // those not tried yet, for a model that fails during the job
         if (i) fallbackNote = `ran on ${profile.name} (${tried.map((x) => `${x.name} unavailable: ${x.why.split('\n')[0]}`).join('; ')})`;
         break;
       }
@@ -1855,7 +1874,7 @@ export async function runSubagent(args, deps) {
   }
   count.started++;
   const branch = recovery?.branch ?? (issueNum ? `cloudy-cloud/issue-${issueNum}-${id}` : `cloudy-cloud/${id}`);
-  const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
+  const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, fallbacks, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
     serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', keysOffMachine: Boolean(hasProxySecrets), providers: cands, skipped, routeMode: route.mode };
   if (carried.maxMinutes) Object.assign(a, carried);
   if (chk.check) Object.assign(a, { check: { command: chk.check, rounds: chk.check_rounds, minutes: chk.check_timeout_minutes }, checkArgs: chk });
