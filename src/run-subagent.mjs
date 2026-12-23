@@ -29,6 +29,7 @@ import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
 import { createSnapshotManager } from './snapshot.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
 import { classifyCreateFailure, reconcileCreate } from './create-routing.mjs';
+import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
 
 const run = promisify(execFile);
 const SAFE = /^[A-Za-z0-9._:-]+$/;
@@ -487,7 +488,7 @@ function mcpFooter(a, t) {
 
 // Self-hosted: the user allowed the GitHub token on their own machine, so every reply says where it is.
 const tokenLine = (a) => a.tokenOnBox ? `\nGitHub token: stored on ${a.tokenOnBox} (you allowed it)` : '';
-const totals = (a, t) => `${modelLine(t.progress, a.profile && { model: a.profile.model, host: profileHost(a.profile), name: a.profile.name })}\n${totalLine(t.progress, { cost: !a.profile })}${tokenLine(a)}${mcpFooter(a, t)}`;
+const totals = (a, t) => `${modelLine(t.progress, a.profile && { model: a.profile.model, host: profileHost(a.profile), name: a.profile.name })}\n${totalLine(t.progress, { cost: !a.profile })}${a.job?.costLine(t.progress) ?? ''}${tokenLine(a)}${mcpFooter(a, t)}`;
 
 // Raw stream of every turn, kept on the machine (tee) next to meta.json; the laptop keeps a redacted copy (createLocalStream).
 // The harness exit code goes through a file because the pipe to tee hides it; `umask 077` only covers the stream files.
@@ -722,7 +723,8 @@ function credentialsFor(candidate, a, env) {
 async function setup(a, ctx) {
   const { env } = ctx;
   let cands = a.providers?.length ? a.providers : [ctx.provider];
-  const createSandbox = ctx.createSandbox ?? ((envs, { deleteAfterSeconds, secrets, role, kind, size, egress, signal }, labels, p) => p.create({ image: 'agent-browser', kind: kind ?? parseMachine(), ...(size && { size }), envs, labels: { purpose: 'cloudy-cloud', owner: ctx.owner, ...labels }, ttlSeconds: deleteAfterSeconds, secrets: secrets ?? [], ...(role && { role }), ...(egress && { egress }), ...(signal && { signal }) }));
+  const create = ctx.createSandbox ?? ((envs, { deleteAfterSeconds, secrets, role, kind, size, egress, signal }, labels, p) => p.create({ image: 'agent-browser', kind: kind ?? parseMachine(), ...(size && { size }), envs, labels: { purpose: 'cloudy-cloud', owner: ctx.owner, ...labels }, ttlSeconds: deleteAfterSeconds, secrets: secrets ?? [], ...(role && { role }), ...(egress && { egress }), ...(signal && { signal }) }));
+  const createSandbox = a.job?.creating(create) ?? create;
   if (a.mcpError) throw new Error(a.mcpError);
   const branch = a.branch;
   let bundleSnapshot;
@@ -1298,6 +1300,7 @@ async function work(a, message, first, ctx, t) {
     }
   } catch (e) {
     if (!a.recoveryCreateAttempted) await releaseRecoveryLock(a).catch(() => {});
+    a.job?.reason(e);
     log('error:', ctx.scrub(e?.message));
     r = { error: true, text: limitText(e, ctx.queue.plan?.(), a.kind?.label) ?? e?.guideText ?? (e?.code === 'size_not_allowed' && a.size ? await sizeGuide(a.size, a.provider ?? ctx.provider, true) : guide(classify(e?.message), { message: e?.message })) };
     if (e?.tried?.length && (a.providers?.length ?? 0) > 1) r = { ...r, text: `${r.text}\nProviders tried: ${e.tried.map((t) => `${t.name} (${[t.code, t.message].filter(Boolean).join(': ')})`).join(', ')}` };
@@ -1317,6 +1320,7 @@ async function work(a, message, first, ctx, t) {
   if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(dead ? 'agent_failed' : first ? 'turn_failed_open' : 'worker_error', { id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
   finishStartupTimings(a);
+  a.job?.turn(r);
   a.result = { text: ctx.scrub(r.text), error: r.error, reported: false, startup_timings: { ...a.startupTimings }, ...pushLifecycle(r) };
   a.status = dead ? 'failed' : 'idle';
   // The private preview link goes only to the caller in the result; the logged reply says a link was returned.
@@ -1326,7 +1330,7 @@ async function work(a, message, first, ctx, t) {
   // A first-turn failure can make the conversation unusable before it can report
   // a session ID. Keep the sandbox when safetyPush found dirty or unconfirmed
   // state; the user can inspect it or explicitly stop it.
-  if (dead && !r.preserve_worker) await a.sandbox?.kill().catch(() => {});
+  if (dead && !r.preserve_worker) await a.sandbox?.kill().then(() => a.job?.deleted()).catch(() => {});
   armIdle(a, ctx);
   wake(a);
 }
@@ -1478,6 +1482,15 @@ export async function runSubagent(args, deps) {
   let workspaceInfo;
   try { workspaceInfo = await resolveWorkspace(deps.cwd ?? process.cwd(), workspace); }
   catch (e) { return fail(e.message, true); }
+  const requestId = explainOnly ? undefined : args.request_id;
+  let requestRepo;
+  if (requestId !== undefined) {
+    if (typeof requestId !== 'string' || !REQUEST_ID.test(requestId)) return fail('invalid request_id: use 1 to 128 characters of letters, digits, . _ : and -.\nNext step: call cloud_agent again with such a request_id, or leave it out.', true);
+    if (!ctx.jobs) return fail('This server keeps no job file, so request_id cannot be honoured and nothing was started.\nNext step: call cloud_agent again without request_id.', true);
+    requestRepo = repoOf(githubUrl(await git(workspaceInfo.root, 'config', '--get', 'remote.origin.url').catch(() => '')));
+    const earlier = requestRepo && ctx.jobs.lookup(requestRepo, requestId, prompt);
+    if (earlier) return repeated(ctx, earlier);
+  }
   for (const [name, v] of [['model', model], ['subagent_type', agent]]) {
     if (v === undefined) continue;
     const re = name === 'model' && profileName !== undefined ? MODEL : SAFE; // profile models may contain "/"
@@ -1669,11 +1682,19 @@ export async function runSubagent(args, deps) {
   const id = recovery?.id ?? randomUUID().slice(0, 8);
   if (ctx.open.has(id)) return fail(`Agent ${id} is already open in this session.`);
   if (count.started >= maxAgents) return fail(`This session has already started ${count.started} agents, the limit (CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION is ${maxAgents}). Stop idle agents or raise the limit.`);
+  // No await between this claim and the registration below: the claim is what makes a second call start nothing.
+  let claim;
+  if (requestId !== undefined) {
+    try { claim = ctx.jobs.claim(requestRepo, requestId, prompt, id); }
+    catch (e) { return fail(`request_id could not be recorded (${ctx.scrub(e?.code ?? e?.message)}), so nothing was started.\nNext step: make ${ctx.jobs.dir} writable, or call cloud_agent again without request_id.`, true); }
+    if (!claim.key) return repeated(ctx, claim);
+  }
   count.started++;
   const branch = recovery?.branch ?? (issueNum ? `cloudy-cloud/issue-${issueNum}-${id}` : `cloudy-cloud/${id}`);
   const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
     serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', providers: cands, skipped };
   ctx.open.set(id, a);
+  a.job = ctx.jobs?.track(a, claim?.key);
   if (mcp) a.mcp = mcp;
   if (mcpError) a.mcpError = mcpError;
   if (allowList) a.egressAllow = allowList;
@@ -1681,6 +1702,7 @@ export async function runSubagent(args, deps) {
   // (a follow-up cloud_agent_message could otherwise echo it into the persisted log). The functional text keeps it.
   a.emit = (e) => {
     const clean = (s) => { const t = ctx.scrub(s); return a.previewUrl ? t.split(a.previewUrl).join('a private preview link was returned to the caller') : t; };
+    a.job?.event(e);
     return ctx.events?.({ id, ...e, ...(e.text && { text: clean(e.text) }), ...(e.description && { description: clean(e.description) }) });
   };
   a.emit({ type: 'agent', agent_id: id, description: a.description, profile: profile?.name, harness: harnessOf(a), role, ...(kind.name !== 'linux' && { machine: kind.label }), model: profile ? profile.model : model, branch: a.branch, ...(hasMcp(a) && { mcp: Object.keys(a.mcp.servers) }) });
@@ -1692,6 +1714,17 @@ export async function runSubagent(args, deps) {
   if (ctx.asTask) return taskAnswer(t, ctx, `It will push to ${a.branch}.${a.egressAllow ? ` Network: only ${a.egressAllow.join(', ')}.` : ''}`);
   const skippedCoordinatorKeys = role === 'coordinator' ? coordinatorKeys(ctx.env, cands[0], { single: true }).skipped ?? [] : [];
   return ok(`agent_id: ${id}\nstatus: starting\nIt will push to ${a.branch}.\n${baseInfo ? `Started from ${baseInfo.ref} at ${baseInfo.sha.slice(0, 7)}; uncommitted edits are ignored.\n` : ''}${skippedCoordinatorKeys.length ? `Not sent to the coordinator (not stored as proxy secrets): ${skippedCoordinatorKeys.join(', ')}. Store them with \`cloudy-cloud setup --more\`.\n` : ''}${EXPENSIVE.includes(kind.name) ? `${PRICE[kind.name]}. Stop it with cloud_agent_stop as soon as it is done.\n` : ''}${size ? `${priceOf({ size, sizeNote })}\n` : ''}${a.egressAllow ? `Network: only ${a.egressAllow.join(', ')}.\n` : ''}Call cloud_agent_wait with the agent_ids to get the result.`, lifecycle(a));
+}
+
+// The answer to a repeated request_id: the first agent and its current status. Nothing is started.
+function repeated(ctx, earlier) {
+  if (earlier.error) return ctx.fail(earlier.error, true);
+  const { agent_id: id, record, alive } = earlier;
+  const a = ctx.open.get(id);
+  if (!a && !record && !alive) return ctx.fail(`This request_id belongs to agent ${id}, whose session ended before it recorded the job. It may have started a machine, so nothing new was started.\nNext step: check cloud_agent_list with all: true, then call cloud_agent with a new request_id.`, true);
+  const status = a?.status ?? (record ? shownOutcome(record) : 'starting');
+  const branch = a?.branch ?? record?.branch;
+  return ctx.ok(`agent_id: ${id}\nstatus: ${status}\nThis request_id already started this job, so nothing new was started.\nNext step: call cloud_agent_result with agent_id ${id}.`, { status, agent_id: id, ...(branch && { branch }) });
 }
 
 // Runs exactly the public launch eligibility path, then stops before provider reads, model preflight, or machine creation.
@@ -1818,6 +1851,8 @@ export async function resultAgent(args = {}, deps) {
   const ctx = ctxOf(deps, 'cloud_agent_result');
   const id = idList(args)[0];
   const a = typeof id === 'string' ? ctx.open.get(id) : undefined;
+  const saved = (!a || a.status === 'stopped') && ctx.jobs?.read(id);
+  if (saved) return ctx.ok(jobText(saved), { status: shownOutcome(saved), agent_id: id, branch: saved.branch, ...(saved.provider && { provider: saved.provider }) });
   if (!a || a.status === 'stopped') return ctx.fail(guide('agent_gone', { id, branch: a?.branch ?? ctx.stoppedBranches?.get(id) }));
   if (!a.result) return ctx.ok(`${guide('agent_result_pending', { id, status: a.status })}\nno result yet, status ${a.status}`, lifecycle(a, { message: 'no result yet' }));
   return ctx.ok(`${active(a) ? `(status ${a.status}: a newer turn is running; this is the previous result)\n` : ''}${a.result.error ? 'ERROR: ' : ''}${a.result.text}${priceOf(a) ? `\n${priceOf(a)}` : ''}`, lifecycle(a, { result: a.result.text, error: !!a.result.error }));

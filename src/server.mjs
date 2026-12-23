@@ -10,6 +10,7 @@ import { killAll } from './run-subagent.mjs';
 import { buildServer } from './mcp.mjs';
 import { startReaper, providerKey } from './reaper.mjs';
 import { createEventLog } from './events.mjs';
+import { createJobs } from './jobs.mjs';
 import { canonicalRepoPath, SocketTransport, bridgeNamedSessionStdio, serveNamedSession } from './session-transport.mjs';
 import { parseServerArgs } from './session-args.mjs';
 
@@ -29,7 +30,7 @@ async function createDeps({ owner, env, provider, providers }) {
   const refresh = envRefresher(env);
   const events = createEventLog(env, owner);
   const deps = {
-    provider, providers, owner, env, cwd: cwd(), refreshEnv: () => { refresh(); maybeStartReaper(); },
+    provider, providers, owner, env, jobs: createJobs(env, { owner }), cwd: cwd(), refreshEnv: () => { refresh(); maybeStartReaper(); },
     open: new Map(), tasks: new Map(), events: (event) => {
       events(event);
       if (event?.type === 'machine') sessionHost?.recordPlacement?.({ provider: event.provider, machine: event.machine, id: event.id, branch: event.branch, root: event.root });

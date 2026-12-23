@@ -13,7 +13,7 @@ root=$(cd "$(dirname "$self")/.." && pwd -P) # -P: npm link adds a linked folder
 # and `help -p` still goes to claude. For mcp, only `mcp`, `mcp add|ls|rm` are ours; `mcp list -h` is Claude Code's.
 case ${1:-} in
   help) if [ $# -gt 1 ]; then case $2 in -*) ;; *) shift; exec node "$root/src/cli-help.mjs" "$@" ;; esac; fi ;;
-  setup|--setup|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|branches|accounts|watch|statusline)
+  setup|--setup|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|jobs|branches|accounts|watch|statusline)
     case $1:${2:-} in mcp:''|mcp:--help|mcp:-h|mcp:add|mcp:ls|mcp:rm) ;; mcp:*) n=-1 ;; esac
     [ "${n:-}" = -1 ] || n=0
     [ "$n" = -1 ] || for a in "$@"; do
@@ -112,6 +112,12 @@ if [ "${1:-}" = machines ]; then
   exec node "$root/src/machines.mjs" "$@"
 fi
 
+# `cloudy-cloud jobs [--since 7d] [--repo OWNER/NAME] [--json] [ID]` lists the jobs recorded on this computer.
+if [ "${1:-}" = jobs ]; then
+  shift
+  exec node "$root/src/jobs.mjs" "$@"
+fi
+
 # update_notice: one line when a newer version is on npm. Interactive terminals only; no node starts when opted out.
 update_notice() {
   if [ -t 1 ] && [ -t 2 ] && [ -z "${CI:-}" ] && [ "${CLOUDY_CLOUD_NO_UPDATE_CHECK:-}" != 1 ]; then node "$root/src/update-check.mjs" || true; fi
@@ -197,6 +203,7 @@ Usage: cloudy-cloud [command] [options]  (alias: cloudycloud)
   watch [agent] [--json]  Follow what cloud agents do, one line per step
   statusline              One line for a Claude Code status line
   machines [ls] [--json]  List or delete your Cloudy Cloud machines
+  jobs [ID] [--json]      List past cloud agent jobs and their cost
   protect [owner/repo]    Block direct pushes to the default branch (asks first)
   doctor                  Check your own machine (self-hosted provider)
   --version               Print the version
