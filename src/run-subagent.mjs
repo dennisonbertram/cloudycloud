@@ -699,6 +699,7 @@ async function checkTools(a) {
 
 // Resolve credentials separately for each provider. A key value is never copied to a provider that promises
 // proxy secrets; local-secret providers receive only the secret name and substitute the local value themselves.
+// `inject` is for a provider that sends the value to its own network proxy (secretRules): which host and header get each secret.
 function credentialsFor(candidate, a, env) {
   const envs = {}, keySecrets = [], named = proxySecrets(env);
   const proxied = candidate.caps.hasProxySecrets ? named : new Set();
@@ -706,23 +707,27 @@ function credentialsFor(candidate, a, env) {
     : ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((n) => env[n] || (!candidate.caps.localSecrets && proxied.has(n)))
       ?? ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((n) => named.has(n));
   const refusal = (message) => Object.assign(new Error(message), { credentialRefusal: true });
+  // The first provider fixed the credential mode; a setting changed while the job waited must not weaken it.
+  if (a.keysOffMachine && !candidate.caps.hasProxySecrets) throw refusal(`${candidate.name} would now put keys on the machine, but this job started with keys kept off it. Next step: undo the settings change in ~/.config/cloudy-cloud/env, then call cloud_agent again.`);
   if (keyName && candidate.caps.localSecrets) {
     if (env[keyName]) keySecrets.push(keyName);
-    else throw refusal(`${keyName} is named in CLOUDY_CLOUD_PROXY_SECRETS but has no value. On the ${candidate.name} provider the value stays on this computer: add ${keyName}=... to ~/.config/cloudy-cloud/env, then call cloud_agent again.`);
+    else throw refusal(candidate.text?.missingKey?.(keyName) ?? `${keyName} is named in CLOUDY_CLOUD_PROXY_SECRETS but has no value. On the ${candidate.name} provider the value stays on this computer: add ${keyName}=... to ~/.config/cloudy-cloud/env, then call cloud_agent again.`);
   } else if (keyName && proxied.has(keyName)) keySecrets.push(keyName);
   else if (keyName && !env[keyName]) throw refusal(`${keyName} is only named in CLOUDY_CLOUD_PROXY_SECRETS, and provider ${candidate.name} cannot attach proxy secrets. Put ${keyName}=... in ~/.config/cloudy-cloud/env, or use the Instabox provider and store it as a secret.`);
   else if (keyName && candidate.caps.hasProxySecrets) throw refused(keyName);
   else if (keyName) envs[keyName] = env[keyName];
   const coord = a.role === 'coordinator' ? coordinatorKeys(env, candidate, { single: true }) : { secrets: [] };
   if (coord.legacy?.length) throw refused(coord.legacy[0]);
-  return { envs, keySecrets, coord };
+  const inject = candidate.secretRules && (a.keysOffMachine || candidate.caps.localSecrets)
+    ? { rules: candidate.secretRules({ secrets: [...keySecrets, ...(hasMcp(a) ? a.mcp.secrets : [])], profile: a.profile, mcp: hasMcp(a) ? a.mcp : undefined }) } : undefined;
+  return { envs, keySecrets, coord, inject };
 }
 
 // Sandbox creation, upload, repo setup and the first push. Runs in the background.
 async function setup(a, ctx) {
   const { env } = ctx;
   let cands = a.providers?.length ? a.providers : [ctx.provider];
-  const createSandbox = ctx.createSandbox ?? ((envs, { deleteAfterSeconds, secrets, role, kind, size, egress, signal }, labels, p) => p.create({ image: 'agent-browser', kind: kind ?? parseMachine(), ...(size && { size }), envs, labels: { purpose: 'cloudy-cloud', owner: ctx.owner, ...labels }, ttlSeconds: deleteAfterSeconds, secrets: secrets ?? [], ...(role && { role }), ...(egress && { egress }), ...(signal && { signal }) }));
+  const createSandbox = ctx.createSandbox ?? ((envs, { deleteAfterSeconds, secrets, role, kind, size, egress, signal, inject }, labels, p) => p.create({ image: 'agent-browser', kind: kind ?? parseMachine(), ...(size && { size }), envs, labels: { purpose: 'cloudy-cloud', owner: ctx.owner, ...labels }, ttlSeconds: deleteAfterSeconds, secrets: secrets ?? [], ...(role && { role }), ...(egress && { egress }), ...(signal && { signal }), ...(inject && { inject }) }));
   if (a.mcpError) throw new Error(a.mcpError);
   const branch = a.branch;
   let bundleSnapshot;
@@ -774,7 +779,7 @@ async function setup(a, ctx) {
           continue;
         }
         try {
-          const { envs, keySecrets, coord } = credentialsFor(p, a, env);
+          const { envs, keySecrets, coord, inject } = credentialsFor(p, a, env);
           if (ctx.queue.providerRateSlot && !ctx.queue.providerRateSlot(p)) {
             rateBlocked = true;
             const why = `${p.name} has reached its start rate for this minute`;
@@ -794,7 +799,7 @@ async function setup(a, ctx) {
           let sbx;
           const createStarted = performance.now(), createdFrom = Date.now(); // the machine's lifetime starts before its secrets are ready
           try {
-            sbx = await createSandbox({ ...envs, ...baseEnvs }, { deleteAfterSeconds, signal: a.createAbort.signal, ...(a.kind.name !== 'linux' && { kind: a.kind }), ...(a.size && { size: a.size }), ...(a.role === 'coordinator' && { role: 'coordinator' }), ...(secrets.length && { secrets }), ...(a.egressAllow && { egress: { allow: a.egressAllow } }) }, labels, p);
+            sbx = await createSandbox({ ...envs, ...baseEnvs }, { deleteAfterSeconds, signal: a.createAbort.signal, ...(a.kind.name !== 'linux' && { kind: a.kind }), ...(a.size && { size: a.size }), ...(a.role === 'coordinator' && { role: 'coordinator' }), ...(secrets.length && { secrets }), ...(a.egressAllow && { egress: { allow: a.egressAllow } }), ...(inject && { inject }) }, labels, p);
             addStartupTiming(a, 'provider_creation', performance.now() - createStarted);
           } catch (error) {
             addStartupTiming(a, 'provider_creation', performance.now() - createStarted, 'failed');
@@ -934,7 +939,7 @@ async function setup(a, ctx) {
         break;
       } catch (e) {
         const said = tail(e?.stderr ?? e?.message);
-        if (AUTH_FAIL.test(said) && !a.provider.caps.hasProxySecrets) throw new Error(`The GitHub access check for origin ${branch} failed. ${a.provider.text.githubTokenHelp} Also check that the token has write access to this repo. Git said: ${said}`);
+        if (AUTH_FAIL.test(said) && (!a.provider.caps.hasProxySecrets || a.provider.caps.localSecrets)) throw new Error(`The GitHub access check for origin ${branch} failed. ${a.provider.text.githubTokenHelp} Also check that the token has write access to this repo. Git said: ${said}`);
         if (AUTH_FAIL.test(said)) throw new Error(`The GitHub access check for origin ${branch} failed. Usual causes: the GH_TOKEN Instabox secret is missing (see https://github.com/dennisonbertram/cloudycloud/blob/HEAD/docs/RUNBOOK.md, step 2.4) or the token has no write access to this repo. Git said: ${said}`);
         if (n === 3) throw new Error(`The GitHub access check for origin ${branch} failed after 3 attempts. Git said: ${said}`);
         await (ctx.sleep ?? sleep)(n === 1 ? 5000 : 15000);
@@ -1507,7 +1512,7 @@ export async function runSubagent(args, deps) {
         const r = resolveProfile(names[i], i ? undefined : model, ctx.env, { proxyOnly: Boolean(p.caps.hasProxySecrets && !p.caps.localSecrets) });
         if (!r.error && egress.list.length && (r.ok.harness !== 'claude' || r.ok.format === 'openai')) return fail(`CLOUDY_CLOUD_EGRESS_ALLOW works only for Claude Code workers that reach their model host directly. Profile ${r.ok.name} installs ${r.ok.harness !== 'claude' ? `its agent (${r.ok.harness})` : 'its model gateway (LiteLLM)'} from the internet at start, which the egress limit would block.\nNext step: call cloud_agent without a profile, or remove CLOUDY_CLOUD_EGRESS_ALLOW from ~/.config/cloudy-cloud/env.`, false, { local: true, short: 'CLOUDY_CLOUD_EGRESS_ALLOW works only for Claude Code workers that reach their model host directly.', next: 'call cloud_agent without a profile, or remove CLOUDY_CLOUD_EGRESS_ALLOW from ~/.config/cloudy-cloud/env' });
         let err = r.error;
-        // A localSecrets provider substitutes the local value itself, so a preflight here would send a real key off-machine.
+        // A localSecrets provider adds the local value itself (on this computer, or at E2B's network proxy), so a preflight here would send a real key off-machine.
         if (!err && args.preflight !== false && !p.caps.localSecrets) {
           if (explainOnly) unknownChecks.push(`profile preflight on ${p.name} (one-token model request)`);
           else {
@@ -1672,7 +1677,7 @@ export async function runSubagent(args, deps) {
   count.started++;
   const branch = recovery?.branch ?? (issueNum ? `cloudy-cloud/issue-${issueNum}-${id}` : `cloudy-cloud/${id}`);
   const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
-    serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', providers: cands, skipped };
+    serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', keysOffMachine: Boolean(hasProxySecrets), providers: cands, skipped };
   ctx.open.set(id, a);
   if (mcp) a.mcp = mcp;
   if (mcpError) a.mcpError = mcpError;

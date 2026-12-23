@@ -5,6 +5,7 @@
  * @typedef {object} Caps
  * @property {boolean} hasServerTTL      the server deletes a machine at its deadline
  * @property {boolean} hasProxySecrets   secrets reach the machine as placeholders, never as values
+ * @property {boolean} [localSecrets]    the provider takes values from this computer's env file and adds them to matching requests itself: microsandbox on this computer, e2b by sending them to E2B's network proxy
  * @property {boolean} [hasSudo]         the worker user can run passwordless sudo (apt installs); absent means hasProxySecrets
  * @property {boolean} hasEgressPolicy   create accepts an egress allowlist and the provider enforces it
  * @property {boolean} hasSizes          create accepts a size option
@@ -51,6 +52,7 @@
  * @property {(id: string, localRemote: string) => Promise<number>} forwardPort   resolves the exit code
  * @property {(id: string, port: string) => Promise<{ url: string }>} publishPort
  * @property {(id: string, port: string) => Promise<number>} unpublishPort
+ * @property {(o: { secrets?: string[], profile?: object, mcp?: object }) => object[]|undefined} [secretRules]   for a provider whose network proxy adds the keys: the host and header of each secret, by name; throws a credentialRefusal when one cannot stay off the machine. The core passes the result to create as inject.rules
  * @property {() => Record<string, string>} [shellEnv]   extra environment variables for the process that shellArgv starts
  * @property {(id: string, cmd?: string[], o?: { tty?: boolean }) => string[]} shellArgv   argv that opens an interactive shell on the machine, or runs cmd (with a TTY when o.tty is true)
  * @property {(argv: string[]) => { env?: Record<string, string>, cwd?: string }} [shellSpawnOpts]   spawn options for the process shellArgv builds; Instabox's npx fallback gets a trusted cwd and an allowlisted env, other providers need none

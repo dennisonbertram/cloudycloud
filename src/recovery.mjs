@@ -198,6 +198,7 @@ export async function recoverFromCheckpoint({ agent_id: id, provider: providerNa
         const profile = resolveProfile(record.profile, record.model || undefined, deps.env ?? process.env, { proxyOnly: !!candidate.caps?.hasProxySecrets && !candidate.caps?.localSecrets });
         if (profile.error || profile.ok?.harness !== record.harness) reason = `the saved profile cannot be restored with the current configuration${profile.error ? `: ${profile.error.split('\n')[0]}` : ''}`;
       }
+      if (oldProvider.caps?.hasProxySecrets && !candidate.caps?.hasProxySecrets) reason = 'it would put keys on the machine, and this job started with keys kept off it';
       if (!reason && record.egress.length && !candidate.caps?.hasEgressPolicy) reason = 'it cannot enforce the saved network allowlist';
       if (!reason) eligible.push(candidate);
       else rejected.push(`${candidate.name}: ${reason}`);
