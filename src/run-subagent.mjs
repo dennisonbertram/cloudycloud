@@ -1289,7 +1289,7 @@ function autofix(a, ctx, t) {
 // The verified origin tip a recovery rebuilds from; written after every confirmed push, including the
 // conditional-stop recheck (which can push a commit the turn result did not know about).
 async function saveWorkerCheckpoint(a, ctx, checkpointSha) {
-  a.recoveryRecord = await saveCheckpoint(ctx.env, checkpointRecord({ id: a.id, branch: a.branch, workspace: a.root, workspaceRel: a.workspaceRel, turnSequence: a.turns, origin: a.origin, harness: harnessOf(a), profile: a.profile?.name, model: a.profile?.model ?? a.model ?? '', machineKind: a.kind?.label ?? 'linux', size: a.size?.label, egress: a.egressPolicy ?? [], checkpointSha, provider: (a.provider ?? ctx.provider).name, machine: a.sandbox?.id, owner: ctx.owner }));
+  a.recoveryRecord = await saveCheckpoint(ctx.env, checkpointRecord({ id: a.id, branch: a.branch, workspace: a.root, workspaceRel: a.workspaceRel, turnSequence: a.turns, origin: a.origin, harness: harnessOf(a), profile: a.profile?.name, model: a.profile?.model ?? a.model ?? '', machineKind: a.kind?.label ?? 'linux', size: a.size?.label, egress: a.egressPolicy ?? [], checkpointSha, provider: (a.provider ?? ctx.provider).name, machine: a.sandbox?.id, owner: ctx.owner, keysOffMachine: a.keysOffMachine }));
 }
 
 // The check of cloud_agent's `check` argument, run on the worker's machine (src/check.mjs).
