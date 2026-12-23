@@ -10,7 +10,7 @@ The built-in host commands cover Claude Code (`cloudycloud`), Codex (`cloudyclou
 
 ## Command line
 
-These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `doctor`, `protect`, `machines`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
+These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
 
 ### cloudycloud (Claude Code as the main session)
 
