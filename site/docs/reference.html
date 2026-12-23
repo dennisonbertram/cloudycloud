@@ -79,7 +79,7 @@
 <p>The built-in host commands cover Claude Code (<code>cloudycloud</code>), Codex (<code>cloudycloud codex</code>), opencode (<code>cloudycloud opencode</code>), pi (<code>cloudycloud pi</code>) and free-pi (<code>cloudycloud free-pi</code>). Other MCP clients can connect through <code>cloudycloud mcp-server --repo PATH</code>. The <code>cloud_agent</code> <code>profile</code> argument picks the worker agent: Claude Code, pi, oh-my-pi, Codex or opencode. Live verification differs by client and worker; see <a href="models.html#verified">the status table</a>.</p>
 
 <h2 id="cli">Command line</h2>
-<p>These commands run on your computer. <code>cloudycloud</code> checks the first argument. If it is <code>help</code>, <code>codex</code>, <code>opencode</code>, <code>pi</code>, <code>free-pi</code>, <code>dashboard</code>, <code>open</code>, <code>shell</code>, <code>display</code>, <code>coordinator</code>, <code>cloud</code>, <code>accounts</code>, <code>setup</code>, <code>--setup</code>, <code>doctor</code>, <code>protect</code>, <code>machines</code>, <code>branches</code>, <code>exec</code>, <code>run</code>, <code>resume</code>, <code>watch</code>, <code>statusline</code> or <code>mcp-server</code>, it runs that command. <code>mcp ls</code>, <code>mcp add NAME</code>, <code>mcp add NAME --allow-literal</code>, <code>mcp rm NAME</code> and bare <code>mcp</code> (which prints that command's usage) run <a href="#cli-mcp">cloudycloud mcp</a>; any other <code>mcp</code> arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example <code>cloudycloud ls</code>) is treated as a typo and fails with "is not a command", exit status 2.</p>
+<p>These commands run on your computer. <code>cloudycloud</code> checks the first argument. If it is <code>help</code>, <code>codex</code>, <code>opencode</code>, <code>pi</code>, <code>free-pi</code>, <code>dashboard</code>, <code>open</code>, <code>shell</code>, <code>display</code>, <code>coordinator</code>, <code>cloud</code>, <code>accounts</code>, <code>setup</code>, <code>--setup</code>, <code>providers</code>, <code>doctor</code>, <code>protect</code>, <code>machines</code>, <code>branches</code>, <code>exec</code>, <code>run</code>, <code>resume</code>, <code>watch</code>, <code>statusline</code> or <code>mcp-server</code>, it runs that command. <code>mcp ls</code>, <code>mcp add NAME</code>, <code>mcp add NAME --allow-literal</code>, <code>mcp rm NAME</code> and bare <code>mcp</code> (which prints that command's usage) run <a href="#cli-mcp">cloudycloud mcp</a>; any other <code>mcp</code> arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example <code>cloudycloud ls</code>) is treated as a typo and fails with "is not a command", exit status 2.</p>
 
 <h3 id="cli-session">cloudycloud (Claude Code as the main session)</h3>
 <pre><code>cloudycloud [claude arguments]</code></pre>
@@ -132,6 +132,23 @@ cloudycloud --version</code></pre>
 </table>
 <p>Example:</p>
 <pre><code>cloudycloud setup --check-only</code></pre>
+
+<h3 id="cli-providers">cloudycloud providers</h3>
+<pre><code>cloudycloud providers [--json]
+cloudycloud providers add NAME [--first]
+cloudycloud providers rm NAME</code></pre>
+<p>Manages the ordered list of providers that run your subagents. <code>cloudycloud providers</code> shows each one in the order tried: whether its key is present or missing, whether your keys stay off its machines, and anything that would stop it running a job. No key value is printed.</p>
+<table>
+<thead><tr><th>Command</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>add NAME</code></td><td>Add <code>instabox</code>, <code>self-hosted</code>, <code>microsandbox</code>, <code>boat</code> or <code>e2b</code> to the end of the list, keeping the providers you have. It changes nothing if <code>NAME</code> handles keys differently from the first provider, or if its key is missing; the message gives the next step.</td></tr>
+<tr><td><code>--first</code></td><td>Put the added provider first.</td></tr>
+<tr><td><code>rm NAME</code></td><td>Take a provider off the list. Its saved key stays. The last provider cannot be removed.</td></tr>
+</tbody>
+</table>
+<p>A list of several providers is saved as <code>CLOUDY_CLOUD_PROVIDERS</code>, a single one as <code>CLOUDY_CLOUD_PROVIDER</code>, in the config file. A shell variable of the same name overrides the file, and the command says so. <code>cloudycloud setup --provider NAME</code> saves that provider's key and leaves a list of several providers as it is.</p>
+<p>Example:</p>
+<pre><code>cloudycloud providers add microsandbox</code></pre>
 
 <h3 id="cli-doctor">cloudycloud doctor</h3>
 <pre><code>cloudycloud doctor</code></pre>

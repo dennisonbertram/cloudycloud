@@ -10,7 +10,7 @@ The built-in host commands cover Claude Code (`cloudycloud`), Codex (`cloudyclou
 
 ## Command line
 
-These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `doctor`, `protect`, `machines`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
+These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
 
 ### cloudycloud (Claude Code as the main session)
 
@@ -86,6 +86,30 @@ Example:
 
 ```
 cloudycloud setup --check-only
+```
+
+### cloudycloud providers
+
+```
+cloudycloud providers [--json]
+cloudycloud providers add NAME [--first]
+cloudycloud providers rm NAME
+```
+
+Manages the ordered list of providers that run your subagents. `cloudycloud providers` shows each one in the order tried: whether its key is present or missing, whether your keys stay off its machines, and anything that would stop it running a job. No key value is printed.
+
+| Command | Meaning |
+|---|---|
+| `add NAME` | Add `instabox`, `self-hosted`, `microsandbox`, `boat` or `e2b` to the end of the list, keeping the providers you have. It changes nothing if `NAME` handles keys differently from the first provider, or if its key is missing; the message gives the next step. |
+| `--first` | Put the added provider first. |
+| `rm NAME` | Take a provider off the list. Its saved key stays. The last provider cannot be removed. |
+
+A list of several providers is saved as `CLOUDY_CLOUD_PROVIDERS`, a single one as `CLOUDY_CLOUD_PROVIDER`, in the config file. A shell variable of the same name overrides the file, and the command says so. `cloudycloud setup --provider NAME` saves that provider's key and leaves a list of several providers as it is.
+
+Example:
+
+```
+cloudycloud providers add microsandbox
 ```
 
 ### cloudycloud doctor

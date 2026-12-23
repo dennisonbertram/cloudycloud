@@ -1691,6 +1691,21 @@ ask_worker_keys() {
   setup_provider OPENROUTER_API_KEY OpenRouter https://openrouter.ai/keys
 }
 
+# list_hint NAME: setup --provider saves NAME's key and leaves a saved provider list alone. When that list has
+# several entries and lacks NAME, say how to add it.
+list_hint() {
+  local list names cc
+  list=$(get_saved CLOUDY_CLOUD_PROVIDERS)
+  list=${list//[,[:space:]]/ }
+  read -ra names <<<"$list"
+  [ "${#names[@]}" -gt 1 ] || return 0
+  case " ${names[*]} " in *" $1 "*) return 0 ;; esac
+  cc=$(rerun_cmd)
+  case $cc in *" setup") cc=${cc% setup} ;; *) cc=./bin/cloudy-cloud ;; esac
+  hint "$1 is not in your provider list, which is unchanged. To add it, run:"
+  hint "$cc providers add $1"
+}
+
 usage() { echo "usage: install.sh [--more] [--provider instabox|self-hosted|microsandbox|boat|e2b] [--default-profile NAME] [--check-only]" >&2; }
 
 main() {
@@ -1864,6 +1879,7 @@ main() {
   local prov=""; case $PROVIDER in self-hosted|boat|e2b) prov=" --provider $PROVIDER" ;; esac
   hint "To change a key later, run: $(rerun_cmd)$prov"
   hint "Restart any open cloudy-cloud session to use the new keys."
+  list_hint "$PROVIDER"
   if [ -n "$INCOMPLETE" ]; then
     echo
     printf '  %s\n' "Setup incomplete:"

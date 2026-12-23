@@ -13,7 +13,7 @@ root=$(cd "$(dirname "$self")/.." && pwd -P) # -P: npm link adds a linked folder
 # and `help -p` still goes to claude. For mcp, only `mcp`, `mcp add|ls|rm` are ours; `mcp list -h` is Claude Code's.
 case ${1:-} in
   help) if [ $# -gt 1 ]; then case $2 in -*) ;; *) shift; exec node "$root/src/cli-help.mjs" "$@" ;; esac; fi ;;
-  setup|--setup|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|branches|accounts|watch|statusline)
+  setup|--setup|providers|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|branches|accounts|watch|statusline)
     case $1:${2:-} in mcp:''|mcp:--help|mcp:-h|mcp:add|mcp:ls|mcp:rm) ;; mcp:*) n=-1 ;; esac
     [ "${n:-}" = -1 ] || n=0
     [ "$n" = -1 ] || for a in "$@"; do
@@ -36,6 +36,13 @@ if [ "${1:-}" = mcp-server ]; then
   shift
   . "$root/bin/migrate-config.sh"; migrate_config >&2
   exec node "$root/src/server.mjs" "$@"
+fi
+
+# `cloudy-cloud providers [add|rm NAME]` manages the ordered provider list. It runs before the setup check.
+if [ "${1:-}" = providers ]; then
+  shift
+  . "$root/bin/migrate-config.sh"; migrate_config >&2
+  exec node "$root/src/providers-cli.mjs" "$@"
 fi
 
 # `cloudy-cloud exec --repo PATH -- COMMAND [ARG ...]` runs literal argv on a temporary cloud machine.
@@ -181,6 +188,7 @@ Usage: cloudy-cloud [command] [options]  (alias: cloudycloud)
   free-pi [args]          Start free-pi as the main session (with cloud_agent)
   setup [--more] [--check-only]  Check tools and save keys
   setup --default-profile NAME  Choose the default worker profile
+  providers [add|rm]      List, add or remove sandbox providers
   exec --repo PATH [--json] -- CMD ...  Run a command on a temporary machine
   run --repo PATH [--json] -- PROMPT  Run one worker to completion
   resume RUN-ID [--json]  Read a finished run result or reconnect to a run
