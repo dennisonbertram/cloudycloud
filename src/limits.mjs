@@ -121,14 +121,17 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
   };
   // Ends a wait without cancelling the agent. A create that is already running is left alone.
   q.expire = (a, error) => {
+    a.expired = error; // if a create is running and fails, no new wait starts
     const i = waiting.findIndex((e) => e.a === a);
     if (i >= 0) { waiting.splice(i, 1)[0].reject(error); reasons.delete(a); delete a.queueNote; wake?.(); }
     sleeping.get(a)?.(error);
   };
   q.create = async (a, fn) => {
     let tries = 0, quotaSince;
+    delete a.expired;
     for (;;) {
       if (a.cancelled) throw new Error('cancelled');
+      if (a.expired) throw a.expired;
       a.status = 'queued';
       await slot(a);
       if (a.cancelled) throw new Error('cancelled');

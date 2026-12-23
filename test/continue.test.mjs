@@ -168,7 +168,8 @@ test('without on_loss, a machine that is unreachable and then confirmed gone is 
   const x = await setup([{ before: (box) => x.providers[0].machines.delete(box.id), lose: 'unreachable' }]);
   const { id, a, result } = await x.go();
   assert.equal(a.status, 'failed');
-  assert.match(result, /confirmed gone: a no longer lists it/);
+  assert.match(result, /confirmed gone: a no longer lists it[^]*Next step: git fetch origin/);
+  assert.doesNotMatch(result, /sandbox is retained|remains tracked|remains open/);
   assert.equal(x.deps.jobs.read(id).outcome, 'lost');
   assert.equal(x.creates.length, 1);
 });
@@ -327,6 +328,38 @@ test('stop, or cancelling a follow-up, during the replacement create leaves no m
     assert.equal(x.boxes[1].killed, true);
     assert.equal(x.prompts.length, followUp ? 2 : 1, 'the replacement worker never ran');
   }
+});
+
+test('a replacement that waits for a machine slot ends at the time limit of the job', async () => {
+  const real = Date.now;
+  let full = false;
+  try {
+    const x = await setup([{ before: () => {
+      const a = [...x.deps.open.values()][0], record = a.job.continued;
+      a.deleteAt = Date.now() + 150_000; // a replacement may start in the next 90 seconds
+      a.job.continued = (...args) => { Date.now = () => real() + 89_000; return record(...args); };
+      full = true;
+    }, lose: true }]);
+    x.deps.queue = createStartQueue({ sessionMax: () => 1, sessionCount: () => (full ? 1 : 0) });
+    const { a, result } = await x.go(CONTINUE);
+    assert.equal(x.creates.length, 1);
+    assert.equal(a.status, 'failed');
+    assert.match(result, /No replacement machine was ready before the time limit/);
+  } finally { Date.now = real; }
+});
+
+test('a recovered job that was already continued is not continued again, and keeps the notice about its check', async () => {
+  const x = await setup([{ run: PUSH('one'), lose: true }, {}, {}], { names: ['a', 'b'] });
+  const { id } = await x.go({ ...CONTINUE, check: 'true' });
+  assert.equal(x.creates.length, 2);
+  const saved = await readCheckpoint(x.deps.env, id);
+  assert.equal(saved.onLoss, undefined);
+  assert.equal(saved.checked, true);
+  await stopAgents({ agent_ids: [id] }, x.deps);
+  const other = x.creates[1].name === 'a' ? 'b' : 'a';
+  await recoverAgent({ agent_id: id, provider: other, message: 'go on' }, x.deps);
+  assert.equal((await x.wait(id)).onLoss, undefined);
+  assert.equal((await readCheckpoint(x.deps.env, id)).checked, true);
 });
 
 test('the machine and turn deadlines are not reset', async () => {

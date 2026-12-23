@@ -38,7 +38,8 @@ async function originTip(a, git) {
 export async function assessLoss(a, { provider, owner, deadline, git = boundedGit, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), halted = () => false }) {
   const machine = String(a.sandbox.id);
   let state = await confirmOriginalGone({ id: a.id, machine, owner }, provider);
-  for (let n = 0; !state.ok && a.onLoss === 'continue' && !a.continued && n < CONFIRM_TRIES && !halted(); n++) {
+  const since = now();
+  for (let n = 0; !state.ok && now() - since < CONFIRM_TRIES * CONFIRM_WAIT_MS && a.onLoss === 'continue' && !a.continued && n < CONFIRM_TRIES && !halted(); n++) {
     await sleep(CONFIRM_WAIT_MS);
     if (!halted()) state = await confirmOriginalGone({ id: a.id, machine, owner }, provider);
   }

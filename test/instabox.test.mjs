@@ -245,6 +245,13 @@ test('a request limit while the secrets are attached is waited out on the same m
   await assert.rejects(attachSecrets('m-123', KEY, async () => new Response('{}', { status: 429 }), [], { pollMs: 1, timeoutMs: 30 }), /HTTP 429/);
 });
 
+test('stopping during a request-limit pause ends it at once', async () => {
+  const ac = new AbortController(), t0 = performance.now();
+  setTimeout(() => ac.abort(), 20);
+  await assert.rejects(attachSecrets('m-123', KEY, async () => new Response('{}', { status: 429, headers: { 'retry-after': '20' } }), [], { signal: ac.signal }), { name: 'AbortError' });
+  assert.ok(performance.now() - t0 < 5000);
+});
+
 test('stopping during the secrets wait ends it at once and deletes the machine', async () => {
   const { sdk } = fakeSdk();
   const create = sdk.Sandbox.create;

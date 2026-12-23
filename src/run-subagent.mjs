@@ -1389,9 +1389,9 @@ function autofix(a, ctx, t) {
 
 // The verified origin tip a recovery rebuilds from; written after every confirmed push, including the
 // conditional-stop recheck (which can push a commit the turn result did not know about).
-async function saveWorkerCheckpoint(a, ctx, checkpointSha) {
+async function saveWorkerCheckpoint(a, ctx, checkpointSha, continuing = a.continued) {
   a.recoveryRecord = await saveCheckpoint(ctx.env, checkpointRecord({ id: a.id, branch: a.branch, workspace: a.root, workspaceRel: a.workspaceRel, turnSequence: a.turns, origin: a.origin, harness: harnessOf(a), profile: a.profile?.name, model: a.profile?.model ?? a.model ?? '', machineKind: a.kind?.label ?? 'linux', size: a.size?.label, egress: a.egressPolicy ?? [], checkpointSha, provider: (a.provider ?? ctx.provider).name, machine: a.sandbox?.id, owner: ctx.owner, keysOffMachine: a.keysOffMachine,
-    ...(a.maxMinutes && { maxMinutes: a.maxMinutes, capStartedAt: (a.capFrom ?? Date.now()) - (a.capUsedMs ?? 0) }), onLoss: a.continued ? undefined : a.onLoss, checked: Boolean(a.check) }));
+    ...(a.maxMinutes && { maxMinutes: a.maxMinutes, capStartedAt: (a.capFrom ?? Date.now()) - (a.capUsedMs ?? 0) }), onLoss: continuing ? undefined : a.onLoss, checked: Boolean(a.check || a.recoveryRecord?.checked) }));
 }
 
 // The check of cloud_agent's `check` argument, run on the worker's machine (src/check.mjs).
@@ -1447,6 +1447,9 @@ async function attempt(a, message, first, ctx, t, deadline) {
   return r;
 }
 
+// Advice for a machine that may still be there; wrong once it is confirmed gone.
+const MACHINE_KEPT = / The agent remains (?:tracked, but push status|open; send the message again)[^\n]*|\nThe sandbox is retained because[^\n]*/g;
+
 // The turn result says the machine is gone or unreachable. Confirms that, then either starts the job's one replacement
 // (on_loss "continue") and finishes the turn there, or returns a result that says what is known and what is safe.
 async function settleLoss(a, message, first, ctx, t, r) {
@@ -1457,7 +1460,7 @@ async function settleLoss(a, message, first, ctx, t, r) {
   if (loss.gone && a.onLoss !== 'continue') {
     if (r.gone) return r;
     return { ...r, error: true, gone: true, unreachable: undefined, preserve_worker: false, workspace_dirty: null, pushOnly: false, retryableTransport: false, uncertainExecution: false,
-      text: `The machine of this job is confirmed gone: ${loss.provider} no longer lists it. Only work that was pushed to ${a.branch} is left.\n${r.text}` };
+      text: `The machine of this job is confirmed gone: ${loss.provider} no longer lists it. Only work that was pushed to ${a.branch} is left.\nNext step: git fetch origin ${a.branch}, then call cloud_agent again to finish the job.\n${r.text.replace(MACHINE_KEPT, '')}` };
   }
   const report = () => lossText(a, loss, first ? undefined : message);
   if (!loss.gone) {
@@ -1467,7 +1470,7 @@ async function settleLoss(a, message, first, ctx, t, r) {
   if (loss.refused) return { ...r, error: true, gone: true, preserve_worker: false, pushOnly: false, retryableTransport: false, uncertainExecution: false, text: `${r.text}\n\n${report()}` };
   // place() checks this checkpoint again right before it creates the machine, so a branch that moves meanwhile stops the start.
   if (loss.from.pushed) {
-    try { await saveWorkerCheckpoint(a, ctx, loss.from.sha); }
+    try { await saveWorkerCheckpoint(a, ctx, loss.from.sha, true); }
     catch (e) { a.recoveryRecord = undefined; log('continuation checkpoint could not be saved:', ctx.scrub(e?.message)); }
     if (halted()) return { ...r, cancelled: true };
   }

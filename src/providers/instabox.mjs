@@ -34,8 +34,12 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
   // The fields errorScreen renders are our authored words only; transport and HTTP body text is diagnostic
   // detail — server text can carry a forged label line, so it never goes into short/reason/next (#185).
   const fields = (d, extra = {}) => ({ local: true, short: 'The GH_TOKEN Instabox secret could not be attached to the sandbox.', next: 'create it as described in https://github.com/dennisonbertram/cloudycloud/blob/HEAD/docs/RUNBOOK.md, step 2.4', ...extra, details: [d, ...extra.details ?? []] });
-  const deadline = Date.now() + timeoutMs;
-  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  let deadline = Date.now() + timeoutMs;
+  const nap = (ms) => new Promise((r) => { // a stop ends it early; the caller then sees the aborted signal
+    const done = () => { clearTimeout(t); signal?.removeEventListener('abort', done); r(); };
+    const t = setTimeout(done, ms);
+    if (signal?.aborted) done(); else signal?.addEventListener('abort', done);
+  });
   const call = async (method, body) => {
     const send = () => fetchFn(url, {
       method, headers: { 'X-API-Key': apiKey, ...(body && { 'Content-Type': 'application/json' }) }, body,
@@ -64,6 +68,7 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
     return res;
   };
   await call('PATCH', JSON.stringify({ secrets: [...(includeGithubToken ? ['GH_TOKEN'] : []), ...names] }));
+  deadline = Date.now() + timeoutMs; // a wait for the request limit does not shorten the wait for the secrets
   const applied = (x) => x?.appliedRevision >= x?.revision;
   for (; ; await nap(pollMs)) {
     signal?.throwIfAborted(); // a stopped worker must not hold its machine for the rest of the wait
