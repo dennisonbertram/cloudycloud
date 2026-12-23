@@ -43,7 +43,7 @@ export async function runCheck({ a, ctx, t, r, first, maxRounds, fix, tooSoon })
   let out = { ...r };
   delete out.check; delete out.checkOutput; delete out.checkChanged;
   const done = (status, { sha, exit_code, reason, output, changed } = {}) => {
-    if (sha && status !== 'not_run') a.checkTip = sha;
+    if (sha) a.checkTip = sha; // the commit a follow-up need not test again
     return {
       ...out,
       check: { status, command: safe(command), ...(sha && { sha }), rounds, ...(exit_code !== undefined && { exit_code }), ...(reason && { reason: safe(reason) }) },
@@ -54,7 +54,7 @@ export async function runCheck({ a, ctx, t, r, first, maxRounds, fix, tooSoon })
   const halted = () => t.cancelled || t.status !== 'working' || a.status === 'stopped' || a.stopPending;
   const cancelled = () => { out.cancelled = true; return done('not_run', { reason: 'cancelled' }); };
   const lost = (e) => {
-    out = { ...out, error: true, gone: true, preserve_worker: false, text: `${out.text}\n\nThe sandbox is no longer reachable during the check (${safe(e?.message)}). Only work already pushed to origin ${a.branch} survives.` };
+    out = { ...out, error: true, gone: true, pushOnly: false, preserve_worker: false, text: `${out.text}\n\nThe sandbox is no longer reachable during the check (${safe(e?.message)}). Only work already pushed to origin ${a.branch} survives.` };
     return done('not_run', { reason: 'the machine was lost' });
   };
 
