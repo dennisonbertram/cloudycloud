@@ -279,5 +279,5 @@ test('expire ends a wait for a machine slot with its own error and does not canc
 test('expire during a create that then fails starts no new wait', async () => {
   const q = createStartQueue({});
   const a = {};
-  await assert.rejects(q.create(a, async () => { q.expire(a, new Error('too late')); throw Object.assign(new Error('full'), { code: 'quota_exceeded' }); }), /too late|full/);
+  await assert.rejects(q.create(a, async () => { q.expire(a, new Error('too late')); throw Object.assign(new Error('full'), { code: 'quota_exceeded' }); }), /too late/);
 });
