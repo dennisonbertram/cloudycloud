@@ -452,3 +452,17 @@ test('transient run timeout remains resumable and is not cached as a final resul
   assert.equal(resumedResult.run_id, runId);
   assert.equal(resumedResult.agent_id, record.agent_id);
 });
+
+test('run --check exits non-zero for a failed and for a not-run check, though the worker succeeded', async (t) => {
+  const f = await fixture(t);
+  // EDIT commits and pushes, so the check runs; the plain prompt changes nothing, so it cannot run.
+  for (const [prompt, check, status, code] of [['EDIT', 'exit 0', 'passed', 0], ['EDIT', 'exit 1', 'failed', 1], ['say hello', 'exit 0', 'not_run', 1]]) {
+    const session = `${f.session}-${status}`;
+    t.after(() => stopOwner(session, f.repo, f.home));
+    const cli = await exec(resolve(root, 'bin/cloudy-cloud'), ['run', '--repo', f.repo, '--session', session, '--timeout', '30', '--check', check, '--check-rounds', '0', '--json', '--', prompt], { env: f.env, timeout: 45_000 }).catch((error) => error);
+    const result = JSON.parse(cli.stdout.trim());
+    assert.equal(result.check?.status, status, cli.stdout);
+    assert.equal(result.status, 'completed', cli.stdout);
+    assert.equal(cli.code ?? 0, code, `${status}: ${cli.stdout}`);
+  }
+});
