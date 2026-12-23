@@ -12,7 +12,7 @@ export function createPiProgress(now) {
     if (!last) return;
     const failed = last.stopReason === 'error' || last.stopReason === 'aborted';
     const text = textOf(last);
-    p.final = { subtype: last.stopReason, is_error: failed, session_id: sessionId, result: failed ? (last.errorMessage || text || `pi stopped: ${last.stopReason}`) : text };
+    p.final = { subtype: last.stopReason, is_error: failed, session_id: sessionId, result: failed ? (last.errorMessage || text || `pi stopped: ${last.stopReason}`) : text, ...(failed && last.stopReason === 'error' && last.errorMessage && { provider_error: String(last.errorMessage) }) };
   };
   p.event = (j) => {
     if (j?.type === 'session') p.sessionId = sessionId = j.id;

@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { contractSuite } from './provider-contract.mjs';
 import { createProvider } from '../src/providers/e2b.mjs';
 import { loadProvider } from '../src/providers/index.mjs';
+import { classifyCreateFailure } from '../src/create-routing.mjs';
 import { createStartQueue } from '../src/limits.mjs';
 import { listAgents, runSubagent, stopAgents, waitAgents } from '../src/run-subagent.mjs';
 import { createFakeProvider, setGithub } from './fake-provider.mjs';
@@ -1106,4 +1107,23 @@ test('failover Instabox -> E2B skips E2B when a key exists only as an Instabox s
   assert.equal(z.log.length, 0);
   const why = agent?.skipped?.find((s) => s.name === 'e2b')?.why ?? result;
   assert.match(why, /E2B has no value for CLAUDE_CODE_OAUTH_TOKEN\. Next step: add CLAUDE_CODE_OAUTH_TOKEN=<value> to ~\/\.config\/cloudy-cloud\/env/);
+});
+
+test('e2b: a create that never reached the API moves on; a timeout, a reset or any response stays uncertain', async () => {
+  for (const [codes, how] of [
+    [['ENOTFOUND'], 'next'], [['ECONNREFUSED'], 'next'], [['EAI_AGAIN'], 'next'],
+    [['ETIMEDOUT'], 'reconcile'], [['ECONNRESET'], 'reconcile'], [[429, 'ENOTFOUND'], 'reconcile'], [['ttl', 'ENOTFOUND'], 'reconcile'],
+  ]) {
+    const z = fakeE2b();
+    let n = 0;
+    z.fetch = async (_url, init) => {
+      const code = init?.method === 'POST' ? codes[Math.min(n++, codes.length - 1)] : codes.at(-1); // every other call fails like the last create
+      if (typeof code === 'number') return new Response('{}', { status: code });
+      if (code === 'ttl') return Response.json({ message: 'Timeout cannot be greater than 1 hours' }, { status: 400 });
+      throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+    };
+    const e = await create(mk(z), { ttlSeconds: 7200 }).then(() => assert.fail('create must fail'), (x) => x);
+    assert.equal(classifyCreateFailure(e), how, codes.join());
+    assert.equal(e.code, how === 'next' ? 'provider_unreachable' : 'transient');
+  }
 });

@@ -423,6 +423,9 @@ export function createProvider(env, deps = {}) {
       return sandbox;
     },
 
+    // The secrets step of create(), for a machine whose create answer was lost. The selection is replaced, so a repeat is safe.
+    attachSecrets: (id, { secrets = [], signal } = {}) => attachSecrets(id, apiKey(), fetchFn, secrets, { ...deps.timing, signal }),
+
     // A desktop that cannot run (omarchy: no xdotool, no X server) becomes desktop_unavailable; a 403 permission_denied here becomes display_forbidden.
     async desktop(id, fn) {
       const { Sandbox } = await loadSdk();

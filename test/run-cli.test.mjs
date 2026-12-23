@@ -476,3 +476,28 @@ test('run --check exits non-zero for a failed and for a not-run check, though th
     assert.equal(cli.code ?? 0, code, `${status}: ${cli.stdout}`);
   }
 });
+
+test('run --max-minutes caps the job; at the cap the command returns the owner\'s explanation', async (t) => {
+  const f = await fixture(t);
+  t.after(() => stopOwner(f.session, f.repo, f.home));
+  // Once the marker file exists, the clock of the session owner and the command is 11 minutes ahead.
+  const marker = join(f.home, 'later'), clock = join(f.home, 'clock.mjs');
+  await writeFile(clock, `import { existsSync } from 'node:fs';\nconst now = Date.now;\nDate.now = () => now() + (existsSync(${JSON.stringify(marker)}) ? 660_000 : 0);\n`);
+  const env = { ...f.env, NODE_OPTIONS: `${f.env.NODE_OPTIONS} --import ${clock}` };
+  const child = spawn(resolve(root, 'bin/cloudy-cloud'), ['run', '--repo', f.repo, '--session', f.session, '--max-minutes', '15', '--json', '--', 'HANG a while'], { env });
+  let stdout = '', stderr = '';
+  child.stdout.on('data', (d) => { stdout += d; });
+  child.stderr.on('data', (d) => { stderr += d; });
+  const code = new Promise((r) => child.on('close', r));
+  for (const end = Date.now() + 15_000; !/Run ID/.test(stderr) && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, 3000)); // the machine has started and the 8-second turn runs
+  await writeFile(marker, '');
+  await code;
+  const result = JSON.parse(stdout.trim());
+  assert.equal(result.max_minutes, 15, stdout);
+  assert.equal(result.cap_reached, true, stdout);
+  assert.match(result.result, /reached its 15-minute cap \(max_minutes\), so its work was ended and its machine deleted/);
+  assert.match(result.action ?? result.result, /call cloud_agent/);
+  assert.notEqual(result.cleanup_error, true);
+  assert.doesNotMatch(stderr, /does not support --max-minutes/);
+});

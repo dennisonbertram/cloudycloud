@@ -37,7 +37,7 @@
 
 /**
  * Errors thrown by a provider carry a normalised `code`: rate_limited (+ retryAfterSeconds), quota_exceeded,
- * not_found, no_key or transient, plus machine_kind_unsupported, display_unsupported,
+ * not_found, no_key, transient or (from create, when no attempt reached the API) provider_unreachable, plus machine_kind_unsupported, display_unsupported,
  * display_forbidden, desktop_unavailable, metrics_unavailable, metrics_forbidden, metrics_unsupported, machine_* (see src/errors.mjs). displayLink starts the desktop when it is not running.
  * @typedef {object} Provider
  * @property {string} name
@@ -45,6 +45,7 @@
  * @property {Caps} caps
  * @property {(o: { image: string, envs: Record<string, string>, labels: Record<string, string>, name?: string, ttlSeconds: number, secrets?: string[], neverSuspend?: boolean, retry?: boolean, kind?: { name: string, gpu?: string, model?: string }, egress?: { allow?: string[] } }) => Promise<Sandbox>} create   kind absent means linux; egress.allow is a hostname allowlist (with '*.suffix' wildcards) for providers with hasEgressPolicy
  * @property {(id: string, o?: { retry?: boolean }) => Promise<Sandbox>} connect
+ * @property {(id: string, o: { secrets?: string[], signal?: AbortSignal }) => Promise<void>} [attachSecrets]   for a machine whose create answer was lost: gives it the secrets create would have, and rejects when they are not confirmed. Absent when a machine that exists already has them
  * @property {(labels?: Record<string, string>, opts?: { sdk?: boolean, onError?: (e: Error) => void }) => Promise<Array<{ id: string, name: string, labels: Record<string, string>, state: string, status: 'starting'|'running'|'stopped'|'failed', startedAt: number, archiveAt?: number, deleteAt?: string }>>} list
  * @property {(id: string, opts?: { sdk?: boolean, retries?: number, log?: (line: string) => void }) => Promise<void>} delete   a 404 counts as deleted
  * @property {(sandbox: Sandbox, o: { name: string, description?: string }) => Promise<{ id: string, status: string }>} snapshot

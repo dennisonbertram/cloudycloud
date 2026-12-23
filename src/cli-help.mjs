@@ -87,7 +87,7 @@ const cmds = {
     ['--repo PATH', 'Bind workers to this workspace (default: the current directory)'],
     ['--session NAME', 'Share workers across MCP client connections and reconnects; combine with --repo'],
   ], note: 'Named sessions use one private local owner process while workers are open. The server reads its keys from ~/.config/cloudy-cloud/env itself; run `cloudy-cloud setup` once first. Claude Code, Codex, opencode and pi sessions get the same tools through their own cloudy-cloud host command.' },
-  run: { desc: 'Run one Cloudy Cloud worker in the foreground and print its result when it finishes.', usages: [['run', '--repo', 'PATH', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
+  run: { desc: 'Run one Cloudy Cloud worker in the foreground and print its result when it finishes.', usages: [['run', '--repo', 'PATH', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--max-minutes N]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
     ['--repo PATH', 'Required repository with a github.com origin'],
     ['--profile NAME', 'Worker profile (default: saved default profile)'],
     ['--workspace PATH', 'Run the worker in a directory inside the bound repository'],
@@ -101,6 +101,7 @@ const cmds = {
     ['--check-rounds N', 'Times a failed check goes back to the worker, 0 to 5 (default: 2)'],
     ['--check-timeout MINUTES', 'Time limit for one check run, 1 to 60 (default: 15)'],
     ['--on-loss continue', 'If the machine is confirmed gone during a turn, continue the job once on a new machine from the last pushed commit'],
+    ['--max-minutes N', 'Cap for the whole job, 15 or more, counted from the machine start; its work is pushed and the machine deleted before then (default: no cap)'],
     ['--explain', 'Preview local eligibility without starting a worker'],
     ['--prompt TEXT', 'Task prompt, equivalent to text after --'],
     ['--json', 'Write one structured result object to stdout'],

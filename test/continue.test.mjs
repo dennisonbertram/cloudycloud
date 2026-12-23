@@ -123,6 +123,23 @@ test('loss after a push starts from the tip on origin, and the route, list and j
   assert.equal(a.sandbox.id, x.boxes[1].id);
 });
 
+test('max_minutes keeps counting over a continuation: the time of the lost machine stays used', async () => {
+  const real = Date.now;
+  let offset = 0;
+  Date.now = () => real() + offset;
+  try {
+    const x = await setup([{ before: () => { offset = 20 * 60_000; }, lose: true }, { run: PUSH('two') }]);
+    const { a } = await x.go({ ...CONTINUE, max_minutes: 60 });
+    assert.equal(x.creates.length, 2);
+    assert.equal(a.result.error, false);
+    const ttl = x.creates[1].opts.ttlSeconds;
+    assert.ok(ttl <= 40 * 60 && ttl > 39 * 60, `the new machine gets the 40 minutes left: ${ttl}`);
+    assert.ok(a.capUsedMs >= 20 * 60_000, 'a later recovery sees the time already used');
+    assert.equal(a.capShort, false, 'the end is the cap, not a short machine lifetime');
+    await stopAgents({ agent_ids: [a.id] }, x.deps);
+  } finally { Date.now = real; }
+});
+
 test('the machine cost covers both machines', async () => {
   const env = { CLOUDY_CLOUD_JOBS: await mkdtemp(join(tmpdir(), 'cc-jobs-')) };
   let now = 1_000_000;

@@ -39,7 +39,7 @@
 //   and after sharing (sharing only hands out the URL; there is no per-port unpublish).
 // Coordinators are refused: a sandbox has no Docker socket for sibling workers.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createLimiter } from '../limits.mjs';
+import { createLimiter, neverReached } from '../limits.mjs';
 import { installId, savedEnv } from '../config.mjs';
 import { egressOk } from './microsandbox.mjs';
 
@@ -219,6 +219,7 @@ export function createProvider(env = process.env, deps = {}) {
   const ctl = async (method, path, body, { headers = {}, tries = 2, signal, before } = {}) => {
     const key = apiKey();
     sensitive.add(key);
+    let sent = false; // whether any attempt of this call could have reached E2B
     for (let n = 1; ; n++) {
       // `before` runs inside the slot: a consent revoked while the call waited on the limiter
       // stops the credential-bearing POST itself — on every attempt, retries included.
@@ -234,9 +235,11 @@ export function createProvider(env = process.env, deps = {}) {
           });
         } catch (e) {
           if (e?.name === 'AbortError') throw e;
-          throw fail('transient', `The E2B API could not be reached (${scrub(e?.message ?? e).replaceAll('\n', ' ')})`);
+          sent ||= !neverReached(e);
+          throw fail('transient', `The E2B API could not be reached (${scrub(e?.message ?? e).replaceAll('\n', ' ')})`, sent ? undefined : { unsent: e });
         }
       });
+      sent = true;
       if (res.ok) { const t = await res.text().catch(() => ''); try { return { data: withoutNetwork(JSON.parse(t)), res }; } catch { return { data: {}, res }; } }
       const e = await parseErrorBody(res);
       if (res.status === 429 && n < tries) { await sleep(Math.max(500, Math.ceil(Number(res.headers?.get?.('retry-after')) || 1) * 1000)); continue; }
@@ -582,7 +585,7 @@ export function createProvider(env = process.env, deps = {}) {
         return match[0]?.id;
       };
 
-      let created, step = ttl, lastErr;
+      let created, step = ttl, lastErr, sent = false;
       // The fresh file read runs inside ctl before every credential-bearing POST, so a consent the
       // user pulled while this create waited on a retry or a queue slot stops the dispatch itself.
       const stillConsented = () => { if (proxied) { if (!atProxy()) throw new Error(proxyOff().message); } else if (!consented()) throw new Error(`Consent for E2B was revoked while this create was queued.\nAdd ${CONSENT}=yes to ~/.config/cloudy-cloud/env, then call cloud_agent again.`); };
@@ -599,6 +602,7 @@ export function createProvider(env = process.env, deps = {}) {
             break;
           } catch (e) {
             lastErr = e;
+            sent ||= !e?.unsent;
             if (e?.name === 'AbortError' || signal?.aborted) {
               // The POST may have landed before its answer was lost: the sandbox our ccIdem labels
               // can exist. Recover it by that marker (fresh calls, never the aborted signal) and
@@ -609,6 +613,8 @@ export function createProvider(env = process.env, deps = {}) {
               }
               throw e?.name === 'AbortError' ? e : Object.assign(new Error('aborted'), { name: 'AbortError' });
             }
+            // No create got past the name lookup or the connection, so no sandbox can exist: the next provider may be used.
+            if (!sent) throw fail('provider_unreachable', e.message, { cause: e.unsent });
             if (e.code === 'ttl_capped') break; // plan caps the timeout: try the next rung
             if (e.e2bCode === 'idempotency_in_progress' && attempt < 3) { await sleep(3000); continue; }
             if (e.code === 'transient' || e.code === 'rate_limited' || e.e2bCode === 'idempotency_outcome_unknown') {

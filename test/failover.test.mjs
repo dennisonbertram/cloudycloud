@@ -459,6 +459,17 @@ test('a provider that cannot be reached is skipped for the next one', async () =
   assert.equal(b.log.create.length, 1);
 });
 
+test('an unreachable Boat or E2B moves the job to the next provider with its reason', async () => {
+  for (const [name, load] of [['boat', () => import('../src/providers/boat.mjs')], ['e2b', () => import('../src/providers/e2b.mjs')]]) {
+    const env = { BOAT_API_KEY: 'boat_x', E2B_API_KEY: 'e2b_x', GH_TOKEN: 'ghp_secret', ANTHROPIC_API_KEY: SECRET, CLOUDY_CLOUD_PROXY_SECRETS: '' };
+    const a = (await load()).createProvider(env, { sleep: async () => {}, baseEnv: { CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX: 'yes', CLOUDY_CLOUD_E2B_TOKEN_ON_BOX: 'yes' }, fetchFn: async () => { throw unreachable('ENOTFOUND'); } });
+    const x = await setup({ a, env, b: createFakeProvider({ FAKE_API_KEY: 'k' }, { name: 'b', hasProxySecrets: false, hasConsentedSecrets: true }) });
+    x.deps.owner = 'testowner';
+    assert.match(await x.wait([await x.start()]), new RegExp(`status: idle[^]*Started on b because ${name} could not start it \\(provider_unreachable: The .* API could not be reached`));
+    assert.equal(x.b.log.create.length, 1);
+  }
+});
+
 test('a machine that never became ready is replaced once, on the next provider', async () => {
   const x = await setup();
   x.a.create = async () => { throw notReady(); };
