@@ -589,6 +589,24 @@ test('CLOUDY_CLOUD_MAX_MACHINES makes the next job wait until a machine is gone'
   assert.equal(x.a.log.create.length, 2);
 });
 
+test('CLOUDY_CLOUD_MAX_MACHINES counts the machine of a failed agent until its deletion is confirmed', () => {
+  const agents = [], q = (max) => startQueue({ CLOUDY_CLOUD_MAX_MACHINES: String(max) }, undefined, () => agents);
+  const blocked = async () => {
+    const me = {}, queue = q(1);
+    queue.create(me, async () => {}).catch(() => {});
+    await new Promise((r) => setTimeout(r, 30));
+    const why = queue.reason(me);
+    queue.cancel(me);
+    return why;
+  };
+  return (async () => {
+    agents.push({ status: 'failed', sandbox: { id: 'm-1' }, result: {}, deleteAt: Date.now() + 60_000 });
+    assert.match(await blocked() ?? '', /1 of 1 machines in use/);
+    agents[0].machineDeleted = true;
+    assert.equal(await blocked(), undefined);
+  })();
+});
+
 test('explain gives the credential reason of every rejected provider, creates nothing and shows no key', async () => {
   const x = await setup({ env: { CLOUDY_CLOUD_PROXY_SECRETS: undefined } });
   const { structuredContent: v } = await explainSubagent({ description: 'd', prompt: 'hi' }, x.deps);

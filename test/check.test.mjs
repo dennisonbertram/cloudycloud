@@ -233,3 +233,13 @@ test('check: a machine without coreutils timeout runs the script as before', asy
   assert.equal(r.check.status, 'passed');
   assert.doesNotMatch(seen[0], /timeout -k/);
 });
+
+test('check: a fix turn that pushes and then fails does not report the old commit as the result', async () => {
+  const g = {};
+  g.rewrite = (cmd) => (/ -p /.test(cmd) && g.prompts.length === 2 ? `printf '{"type":"result","is_error":true,"result":"ran out of turns","session_id":"11111111-1111-4111-8111-111111111111"}\\n' # -p ` : cmd);
+  const { go, tip } = await setup(g);
+  const r = await go({ check: 'test -f never.txt' });
+  assert.equal(g.prompts.length, 2);
+  assert.equal(r.check.status, 'not_run');
+  assert.match(r.check.reason, new RegExp(`the fix turn pushed ${(await tip(r.id)).slice(0, 7)} and then failed, so that commit is not checked; the check failed on `));
+});

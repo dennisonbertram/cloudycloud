@@ -150,6 +150,14 @@ test('a submodule with new commits cannot be saved, so the machine is kept', asy
   assert.match(x.deps.open.get(id)?.unsaved ?? 'stopped', /submodule/);
 });
 
+test('a staged submodule commit cannot be saved either', async () => {
+  const x = await fixture({}, { idleMs: 60 });
+  const id = await x.start({ prompt: `git init -q s && cd s && echo 1 > f && ${COMMIT} s1 && cd .. && git add s 2>/dev/null && printf '[submodule "s"]\\n\\tpath = s\\n\\turl = ./s\\n' > .gitmodules && ${COMMIT} sub && cd s && echo 2 > f && ${COMMIT} s2 && cd .. && git add s` });
+  await x.wait(id);
+  assert.ok(await until(() => x.deps.open.get(id)?.unsaved || !x.deps.open.has(id)));
+  assert.match(x.deps.open.get(id)?.unsaved ?? 'stopped', /submodule/);
+});
+
 test('a stop during the rescue wins', async () => {
   let release, saving = false;
   const gate = new Promise((r) => { release = r; });

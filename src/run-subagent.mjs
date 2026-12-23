@@ -137,7 +137,7 @@ export const startQueue = (env, provider, open, opts) => {
   // Snapshot preparation is not a machine slot. Admission also counts a provider create in flight so concurrent creates cannot exceed the plan cap.
   const live = (me, shown) => [...(open?.() ?? [])].filter((a) => a !== me && (a.status === 'running' || a.status === 'idle' || a.status === 'stop-pending' || (a.status === 'starting' && (shown ? !!a.sandbox : !!a.sandbox || !!a.machineCreating)))).length;
   // For CLOUDY_CLOUD_MAX_MACHINES, a failed agent also counts while its machine is kept or its deletion is not confirmed.
-  const inSession = (me) => live(me) + [...(open?.() ?? [])].filter((a) => a !== me && a.status === 'failed' && (a.uncertainCreate || a.result?.preserve_worker)).length;
+  const inSession = (me) => live(me) + [...(open?.() ?? [])].filter((a) => a !== me && a.status === 'failed' && (a.uncertainCreate || a.result?.preserve_worker || (a.sandbox && !a.machineDeleted && !(a.deleteAt && Date.now() > new Date(a.deleteAt))))).length;
   // Per-profile cap (#55): profiles.json maxConcurrent, else CLOUDY_CLOUD_PROFILE_MAX, else none. The count is this server's own agents plus,
   // best effort, the machines the provider lists for the profile (other sessions); the list is eventually consistent, so it is approximate.
   const listed = new Map(); // profile name -> { n, at }
@@ -887,8 +887,9 @@ async function setup(a, ctx) {
           if (a.recoveryRecord) {
             const verified = await verifyOriginCheckpoint(a.root, a.recoveryRecord);
             if (!verified.ok || verified.sha !== a.recoveryRecord.checkpointSha) throw new Error(`Recovery checkpoint is no longer valid: ${verified.reason ?? 'origin branch changed'}; no replacement machine was started.`);
-            a.recoveryCreateAttempted = true; // a transport error may hide a successful provider create
           }
+          notTooLate(a); // the checks above may have taken a while
+          if (a.recoveryRecord) a.recoveryCreateAttempted = true; // a transport error may hide a successful provider create
           const attempt = { provider: p, labels: { purpose: 'cloudy-cloud', ...(ctx.owner && { owner: ctx.owner }), ...(labels.parent && { parent: labels.parent }), agent: labels.agent } };
           a.createAttempt = attempt;
           a.machineCreatingProvider = p;
@@ -1460,7 +1461,7 @@ async function settleLoss(a, message, first, ctx, t, r) {
   if (loss.gone && a.onLoss !== 'continue') {
     if (r.gone) return r;
     return { ...r, error: true, gone: true, unreachable: undefined, preserve_worker: false, workspace_dirty: null, pushOnly: false, retryableTransport: false, uncertainExecution: false,
-      text: `The machine of this job is confirmed gone: ${loss.provider} no longer lists it. Only work that was pushed to ${a.branch} is left.\nNext step: git fetch origin ${a.branch}, then call cloud_agent again to finish the job.\n${r.text.replace(MACHINE_KEPT, '')}` };
+      text: `The machine of this job is confirmed gone: ${loss.provider} no longer lists it. ${a.recoveryRecord?.checkpointSha ? `Only work that was pushed to ${a.branch} is left.\nNext step: call cloud_agent again with base "${a.branch}" to finish the job from the last pushed commit` : 'No pushed commit is confirmed, so its work is lost.\nNext step: call cloud_agent again to start the job over'}.\n${r.text.replace(MACHINE_KEPT, '')}` };
   }
   const report = () => lossText(a, loss, first ? undefined : message);
   if (!loss.gone) {
@@ -1590,7 +1591,7 @@ async function work(a, message, first, ctx, t) {
   // A first-turn failure can make the conversation unusable before it can report
   // a session ID. Keep the sandbox when safetyPush found dirty or unconfirmed
   // state; the user can inspect it or explicitly stop it.
-  if (dead && !r.preserve_worker) await a.sandbox?.kill().then(() => { a.machineDeleted = true; a.job?.deleted(); }).catch(() => {});
+  if (dead && !r.preserve_worker) await a.sandbox?.kill().then(() => { a.machineDeleted = true; a.job?.deleted(); }).catch((e) => { if (r.gone || e?.code === 'not_found' || e?.status === 404) a.machineDeleted = true; });
   if (ended && !ended.kept) {
     close(a, ctx, ended.note);
     await stop(a, ctx.open, ctx.stoppedBranches).catch((e) => log(`stop at the cap failed for ${a.id}: ${ctx.scrub(e?.message)}`));
@@ -2231,6 +2232,7 @@ async function goneProblem(a, ctx) {
 
 // A push after the turn ended can carry a commit the turn result did not know about: the recovery state must name it.
 async function keepCheckpoint(a, ctx, push) {
+  a.job?.pushed(push?.sha);
   if (!push?.sha || a.role !== 'worker' || a.recoveryRecord?.checkpointSha === push.sha) return;
   try { await saveWorkerCheckpoint(a, ctx, push.sha); }
   catch (e) { log('recheck checkpoint could not be saved:', ctx.scrub(e?.message)); }

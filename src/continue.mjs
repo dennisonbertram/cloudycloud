@@ -51,7 +51,7 @@ export async function assessLoss(a, { provider, owner, deadline, git = boundedGi
   if (a.continued) return refuse('it was already continued once, the maximum for a job');
   if (a.deleteAt && a.deleteAt - now() < MIN_LEFT_MS) return refuse(`its machine time ends at ${new Date(a.deleteAt).toISOString()}, and a replacement does not extend it`);
   if (deadline && deadline - now() < MIN_LEFT_MS) return refuse(`its turn ends at ${new Date(deadline).toISOString()}, and a replacement does not extend it`);
-  if (tip.error) return refuse('origin could not be read, so the commit to continue from is unknown');
+  if (tip.error) return refuse('origin could not be read from this computer, so the commit to continue from is unknown (git here needs read access to the repository; gh auth setup-git gives it)');
   const known = a.recoveryRecord?.checkpointSha;
   if (tip.none) {
     if (known) return refuse(`commit ${known} was pushed to ${a.branch} earlier, but the branch is no longer on origin`);

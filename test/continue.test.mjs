@@ -168,10 +168,13 @@ test('without on_loss, a machine that is unreachable and then confirmed gone is 
   const x = await setup([{ before: (box) => x.providers[0].machines.delete(box.id), lose: 'unreachable' }]);
   const { id, a, result } = await x.go();
   assert.equal(a.status, 'failed');
-  assert.match(result, /confirmed gone: a no longer lists it[^]*Next step: git fetch origin/);
+  assert.match(result, /confirmed gone: a no longer lists it. No pushed commit is confirmed[^]*Next step: call cloud_agent again to start the job over/);
   assert.doesNotMatch(result, /sandbox is retained|remains tracked|remains open/);
   assert.equal(x.deps.jobs.read(id).outcome, 'lost');
   assert.equal(x.creates.length, 1);
+  const y = await setup([{ run: PUSH('one') }, { before: (box) => y.providers[0].machines.delete(box.id), lose: 'unreachable' }]);
+  const first = await y.go();
+  assert.match((await y.say(first.id, 'more')).result, new RegExp(`Next step: call cloud_agent again with base "cloudy-cloud/${first.id}"`));
 });
 
 test('the machine cost covers both machines', async () => {

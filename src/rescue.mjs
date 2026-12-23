@@ -9,13 +9,13 @@ const q = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
 // Commits the edits to tracked files on top of HEAD and pushes that commit to `branch`, a new branch. The worker's branch,
 // index and files stay as they are: the edits are staged in a copy of the index. Staged content that differs from the file
 // gets a commit of its own first, so neither version is lost. Always exits 0; the last marker line says how it went.
-// A submodule with new commits or edits fails the save, because a commit here cannot hold them.
+// A submodule with new commits (staged or not) or edits fails the save, because a commit here cannot hold them.
 const script = (id, branch) => {
   const commit = (tree, parent, what) => `git -c user.name=cloudy-cloud -c user.email=cloudy-cloud@localhost commit-tree ${tree} -p ${parent} -m ${q(`${what} of agent ${id}, saved before its machine was deleted`)}`;
   return `export GIT_OPTIONAL_LOCKS=0; T="$(git rev-parse --absolute-git-dir)/cloudy-cloud-rescue-$$"; E="$T.err"; trap 'rm -f "$T" "$E"' EXIT;` +
     ` save() { H=$(git rev-parse HEAD) && HT=$(git rev-parse 'HEAD^{tree}') && cp "$(git rev-parse --git-path index)" "$T" || return 1;` +
     ` S=$(git status --porcelain=v2 --untracked-files=no --ignore-submodules=none) || return 1;` +
-    ` if printf '%s\\n' "$S" | awk '$3 ~ /^S(C|.M)/ {f=1} END {exit !f}'; then echo 'a submodule has new commits or edits' >&2; return 1; fi;` +
+    ` if printf '%s\\n' "$S" | awk '$3 ~ /^S(C|.M)/ || ($5 == "160000" && $2 !~ /^\\./) {f=1} END {exit !f}'; then echo 'a submodule has new commits or edits' >&2; return 1; fi;` +
     ` C=$H; IT=$HT; if [ -z "$(git ls-files -u)" ]; then IT=$(GIT_INDEX_FILE="$T" git write-tree) || return 1; fi;` +
     ` GIT_INDEX_FILE="$T" git add -u -- . && WT=$(GIT_INDEX_FILE="$T" git write-tree) || return 1;` +
     ` if [ "$IT" != "$HT" ] && [ "$IT" != "$WT" ]; then C=$(${commit('"$IT"', '"$C"', 'Staged edits')}) || return 1; HT=$IT; fi;` +

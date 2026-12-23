@@ -288,6 +288,8 @@ async function run(options, resumeRecord) {
       timedOut = true;
       final = { status: 'failed', agent_id: agentId, branch: startData?.branch, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Worker did not finish within ${options.timeout} seconds.`, action: `${reconnect} To wait longer next time, increase the limit with --timeout ${Math.min(MAX_TIMEOUT_SECONDS, options.timeout * 2)}.` };
     }
+    // An older session owner ignores `check`; that must not read as success, now or when `resume` replays the saved result.
+    if (record.check && !final.check && !final.error) final.check = { status: 'not_run', command: record.check, reason: 'the session owner did not run it; restart the session with an updated cloudy-cloud' };
     if (final.status === 'completed' && !final.cap_reached) {
       if (final.preserve_worker) {
         final = preserveFailure(final);
@@ -321,8 +323,6 @@ async function run(options, resumeRecord) {
         }
       }
     }
-    // An older session owner ignores `check`; that must not read as success.
-    if (record.check && !final.check && !final.error) final.check = { status: 'not_run', command: record.check, reason: 'the session owner did not run it; restart the session with an updated cloudy-cloud' };
     final.run_id = id;
     const { cleanup_error: _pending, ...settled } = record; // the pending marker clears once the stop outcome is known
     record = {

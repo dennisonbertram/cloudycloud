@@ -152,7 +152,10 @@ export async function runCheck({ a, ctx, t, r, first, maxRounds, fix, tooSoon })
     };
     if (res.cancelled || halted()) return cancelled();
     if (res.gone) return done('not_run', { reason: 'the machine was lost' });
-    if (res.error && !res.pushOnly) return end('the fix turn failed');
+    if (res.error && !res.pushOnly) {
+      if (out.checkpointSha !== was) return done('not_run', { reason: `the fix turn pushed ${short(out.checkpointSha)} and then failed, so that commit is not checked${failed ? `; the check failed on ${short(failed.sha)}` : ''}`, output: failed?.output });
+      return end('the fix turn failed');
+    }
     if (!outcome.reason && out.checkpointSha === was) return end('the worker pushed no new commit');
   }
 }
