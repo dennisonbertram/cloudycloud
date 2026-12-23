@@ -245,3 +245,13 @@ test('cancelling a profile-capped head still lets the next eligible request star
   await q.create(b, async () => { started = true; });
   assert.equal(started, true);
 });
+
+test('the user cap on machines never expires, unlike the plan cap', async () => {
+  const c = clock();
+  let live = 1;
+  const q = createStartQueue({ perMin: 100, now: c.now, sleep: async (ms) => { c.t += ms; if (c.t >= 200_000) live = 0; }, sessionCount: () => live, sessionMax: () => 1, softPollMs: 5000, softWaitMs: 60_000 });
+  const notes = [];
+  const at = await q.create({ emit: (e) => e.note && notes.push(e.note) }, async () => c.t);
+  assert.ok(at >= 200_000, `started at ${at}`);
+  assert.deepEqual(notes, ['waiting for a free machine slot (1 of 1 machines in use; cap set by CLOUDY_CLOUD_MAX_MACHINES)']);
+});

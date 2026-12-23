@@ -7,7 +7,7 @@ import { join, dirname, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm, realpath } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { createStartQueue, MAX_START_TRIES, QUOTA_GIVE_UP_MS, classifyProviderError, providerDetail, isRateLimited, isQuotaExceeded } from './limits.mjs';
+import { createStartQueue, MAX_START_TRIES, QUOTA_GIVE_UP_MS, classifyProviderError, providerDetail, isRateLimited, isQuotaExceeded, maxMachines } from './limits.mjs';
 import { planSnapshot, usageLine, parseMachine, parseSize, sizeLabel, offeredBy, planFee, TIERS, sizeCostLine, EXPENSIVE, PRICE } from './machine.mjs';
 import { PROVIDER_KEY, DEFAULT_PROVIDER_KEY, proxySecrets, aptPackages, turnMinutes, defaultWorkerNote, egressAllow, envLine, installId } from './config.mjs';
 import { loadMcp, checkServer, cleanEntry, isLiteralSecret, mcpFile, mcpConfigText, forHarness } from './mcpsync.mjs';
@@ -28,7 +28,8 @@ import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
 import { createSnapshotManager } from './snapshot.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
-import { classifyCreateFailure, reconcileCreate } from './create-routing.mjs';
+import { classifyCreateFailure, reconcileCreate, routeOf } from './create-routing.mjs';
+import { byPrice, routeMode } from './pricing.mjs';
 
 const run = promisify(execFile);
 const SAFE = /^[A-Za-z0-9._:-]+$/;
@@ -128,6 +129,8 @@ export const startQueue = (env, provider, open, opts) => {
     || provider?.caps.startsPerMin || 25;
   // Snapshot preparation is not a machine slot. Admission also counts a provider create in flight so concurrent creates cannot exceed the plan cap.
   const live = (me, shown) => [...(open?.() ?? [])].filter((a) => a !== me && (a.status === 'running' || a.status === 'idle' || a.status === 'stop-pending' || (a.status === 'starting' && (shown ? !!a.sandbox : !!a.sandbox || !!a.machineCreating)))).length;
+  // For CLOUDY_CLOUD_MAX_MACHINES, a failed agent also counts while its machine is kept or its deletion is not confirmed.
+  const inSession = (me) => live(me) + [...(open?.() ?? [])].filter((a) => a !== me && a.status === 'failed' && (a.uncertainCreate || a.result?.preserve_worker)).length;
   // Per-profile cap (#55): profiles.json maxConcurrent, else CLOUDY_CLOUD_PROFILE_MAX, else none. The count is this server's own agents plus,
   // best effort, the machines the provider lists for the profile (other sessions); the list is eventually consistent, so it is approximate.
   const listed = new Map(); // profile name -> { n, at }
@@ -143,7 +146,7 @@ export const startQueue = (env, provider, open, opts) => {
     const n = Math.max(local, listed.get(name)?.n ?? 0);
     return n >= max ? `waiting for a free ${name} slot (${n} of ${max} running; cap set by maxConcurrent or CLOUDY_CLOUD_PROFILE_MAX)` : undefined;
   };
-  const q = createStartQueue({ perMin: pace, liveCount: live, maxRunning: () => multi ? undefined : plan?.maxRunning, tierName: () => plan?.tier, profileBusy, ...opts });
+  const q = createStartQueue({ perMin: pace, liveCount: live, maxRunning: () => multi ? undefined : plan?.maxRunning, sessionCount: inSession, sessionMax: () => maxMachines(env).max, tierName: () => plan?.tier, profileBusy, ...opts });
   q.plan = () => plan;
   q.learnPlan = () => (learning ??= Promise.all(providers.map((p) => Promise.resolve().then(() => p.plan?.()).catch(() => null).then((value) => {
     if (value) providerPlans.set(p, value);
@@ -224,7 +227,7 @@ const addStartupTiming = (a, phase, durationMs, status = 'complete') => {
 const finishStartupTimings = (a) => {
   for (const phase of STARTUP_PHASES) if (!a.startupTimings?.[phase]) endStartupTiming(a, phase, 'unavailable', null);
 };
-const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...extra });
+const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.providers && { route: routeOf(a, harnessOf(a)) }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...extra });
 const remoteWorkspace = (a) => `${a.home}/repo${a.workspaceRel ? `/${a.workspaceRel.split(/[\\/]/).join('/')}` : ''}`;
 const harnessOf = (a) => a.profile?.harness ?? 'claude'; // 'claude' | 'pi' | 'omp' | 'codex' | 'opencode'
 const PROGRESS = { claude: createProgress, pi: createPiProgress, omp: createOmpProgress, codex: createCodexProgress, opencode: createOpencodeProgress };
@@ -718,6 +721,15 @@ function credentialsFor(candidate, a, env) {
   return { envs, keySecrets, coord };
 }
 
+// For cloud_agent_explain: why this provider's credentials would be refused, or undefined. Names keys, never values.
+const HOSTED_KEYS = { INSTABOX_API_KEY: ['INSTABOX_API_KEY', 'CLOUDY_CLOUD_INSTABOX_API_KEY'], BOAT_API_KEY: ['BOAT_API_KEY'], E2B_API_KEY: ['E2B_API_KEY'] };
+function credentialProblem(p, a, env) {
+  const missing = (name) => `${name} is not set, and provider ${p.name} needs it.\nNext step: run cloudy-cloud setup, or add ${name}=... to ~/.config/cloudy-cloud/env, then call cloud_agent_explain again.`;
+  if (HOSTED_KEYS[p.keyName]?.every((n) => !env[n])) return missing(p.keyName);
+  if ((!p.caps.hasProxySecrets || p.caps.localSecrets) && !env.GH_TOKEN) return missing('GH_TOKEN');
+  try { credentialsFor(p, a, env); } catch (e) { return e.message; }
+}
+
 // Sandbox creation, upload, repo setup and the first push. Runs in the background.
 async function setup(a, ctx) {
   const { env } = ctx;
@@ -762,8 +774,10 @@ async function setup(a, ctx) {
     a.cancelQueue = () => { a.createAbort.abort(); ctx.queue.cancel(a); };
     const place = async () => {
       const tried = [], errors = [];
+      // Every provider this attempt could not use: those that failed to start a machine, then those that were passed over.
+      const allTried = () => [...tried, ...new Map((a.skipped ?? []).filter((s) => cands.some((p) => p.name === s.name) && !tried.some((x) => x.name === s.name)).map((s) => [s.name, { name: s.name, message: s.why }])).values()];
       for (;;) {
-       let rateBlocked = false, capacityBlocked = false;
+       let rateBlocked = false, capacityBlocked = false, again = false;
        for (const [index, p] of cands.entries()) {
         const next = cands[index + 1];
         if (await ctx.queue.providerFull?.(a, p)) {
@@ -773,6 +787,7 @@ async function setup(a, ctx) {
           a.emit?.({ type: 'progress', text: `${why}${next ? `; trying ${next.name}` : ''}` });
           continue;
         }
+        if (a.cancelled) throw new Error('cancelled');
         try {
           const { envs, keySecrets, coord } = credentialsFor(p, a, env);
           if (ctx.queue.providerRateSlot && !ctx.queue.providerRateSlot(p)) {
@@ -828,7 +843,7 @@ async function setup(a, ctx) {
             continue;
           }
           const how = classifyCreateFailure(error);
-          if (how === 'next') {
+          if (how === 'next' || error?.cleaned) {
             if (a.createAttempt?.provider === p) a.createAttempt = undefined;
             if (a.uncertainCreate?.provider === p) a.uncertainCreate = undefined;
           } else if (a.createAttempt?.provider === p) {
@@ -856,23 +871,32 @@ async function setup(a, ctx) {
             return a.sandbox;
           }
           tried.push({ name: p.name, code: error?.code, message: line160(error?.message) });
+          (a.tried ??= []).push(tried.at(-1));
           errors.push(error);
-          a.emit?.({ type: 'progress', text: `${p.name} could not start a machine (${error?.code ?? 'connection failed'})${next ? `; trying ${next.name}` : ''}` });
+          if (error?.code === 'machine_not_ready') {
+            // One replacement per job in total, also across the queue's own retries.
+            if (a.replaced) throw Object.assign(error, { tried: allTried(), guideText: `${error.message}\nCloudy Cloud already tried a replacement machine: ${a.tried.map((x) => `${x.name} (${x.code})`).join(', ')}.` });
+            a.replaced = true;
+            again = cands.length === 1;
+          }
+          const then = next ?? (again ? p : undefined);
+          a.emit?.({ type: 'progress', text: `${p.name} could not start a machine (${error?.code ?? 'connection failed'})${then ? `; trying ${then.name}${again ? ' again' : ''}` : ''}` });
           if (next) log(`agent ${a.id}: ${p.name} -> ${next.name} (${error?.code ?? 'connection'})`);
         }
        }
+       if (again) { errors.length = 0; continue; }
        if (rateBlocked && !capacityBlocked && !errors.length) {
          await ctx.queue.providerRateWait?.();
          if (a.cancelled) throw new Error('cancelled');
          continue;
        }
        if (capacityBlocked && !errors.length) {
-         throw Object.assign(new Error('Every compatible provider is at its known running-machine limit; waiting before retrying placement.'), { code: 'quota_exceeded' });
+         throw Object.assign(new Error('Every compatible provider is at its known running-machine limit; waiting before retrying placement.'), { code: 'quota_exceeded', tried: allTried() });
        }
        break;
       }
       const error = errors.find((e) => isRateLimited(e) || isQuotaExceeded(e)) ?? errors.at(-1) ?? new Error('No configured provider can run this request.');
-      error.tried = tried;
+      error.tried = allTried();
       throw error;
     };
     try {
@@ -1433,7 +1457,13 @@ export async function runSubagent(args, deps) {
   if (!explainOnly) deps.refreshEnv?.(); // keys added to the env file since startup apply to this agent
   const ctx = ctxOf(deps, 'cloud_agent');
   if (!explainOnly) ctx.queue.learnPlan?.(); // fire and forget; the pace follows once the plan arrives
-  const { fail, ok } = ctx;
+  const { ok } = ctx;
+  const skipped = [];
+  const fail = (...x) => { // a refusal keeps the reason of every provider rejected on the way
+    const r = ctx.fail(...x);
+    if (skipped.length) r.structuredContent.rejected_providers = ctx.cleanValue(skipped.map((s) => ({ name: s.name, reason: s.why })));
+    return r;
+  };
   // Only recoverAgent can pass this context through deps; public MCP arguments cannot override it.
   const recovery = deps.recoveryStart;
   let cands = ctx.providers?.length ? [...ctx.providers] : ctx.provider?.providers?.length ? [...ctx.provider.providers] : [ctx.provider];
@@ -1445,14 +1475,15 @@ export async function runSubagent(args, deps) {
     if (automatic) cands = [...recovery.candidates];
   }
   const unknownChecks = [];
-  const skipped = [];
   const narrow = (keep, why) => {
     const dropped = cands.filter((p) => !keep(p));
     const kept = cands.filter(keep);
-    if (!kept.length) return why(cands[0]);
     for (const p of dropped) skipped.push({ name: p.name, why: ctx.scrub(why(p)).split('\n')[0].slice(0, 160) });
+    if (!kept.length) return why(cands[0]);
     cands = kept;
   };
+  const route = routeMode(ctx.env), machineCap = maxMachines(ctx.env);
+  if (route.error ?? machineCap.error) return fail(route.error ?? machineCap.error, true);
   let why;
   if ((why = narrow((p) => p.caps.hasProxySecrets || p.caps.hasConsentedSecrets, (p) => `Provider ${p.name} cannot keep the GitHub token off the machine; cloudy-cloud only runs on providers with proxy secrets. On your own machine you can allow it: run cloudy-cloud setup and answer yes to the GitHub token question. That means the token is stored on your machine (in memory only, never on disk) while an agent runs.`))) return fail(why);
   const proxyMode = Boolean(cands[0].caps.hasProxySecrets);
@@ -1531,7 +1562,8 @@ export async function runSubagent(args, deps) {
       const fallbackResult = rejected.find((x) => x.result?.fallback || x.result?.ok?.fallback)?.result;
       const fallback = fallbackResult?.fallback ?? fallbackResult?.ok?.fallback;
       if (i === 0) names = [...names, ...(args.fallback ?? fallback ?? [])];
-      tried.push({ name: names[i], why: error });
+      tried.push({ name: names[i], why: error, rejected });
+      if (i === names.length - 1) for (const t of tried) for (const x of t.rejected) skipped.push({ name: x.provider.name, why: `${t.name}: ${x.error.split('\n')[0]}` });
       if (i === names.length - 1) return fail(tried.length === 1 ? error : `No profile could start. ${tried.map((x) => `${x.name}: ${x.why}`).join('\n')}`);
     }
   }
@@ -1564,12 +1596,13 @@ export async function runSubagent(args, deps) {
     if (explainOnly) unknownChecks.push('provider plan size availability and current running-machine capacity');
     const rejected = cands.filter((p) => plans.get(p)?.specs && !has(plans.get(p)));
     const compatible = cands.filter((p) => !rejected.includes(p));
-    if (!compatible.length) return fail(sizeGuide(size, plans.get(cands[0])));
     for (const p of rejected) skipped.push({ name: p.name, why: `${p.name} plan does not offer size ${size.label}` });
-    cands = compatible;
+    if (!compatible.length) return fail(sizeGuide(size, plans.get(cands[0])));
+    cands = route.mode === 'cheapest' ? byPrice(compatible, size.label) : compatible;
     if (!plans.get(cands[0])?.specs) sizeNote = `The ${cands[0].name} plan could not be read, so size ${size.label} was not checked and the provider may refuse it (read the reason with cloud_agent_result).`;
   }
   if (role === 'coordinator' && (why = narrow((p) => !p.text?.coordinatorRefusal, (p) => p.text.coordinatorRefusal))) return fail(why);
+  if (route.mode === 'cheapest') cands = byPrice(cands, size?.label); // after every filter, so price never widens the choice
   if (role === 'coordinator' && ['pi', 'omp', 'codex', 'opencode'].includes(profile?.harness)) return fail('A coordinator cannot use a pi, omp, codex or opencode profile, because coordinators run Claude Code. Use such a profile for workers only.');
   const { root } = workspaceInfo;
   const origin = githubUrl(await git(root, 'config', '--get', 'remote.origin.url').catch(() => ''));
@@ -1654,6 +1687,8 @@ export async function runSubagent(args, deps) {
     allowList = egressHosts(profile, mcp, ctx.env, egress.list);
   }
   if (explainOnly) {
+    const problems = new Map(cands.map((p) => [p, credentialProblem(p, { profile, role }, ctx.env)]));
+    if ((why = narrow((p) => !problems.get(p), (p) => problems.get(p)))) return fail(why, /Next step:/.test(why));
     if (!unknownChecks.some((check) => check.includes('provider plan'))) unknownChecks.push('provider capacity and machine creation acceptance');
     if (args.preflight !== false && profile && cands.some((p) => !p.caps?.localSecrets)) unknownChecks.push('model preflight outcome');
     const value = {
@@ -1672,7 +1707,7 @@ export async function runSubagent(args, deps) {
   count.started++;
   const branch = recovery?.branch ?? (issueNum ? `cloudy-cloud/issue-${issueNum}-${id}` : `cloudy-cloud/${id}`);
   const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
-    serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', providers: cands, skipped };
+    serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', providers: cands, skipped, routeMode: route.mode };
   ctx.open.set(id, a);
   if (mcp) a.mcp = mcp;
   if (mcpError) a.mcpError = mcpError;
@@ -1698,7 +1733,7 @@ export async function runSubagent(args, deps) {
 export async function explainSubagent(args, deps) {
   const result = await runSubagent(args, { ...deps, explainOnly: true });
   if (result?.structuredContent?.status === 'failed') {
-    const value = { status: 'ineligible', eligible_providers: [], rejected_providers: [], unknown_checks: [], message: result.structuredContent.message ?? result.content?.[0]?.text ?? 'The request is not eligible.' };
+    const value = { status: 'ineligible', eligible_providers: [], rejected_providers: result.structuredContent.rejected_providers ?? [], unknown_checks: [], message: result.structuredContent.message ?? result.content?.[0]?.text ?? 'The request is not eligible.' };
     return { content: [{ type: 'text', text: `Request is ineligible. ${value.message}` }], structuredContent: value };
   }
   return result;

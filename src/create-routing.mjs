@@ -1,16 +1,32 @@
-import { classifyProviderError, isQuotaExceeded, isRateLimited } from './limits.mjs';
+import { classifyProviderError, isQuotaExceeded, isRateLimited, neverReached } from './limits.mjs';
 
 // A create can be retried on another provider only when the adapter identifies a refusal that
 // happens before allocation. Transport failures need exact-label reconciliation first.
 export function classifyCreateFailure(error) {
   const code = String(error?.code ?? '');
+  // The adapter created a machine and confirmed its deletion. Only a machine that was never ready is worth replacing.
+  if (code === 'machine_not_ready' || error?.cleaned) return code === 'machine_not_ready' && error.cleaned === true ? 'next' : undefined;
   // An explicit uncertain-create code wins over message text: a transient error that merely
   // mentions quota or rate limits still needs exact-label reconciliation first.
   if (['transient', 'create_unknown', 'ambiguous'].includes(code)) return 'reconcile';
+  if (neverReached(error)) return 'next';
+  // The Instabox SDK's codes for a lost connection and a timed-out request: the create may have arrived.
+  if (['network_error', 'request_timeout'].includes(code)) return 'reconcile';
   if (isRateLimited(error) || isQuotaExceeded(error) || ['no_key', 'machine_no_capacity',
     'size_not_allowed', 'machine_not_on_plan', 'machine_gpu_limit'].includes(code)) return 'next';
   if (!code && classifyProviderError(error?.message)?.kind === 'connection') return 'reconcile';
   return undefined;
+}
+
+const unique = (rows = []) => [...new Map(rows.map((r) => [JSON.stringify(r), r])).values()];
+
+// The `route` field of a result: where the job ran and why. The caller scrubs it.
+export function routeOf(a, agent) {
+  const provider = a.provider?.name ?? null, skipped = unique(a.skipped), tried = unique(a.tried), cheapest = a.routeMode === 'cheapest';
+  const reason = (a.providerNote ?? (provider ? `Started on ${provider}, the first provider that can run this request.`
+    : tried.length || skipped.length ? 'No provider has started a machine for this job.' : 'No provider has been tried yet.'))
+    + (cheapest ? ' Providers were ordered by hourly price (CLOUDY_CLOUD_ROUTE=cheapest).' : '');
+  return { provider, agent, model: a.profile?.model ?? a.model ?? null, skipped, tried, reason };
 }
 
 const ambiguous = (provider, message, extra = {}) => Object.assign(

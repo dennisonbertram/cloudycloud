@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createFakeProvider } from './fake-provider.mjs';
 import assert from 'node:assert/strict';
 import { attachSecrets, createInstaboxSandbox, createProvider } from '../src/providers/instabox.mjs';
+import { classifyCreateFailure } from '../src/create-routing.mjs';
 import { createLimiter } from '../src/limits.mjs';
 import { createProgress } from '../src/progress.mjs';
 import { runSubagent, waitAgents } from '../src/run-subagent.mjs';
@@ -259,7 +260,8 @@ test('a secrets timeout or HTTP error kills the sandbox and names GH_TOKEN and t
     const { sdk } = fakeSdk();
     const create = sdk.Sandbox.create;
     sdk.Sandbox.create = async (...a) => Object.assign(await create(...a), { kill: async () => { killed = true; } });
-    await assert.rejects(createInstaboxSandbox({ INSTABOX_API_KEY: KEY }, sdk, f, timing)({}), (e) => re.test(e.message) && /GH_TOKEN Instabox secret/.test(e.message) && /RUNBOOK\.md, step 2\.4/.test(e.message));
+    await assert.rejects(createInstaboxSandbox({ INSTABOX_API_KEY: KEY }, sdk, f, timing)({}), (e) => re.test(e.message) && /GH_TOKEN Instabox secret/.test(e.message) && /RUNBOOK\.md, step 2\.4/.test(e.message)
+      && e.cleaned === true && (e.code === 'machine_not_ready') === /not applied/.test(e.message)); // only a timeout is worth a replacement
     assert.equal(killed, true);
   }
 });
@@ -350,4 +352,30 @@ test('a 4xx that names a missing MCP secret says how to create it', async () => 
   const g = async (url, init) => init.method === 'PATCH' ? new Response('nope', { status: 400 }) : Response.json({});
   await assert.rejects(createInstaboxSandbox({ INSTABOX_API_KEY: KEY }, fakeSdk().sdk, g, timing)({}, { secrets: ['MCP_X_TOKEN'] }),
     (e) => /GH_TOKEN Instabox secret/.test(e.message) && /MCP_X_TOKEN/.test(e.message));
+});
+
+test('a create that never reached Instabox may move on, unless an earlier SDK attempt might have arrived', async () => {
+  const net = (code) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+  // Like the SDK: the same POST is sent again after a failure, and only the last error is reported.
+  const run = async (codes) => {
+    const errors = codes.map(net);
+    const sdk = { Sandbox: { create: async (_t, opts) => {
+      let last;
+      for (const _ of codes) try { return await opts.fetch('https://api.instabox.sh/v1/machines', { method: 'POST', body: '{}' }); } catch (e) { last = e; }
+      throw Object.assign(new Error(`POST /v1/machines failed: ${last.message}`), { code: 'network_error', cause: last });
+    } } };
+    const p = createProvider({ INSTABOX_API_KEY: KEY }, { sdk, fetchFn: async () => { throw errors.shift(); }, timing });
+    return classifyCreateFailure(await p.create({}).then(() => assert.fail('create must fail'), (e) => e));
+  };
+  assert.equal(await run(['ENOTFOUND', 'ECONNREFUSED']), 'next');
+  assert.equal(await run(['ECONNRESET', 'ENOTFOUND']), 'reconcile');
+  assert.equal(await run(['ENOTFOUND', 'ECONNRESET']), 'reconcile');
+});
+
+test('an unconfirmed deletion after a secrets timeout stays cleanup_unconfirmed', async () => {
+  const { sdk } = fakeSdk();
+  const create = sdk.Sandbox.create;
+  sdk.Sandbox.create = async (...a) => Object.assign(await create(...a), { kill: async () => { throw new Error('delete failed'); } });
+  const p = createProvider({ INSTABOX_API_KEY: KEY }, { sdk, fetchFn: fakeFetch({ gets: [pending] }).f, timing });
+  await assert.rejects(p.create({}), (e) => e.code === 'cleanup_unconfirmed' && !e.cleaned);
 });
