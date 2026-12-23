@@ -52,7 +52,8 @@ const valid = (r) => !!r && typeof r === 'object' && Object.keys(r).length === O
 // Machine seconds and estimated cost up to now (or to the confirmed deletion). null = unknown.
 export function machineCost(r, { now = Date.now(), alive = alivePid } = {}) {
   if (r.started === null) {
-    const unsure = r.placements.some((p) => UNSURE.has(p.code));
+    // A session that ended mid-start may have left a machine behind.
+    const unsure = r.placements.some((p) => UNSURE.has(p.code)) || (r.outcome === 'running' && !alive(r.pid));
     return unsure ? { s: null, usd: null } : { s: r.prior_s, usd: r.prior_usd };
   }
   const end = r.deleted ?? (alive(r.pid) ? now : null);
