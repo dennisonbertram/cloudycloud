@@ -169,4 +169,4 @@ Two more optional fields on any profile:
 - Or edit `~/.config/cloudy-cloud/env` directly. Keep the file private. To remove all saved keys, delete it.
 - Worker and profile keys in `~/.config/cloudy-cloud/env` reload before each new worker. Replacing the provider API key (such as `INSTABOX_API_KEY`) requires restarting `cloudycloud`.
 
-> Warning: On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, e2b), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.
+> Warning: On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, and e2b unless `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.

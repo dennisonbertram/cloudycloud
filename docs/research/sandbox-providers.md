@@ -79,7 +79,7 @@ Notes on the table:
   - Unverified: whether brokering works for `git push` over HTTPS to GitHub.
   - On Pro, vCPU allocation starts at 150 a minute.
 - **E2B, Daytona, Modal and Fly:**
-  - Good APIs, but none documents a way to keep secrets off the machine. Without one, the fallback is a short-lived GitHub App token, scoped to the repo, placed on the machine.
+  - Good APIs, but Daytona, Modal and Fly document no way to keep secrets off the machine. E2B now does ([see below](#e2b-added-2026-11-experimental)). Without one, the fallback is a short-lived GitHub App token, scoped to the repo, placed on the machine.
   - Modal documents no file API.
 - **Running on AWS or Google Cloud ourselves** means building:
   1. A machine image with Claude Code installed.
@@ -112,7 +112,16 @@ Notes on the table:
 
 ## E2B (added 2026-11, experimental)
 
-[E2B](https://e2b.dev) hosts Firecracker microVMs for agents. The REST control plane is `https://api.e2b.app` (`X-API-Key` auth, keys `e2b_…`; create `POST /v2/sandboxes`, list `GET /v2/sandboxes`, detail/delete/timeout/metrics under `/sandboxes/{id}`), and commands and files run through envd on the shared host `https://sandbox.e2b.app`, routed by `E2b-Sandbox-Id`/`E2b-Sandbox-Port` headers with a per-sandbox `X-Access-Token` (the `envdAccessToken` on the sandbox detail; `POST /v2/sandboxes/{id}/connect` resumes a paused sandbox and rotates it). The "no way to keep secrets off the machine" verdict above still holds — there is no proxy-secret facility — so the adapter gates plaintext credential values on `CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes` (the self-hosted shape). What makes E2B viable where the earlier note parked it:
+[E2B](https://e2b.dev) hosts Firecracker microVMs for agents. The REST control plane is `https://api.e2b.app` (`X-API-Key` auth, keys `e2b_…`; create `POST /v2/sandboxes`, list `GET /v2/sandboxes`, detail/delete/timeout/metrics under `/sandboxes/{id}`), and commands and files run through envd on the shared host `https://sandbox.e2b.app`, routed by `E2b-Sandbox-Id`/`E2b-Sandbox-Port` headers with a per-sandbox `X-Access-Token` (the `envdAccessToken` on the sandbox detail; `POST /v2/sandboxes/{id}/connect` resumes a paused sandbox and rotates it).
+
+E2B can keep secrets off the machine (checked 2026-12-23): [`network.rules`](https://docs.e2b.dev/network/internet-access.md#per-host-request-transforms) sets request headers per host at its egress proxy. The adapter uses it with `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`. Without that setting, plaintext values need `CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes` (the self-hosted shape).
+
+- **Limits:** 10 hosts, one rule per host, 20 headers per rule and 2,048 characters per value. Rules work only on HTTPS, and only for a host that `allowOut` also names.
+- **Certificates:** the proxy re-signs those hosts with a CA in `/etc/ssl/certs/ca-certificates.crt`. Node needs `NODE_EXTRA_CA_CERTS` and Python Requests needs `REQUESTS_CA_BUNDLE`.
+- **Rules can be read back:** the documented `GET /sandboxes/{id}` response includes `network.rules`. The adapter drops that field from every answer.
+- **[Stored secrets](https://docs.e2b.dev/secrets.md)** would keep values out of the create body and are never returned by a read. They are project-wide, capped at 10 on Hobby and 100 on paid plans, and outlive the sandbox, so they need naming, rotation and cleanup. The adapter uses inline rules, which end with the sandbox.
+
+What makes E2B viable where the earlier note parked it:
 
 - **Server-side timeout** (`timeout` at create, `POST /sandboxes/{id}/timeout` to re-arm) supplies the delete deadline; a refresher keeps it alive while the worker runs and a ladder (requested, 3600, 300) absorbs a plan cap.
 - **Create-time network rules** (`network.allowOut` + `denyOut`) enforce `CLOUDY_CLOUD_EGRESS_ALLOW` provider-side, with `*.suffix` wildcard domains.
