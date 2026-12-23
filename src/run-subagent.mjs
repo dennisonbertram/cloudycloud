@@ -29,6 +29,7 @@ import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
 import { createSnapshotManager } from './snapshot.mjs';
 import { checkArgs, checkText, runCheck } from './check.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
+import { assessLoss, continuedNote, continuedText, lossSuspected, lossText, onLossArg, replacementPrompt } from './continue.mjs';
 import { classifyCreateFailure, reconcileCreate, routeOf } from './create-routing.mjs';
 import { byPrice, routeMode } from './pricing.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
@@ -455,7 +456,7 @@ async function safetyPush(a, ctx) {
       const confirmed = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(remoteSha ?? '') ? { sha: remoteSha } : {};
       return dirty
         ? { ...confirmed, error: true, preserve_worker: true, workspace_dirty: true, push_status: 'no-change', where: `No new commits.${dirty}` }
-        : { ...confirmed, where: 'No changes, no branch pushed.', workspace_dirty: false, push_status: 'no-change', preserve_worker: false };
+        : { ...confirmed, where: a.continued?.pushed && remoteSha ? `No new commits; origin ${branch} is at ${remoteSha.slice(0, 7)}.` : 'No changes, no branch pushed.', workspace_dirty: false, push_status: 'no-change', preserve_worker: false };
     }
     if (marker('PUSHOK')) {
       const remoteSha = lines.find((l) => l.startsWith('REMOTE_SHA '))?.slice(11);
@@ -472,7 +473,7 @@ async function safetyPush(a, ctx) {
   } catch (e) {
     log('safety push failed:', ctx.scrub(e?.message));
     if (e?.code === 'not_found' || e?.status === 404) return { gone: true, error: true, preserve_worker: false, workspace_dirty: null, push_status: 'unknown', where: `The sandbox is confirmed gone before the safety push (${ctx.scrub(e?.message)}). Only work already pushed to origin ${branch} survives.` };
-    return { failed: true, error: true, preserve_worker: true, workspace_dirty: null, push_status: 'unknown', where: `The sandbox could not be reached to push (${ctx.scrub(e?.message)}). The agent remains tracked, but push status and sandbox file availability are unconfirmed. Retry a message or stop the agent after the connection recovers.` };
+    return { failed: true, unreachable: true, error: true, preserve_worker: true, workspace_dirty: null, push_status: 'unknown', where: `The sandbox could not be reached to push (${ctx.scrub(e?.message)}). The agent remains tracked, but push status and sandbox file availability are unconfirmed. Retry a message or stop the agent after the connection recovers.` };
   }
 }
 
@@ -516,15 +517,16 @@ const RETRY_WAIT_MS = [30_000, 60_000, 120_000];
 const RETRY_MIN_LEFT_MS = 5 * 60_000; // no attempt starts with less than this left of the turn's one deadline
 // A worker turn on a provider harness is rerun in the same sandbox and session after a transient provider error (#51).
 // One deadline covers the whole caller-visible turn: each attempt, retries included, gets only the time left of it.
-async function turn(a, message, ctx, t) {
+async function turn(a, message, ctx, t, until) {
   const max = a.profile && harnessOf(a) !== 'claude' ? (ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES !== undefined && Number(ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES) >= 0 ? Number(ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES) : 3) : 0;
-  const deadline = Date.now() + (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000;
+  const deadline = until ?? Date.now() + (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000;
   const giveUp = (r, c, n) => {
     const why = !c.retryable ? '' : c.kind === 'model_not_found' && !answered.has(a.profile.name) ? `\nThe model is not available to this key (profile ${a.profile.name} has not answered in this session).\n${guide('model_not_found', { profiles: a.profile.name })}` : `\nGave up after ${n + 1} attempt${n ? 's' : ''}.\n${guide('provider_unavailable', { id: a.id, profile: a.profile.name })}`;
     return { ...r, text: ctx.scrub(`${r.text}\n${providerDetail(r.text)}${why}`) };
   };
   for (let n = 0; ; n++) {
     const r = await turnOnce(a, message, ctx, t, deadline);
+    t.deadline = lossSuspected(r) ? deadline : undefined; // a replacement machine gets only the time left of it
     if (!max) return r;
     if (!r.error || r.pushOnly) { answered.add(a.profile.name); return r; } // any finished run counts as answered; a push failure after one must not rerun the task
     if (r.cancelled || r.gone) return r;
@@ -548,7 +550,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     await a.sandbox.files.write(`${a.home}/prompt.txt`, message);
   } catch (e) {
     if (e?.code === 'not_found' || e?.status === 404) return { error: true, gone: true, text: `The sandbox is confirmed gone (${scrub(e?.message)}). Only work already pushed to origin ${a.branch} survives.` };
-    return { error: true, retryableTransport: true, text: `The prompt could not be written to the sandbox (${scrub(e?.message)}). The agent remains open; send the message again when the sandbox is reachable.` };
+    return { error: true, unreachable: true, retryableTransport: true, text: `The prompt could not be written to the sandbox (${scrub(e?.message)}). The agent remains open; send the message again when the sandbox is reachable.` };
   }
   // model, agent and session id are validated, so they are safe inside the command string.
   // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS stops Claude Code moving long commands to the background, which ends a one-shot -p turn.
@@ -603,7 +605,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
   if (validSession(a, t.progress.sessionId)) a.sessionId = t.progress.sessionId; // also when the turn died before its result
   Object.assign(t.meta, { endedAt: Date.now(), exit: failure ? (failure.exitCode ?? null) : 0 });
   await writeMeta(a, ctx);
-  const { where, failed, gone, sha: checkpointSha, error: pushError, preserve_worker, workspace_dirty, push_status } = await safetyPush(a, ctx);
+  const { where, failed, gone, unreachable, sha: checkpointSha, error: pushError, preserve_worker, workspace_dirty, push_status } = await safetyPush(a, ctx);
 
   if (t.cancelled) return { cancelled: true, gone, ...(checkpointSha && { checkpointSha }), text: `Turn cancelled. The agent is still open.\n${where}\n${totals(a, t)}` };
   if (failure) {
@@ -630,7 +632,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     const noSessionNote = retainedWithoutSession
       ? '\nThe sandbox is retained because workspace or push state may be uncommitted or unconfirmed. No session ID was reported, so this conversation cannot be resumed. Inspect the workspace or explicitly stop the agent.'
       : '';
-    return { error: true, gone: turnGone, preserve_worker: !!preserve_worker, workspace_dirty, push_status, uncertainExecution: !turnGone && (failure.exitCode === undefined || commandNotFound), ...(checkpointSha && { checkpointSha }), text: pat(`Subagent failed, exit code ${code}.${limit}\n${stderr}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`),
+    return { error: true, gone: turnGone, ...(unreachable && { unreachable }), preserve_worker: !!preserve_worker, workspace_dirty, push_status, uncertainExecution: !turnGone && (failure.exitCode === undefined || commandNotFound), ...(checkpointSha && { checkpointSha }), text: pat(`Subagent failed, exit code ${code}.${limit}\n${stderr}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`),
       classText: pat(`Subagent failed, exit code ${code}.${limit}\n${classified}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`) };
   }
   // A sandbox that does not stream still returns the whole output; parse that instead.
@@ -656,7 +658,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     }
   }
   const resultError = !!(error || failed || gone || pushError);
-  return { text: pat(`${text}\n\n${where}\n${totals(a, t)}`), error: resultError, gone, pushed: where.startsWith('Pushed to'), preserve_worker, workspace_dirty, push_status, ...(checkpointSha && { checkpointSha }), ...(!error && (failed || gone || pushError) ? { pushOnly: true } : {}) };
+  return { text: pat(`${text}\n\n${where}\n${totals(a, t)}`), error: resultError, gone, ...(unreachable && { unreachable }), pushed: where.startsWith('Pushed to'), preserve_worker, workspace_dirty, push_status, ...(checkpointSha && { checkpointSha }), ...(!error && (failed || gone || pushError) ? { pushOnly: true } : {}) };
 }
 
 // Stay 1 MiB under the provider's upload limit. Over that, upload only the commits GitHub lacks.
@@ -804,7 +806,7 @@ async function setup(a, ctx) {
             (a.skipped ??= []).push({ name: p.name, why });
             continue;
           }
-          const deleteAfterSeconds = workerSeconds(env, p.caps.maxTtlSeconds);
+          const deleteAfterSeconds = Math.min(workerSeconds(env, p.caps.maxTtlSeconds), a.continueLimits?.endsAt ? Math.max(60, Math.floor((a.continueLimits.endsAt - Date.now()) / 1000)) : Infinity);
           const secrets = [...new Set([...keySecrets, ...coord.secrets, ...(hasMcp(a) ? a.mcp.secrets : [])])];
           if (a.recoveryRecord) {
             const verified = await verifyOriginCheckpoint(a.root, a.recoveryRecord);
@@ -910,6 +912,7 @@ async function setup(a, ctx) {
     try {
       a.onQueueGrant = (ms) => addStartupTiming(a, 'queue_wait', ms);
       a.sandbox = await ctx.queue.create(a, async () => {
+        notTooLate(a);
         a.machineCreating = true;
         try { return await place(); }
         finally { a.machineCreating = false; }
@@ -1272,7 +1275,7 @@ function autofix(a, ctx, t) {
       if (res.cancelled || halted()) return { cancelled: true, ...(latestCheckpointSha && { checkpointSha: latestCheckpointSha }), ...latestDisposition };
       if (res.gone) return { gone: true, text: res.text, ...(latestCheckpointSha && { checkpointSha: latestCheckpointSha }), ...latestDisposition };
       lastPush = /^(Pushed to origin|Push failed).*$/m.exec(res.text)?.[0] ?? lastPush;
-      if (res.error || !res.pushed) return done(`Autofix stopped: the fix turn ${res.error ? 'failed' : 'did not push'}. Still failing on ${pr.url}:\n${list}\nWorker said: ${tail(res.text)}\n${next}`);
+      if (res.error || !res.pushed) return { ...done(`Autofix stopped: the fix turn ${res.error ? 'failed' : 'did not push'}. Still failing on ${pr.url}:\n${list}\nWorker said: ${tail(res.text)}\n${next}`), ...(res.unreachable && { unreachable: true }) };
       const was = sha;
       sha = await headSha();
       if (sha !== was) pendingSeen.forEach((id) => seen.add(id));
@@ -1289,7 +1292,7 @@ function autofix(a, ctx, t) {
 // The verified origin tip a recovery rebuilds from; written after every confirmed push, including the
 // conditional-stop recheck (which can push a commit the turn result did not know about).
 async function saveWorkerCheckpoint(a, ctx, checkpointSha) {
-  a.recoveryRecord = await saveCheckpoint(ctx.env, checkpointRecord({ id: a.id, branch: a.branch, workspace: a.root, workspaceRel: a.workspaceRel, turnSequence: a.turns, origin: a.origin, harness: harnessOf(a), profile: a.profile?.name, model: a.profile?.model ?? a.model ?? '', machineKind: a.kind?.label ?? 'linux', size: a.size?.label, egress: a.egressPolicy ?? [], checkpointSha, provider: (a.provider ?? ctx.provider).name, machine: a.sandbox?.id, owner: ctx.owner }));
+  a.recoveryRecord = await saveCheckpoint(ctx.env, checkpointRecord({ id: a.id, branch: a.branch, workspace: a.root, workspaceRel: a.workspaceRel, turnSequence: a.turns, origin: a.origin, harness: harnessOf(a), profile: a.profile?.name, model: a.profile?.model ?? a.model ?? '', machineKind: a.kind?.label ?? 'linux', size: a.size?.label, egress: a.egressPolicy ?? [], checkpointSha, provider: (a.provider ?? ctx.provider).name, machine: a.sandbox?.id, owner: ctx.owner, keysOffMachine: a.keysOffMachine }));
 }
 
 // The check of cloud_agent's `check` argument, run on the worker's machine (src/check.mjs).
@@ -1299,6 +1302,115 @@ function checked(a, r, first, maxRounds, ctx, t) {
     return turn(a, ctx.scrub(prompt), ctx, t);
   };
   return runCheck({ a, ctx, t, r, first, maxRounds, fix, tooSoon: () => tooSoonToFix(a, ctx) });
+}
+
+// The current turn already runs on the replacement of a lost machine.
+const onReplacement = (a, t) => a.continued?.turn === t.id;
+
+// One worker turn on the current machine, then the check, the preview link and autofix.
+async function attempt(a, message, first, ctx, t, deadline) {
+  const fresh = first || onReplacement(a, t); // no earlier conversation on this machine
+  let r = await turn(a, onReplacement(a, t) ? replacementPrompt(a, message, first) : message, ctx, t, deadline);
+  if (onReplacement(a, t) && a.continued.advanced && r.push_status === 'no-change' && r.checkpointSha) r = { ...r, pushed: true }; // the lost worker pushed it
+  if (first && a.fallbackNote) r = { ...r, text: `${a.fallbackNote}\n${r.text}` };
+  if (fresh && a.providerNote) r = { ...r, text: `${a.providerNote}\n${r.text}` };
+  if (onReplacement(a, t)) r = { ...r, text: `${continuedNote(a)}\n${r.text}` };
+  if (first && a.notice) r = { ...r, text: r.error ? `${r.text}\n\n${a.notice}` : `${a.notice}\n\n${r.text}` }; // before the reply, so the totals stay last
+  if (fresh && !r.error && !a.sessionId) r = { error: true, text: `${r.text}\n\nNo valid session_id came back, so the agent cannot be resumed.` };
+  if (a.check && a.status !== 'stopped') r = await checked(a, r, first || (onReplacement(a, t) && a.continued.advanced), a.check.rounds, ctx, t);
+  // preview_port: publish the app's port once per agent, after a turn that pushed, before autofix. The link is private: it shows only in the result, never in the PR body.
+  if (a.previewPort && !r.error && !r.cancelled && !r.gone && r.pushed && a.status !== 'stopped' && !t.cancelled) {
+    if (!a.previewUrl) {
+      try {
+        const { url } = await (a.provider ?? ctx.provider).publishPort(a.sandbox.id, String(a.previewPort));
+        if (PREVIEW_URL.test(String(url))) a.previewUrl = url;
+        else throw new Error('the provider returned no usable link');
+      } catch (e) {
+        r = { ...r, text: `${r.text}\n\nThe preview link could not be created${e?.message ? ` (${ctx.scrub(e.message)})` : ''}. To make it by hand: cloudy-cloud open ${a.id} ${a.previewPort} --share` };
+      }
+    }
+    if (a.previewUrl) r = { ...r, text: `${r.text}\n\nPreview: ${a.previewUrl}\nAnyone with this link can open the app until the machine is deleted.` };
+  }
+  if (a.autofix && !r.error && !r.cancelled && !r.gone && r.pushed && r.check?.status !== 'failed' && a.status !== 'stopped' && !t.cancelled) {
+    const f = await autofix(a, ctx, t).catch((e) => ({ text: `Autofix stopped on an unexpected error: ${ctx.scrub(e?.message)}`, af: { state: 'stopped', ...(a.prUrl && { pr: a.prUrl }) } }));
+    // The dashboard trusts only this typed field, never the reply text. A run that ends cancelled or lost carries
+    // no af of its own, so emit the terminal "stopped" here — it must never stay displayed as "running".
+    a.emit?.({ type: 'autofix', af: f.af ?? { state: 'stopped', ...(a.prUrl && { pr: a.prUrl }) } });
+    t.prefix = t.note = '';
+    r = { ...withLatestCheckpoint(r, f), text: f.cancelled ? `${r.text}\n\nAutofix cancelled. The agent is still open.` : `${r.text}\n\n${f.text}`, ...(f.gone && { error: true, gone: true }), ...(f.unreachable && { unreachable: true }), ...(f.cancelled && { cancelled: true }) };
+    // Autofix pushed newer commits: the result must be about the final one, so test it once more.
+    if (r.check && f.checkpointSha && f.checkpointSha !== r.check.sha) {
+      if (f.cancelled || f.gone) r = { ...r, check: { status: 'not_run', command: r.check.command, rounds: r.check.rounds, reason: `autofix pushed ${f.checkpointSha.slice(0, 7)} after the check and did not finish` }, checkOutput: undefined };
+      else r = await checked(a, r, true, 0, ctx, t);
+    }
+  }
+  return r;
+}
+
+// The turn result says the machine is gone or unreachable. Confirms that, then either starts the job's one replacement
+// (on_loss "continue") and finishes the turn there, or returns a result that says what is known and what is safe.
+async function settleLoss(a, message, first, ctx, t, r) {
+  const halted = () => a.cancelled || a.stopPending || a.status === 'stopped' || t.cancelled || t.status !== 'working';
+  const { deadline } = t; // of the worker run that was lost; undefined when none was running, as during the check
+  const loss = await assessLoss(a, { provider: a.provider ?? ctx.provider, owner: ctx.owner, deadline });
+  if (halted()) return { ...r, cancelled: true };
+  if (loss.gone && a.onLoss !== 'continue') return r;
+  const report = () => lossText(a, loss, first ? undefined : message);
+  if (!loss.gone) {
+    return { ...r, error: true, gone: false, unconfirmed: true, uncertainExecution: true, preserve_worker: true, workspace_dirty: null, push_status: 'unknown',
+      text: `${r.text.replaceAll('The sandbox is confirmed gone', 'The sandbox answered "not found"')}\n\n${report()}` };
+  }
+  if (loss.refused) return { ...r, error: true, gone: true, preserve_worker: false, pushOnly: false, retryableTransport: false, uncertainExecution: false, text: `${r.text}\n\n${report()}` };
+  // place() checks this checkpoint again right before it creates the machine, so a branch that moves meanwhile stops the start.
+  if (loss.from.pushed) {
+    try { await saveWorkerCheckpoint(a, ctx, loss.from.sha); }
+    catch (e) { a.recoveryRecord = undefined; log('continuation checkpoint could not be saved:', ctx.scrub(e?.message)); }
+    if (halted()) return { ...r, cancelled: true };
+  }
+  // No await from here to setup(): a stop either came before, or finds setupPromise and deletes what setup creates.
+  const endsAt = a.deleteAt;
+  a.continued = { ...loss.from, turn: t.id, machine: loss.machine, provider: loss.provider };
+  a.job?.continued(a.continued);
+  a.sandbox = a.sessionId = a.previewUrl = a.checkMade = a.providerNote = undefined;
+  a.skipped = (a.skipped ?? []).filter((s) => !a.providers?.some((p) => p.name === s.name));
+  a.base = { ref: a.branch, sha: loss.from.sha };
+  a.continueLimits = { endsAt, startBy: Math.min(deadline ?? Infinity, endsAt ?? Infinity) - 60_000 };
+  t.progress = PROGRESS[harnessOf(a)]();
+  t.prefix = t.note = '';
+  a.status = 'starting';
+  a.emit?.({ type: 'status', status: 'starting' });
+  a.emit?.({ type: 'progress', text: continuedText(a.continued) });
+  const onCancel = () => a.cancelQueue?.();
+  t.abort.signal.addEventListener('abort', onCancel, { once: true });
+  try {
+    a.setupPromise = setup(a, ctx);
+    await a.setupPromise;
+    if (endsAt) a.deleteAt = Math.min(a.deleteAt, endsAt);
+    if (!halted()) notTooLate(a);
+  } catch (e) {
+    if (!halted()) throw Object.assign(e, { lossText: lossText(a, { ...loss, refused: 'the replacement machine could not be started' }, first ? undefined : message) });
+  } finally {
+    a.setupPromise = undefined;
+    t.abort.signal.removeEventListener('abort', onCancel);
+  }
+  if (halted()) {
+    // Cancelling a follow-up turn normally keeps the agent, but this one has only the machine just created: delete it.
+    if (!a.stopPending && a.status !== 'stopped') {
+      a.job?.turn({ cancelled: true });
+      endTurn(t, 'cancelled', { text: `Turn cancelled while the job moved to a new machine. Agent ${a.id} is closed; pushed work is on origin ${a.branch}.`, error: false, reported: true });
+      await stop(a, ctx.open, ctx.stoppedBranches).catch((e) => log(`stop after cancel failed for ${a.id}: ${ctx.scrub(e?.message)}`));
+    }
+    return { ...r, cancelled: true };
+  }
+  a.status = 'running';
+  a.emit?.({ type: 'status', status: 'running' });
+  const next = await attempt(a, message, first, ctx, t, deadline);
+  return lossSuspected(next) ? settleLoss(a, message, first, ctx, t, next) : next;
+}
+
+// A replacement gets only the time the lost machine and turn had left.
+function notTooLate(a) {
+  if (a.continueLimits && Date.now() > a.continueLimits.startBy) throw Object.assign(new Error('No replacement machine was ready before the time limit of the job, and a replacement does not extend it.'), { guideText: 'No replacement machine was ready before the time limit of the job, and a replacement does not extend it.' });
 }
 
 // Background job for one turn. Never throws; records the outcome and wakes waiters.
@@ -1313,44 +1425,15 @@ async function work(a, message, first, ctx, t) {
     if (a.stopPending || a.status === 'stopped') return;
     a.status = 'running';
     a.emit?.({ type: 'status', status: 'running' });
-    r = await turn(a, message, ctx, t);
-    if (first && a.fallbackNote) r = { ...r, text: `${a.fallbackNote}\n${r.text}` };
-    if (first && a.providerNote) r = { ...r, text: `${a.providerNote}\n${r.text}` };
-    if (first && a.notice) r = { ...r, text: r.error ? `${r.text}\n\n${a.notice}` : `${a.notice}\n\n${r.text}` }; // before the reply, so the totals stay last
-    if (first && !r.error && !a.sessionId) r = { error: true, text: `${r.text}\n\nNo valid session_id came back, so the agent cannot be resumed.` };
-    if (a.check && a.status !== 'stopped') r = await checked(a, r, first, a.check.rounds, ctx, t);
-    // preview_port: publish the app's port once per agent, after a turn that pushed, before autofix. The link is private: it shows only in the result, never in the PR body.
-    if (a.previewPort && !r.error && !r.cancelled && !r.gone && r.pushed && a.status !== 'stopped' && !t.cancelled) {
-      if (!a.previewUrl) {
-        try {
-          const { url } = await (a.provider ?? ctx.provider).publishPort(a.sandbox.id, String(a.previewPort));
-          if (PREVIEW_URL.test(String(url))) a.previewUrl = url;
-          else throw new Error('the provider returned no usable link');
-        } catch (e) {
-          r = { ...r, text: `${r.text}\n\nThe preview link could not be created${e?.message ? ` (${ctx.scrub(e.message)})` : ''}. To make it by hand: cloudy-cloud open ${a.id} ${a.previewPort} --share` };
-        }
-      }
-      if (a.previewUrl) r = { ...r, text: `${r.text}\n\nPreview: ${a.previewUrl}\nAnyone with this link can open the app until the machine is deleted.` };
-    }
-    if (a.autofix && !r.error && !r.cancelled && !r.gone && r.pushed && r.check?.status !== 'failed' && a.status !== 'stopped' && !t.cancelled) {
-      const f = await autofix(a, ctx, t).catch((e) => ({ text: `Autofix stopped on an unexpected error: ${ctx.scrub(e?.message)}`, af: { state: 'stopped', ...(a.prUrl && { pr: a.prUrl }) } }));
-      // The dashboard trusts only this typed field, never the reply text. A run that ends cancelled or lost carries
-      // no af of its own, so emit the terminal "stopped" here — it must never stay displayed as "running".
-      a.emit?.({ type: 'autofix', af: f.af ?? { state: 'stopped', ...(a.prUrl && { pr: a.prUrl }) } });
-      t.prefix = t.note = '';
-      r = { ...withLatestCheckpoint(r, f), text: f.cancelled ? `${r.text}\n\nAutofix cancelled. The agent is still open.` : `${r.text}\n\n${f.text}`, ...(f.gone && { error: true, gone: true }), ...(f.cancelled && { cancelled: true }) };
-      // Autofix pushed newer commits: the result must be about the final one, so test it once more.
-      if (r.check && f.checkpointSha && f.checkpointSha !== r.check.sha) {
-        if (f.cancelled || f.gone) r = { ...r, check: { status: 'not_run', command: r.check.command, rounds: r.check.rounds, reason: `autofix pushed ${f.checkpointSha.slice(0, 7)} after the check and did not finish` }, checkOutput: undefined };
-        else r = await checked(a, r, true, 0, ctx, t);
-      }
-    }
+    r = await attempt(a, message, first, ctx, t);
+    if (lossSuspected(r)) r = await settleLoss(a, message, first, ctx, t, r);
   } catch (e) {
     if (!a.recoveryCreateAttempted) await releaseRecoveryLock(a).catch(() => {});
     a.job?.reason(e);
     log('error:', ctx.scrub(e?.message));
     r = { error: true, text: limitText(e, ctx.queue.plan?.(), a.kind?.label) ?? e?.guideText ?? (e?.code === 'size_not_allowed' && a.size ? await sizeGuide(a.size, a.provider ?? ctx.provider, true) : guide(classify(e?.message), { message: e?.message })) };
     if (e?.tried?.length && (a.providers?.length ?? 0) > 1) r = { ...r, text: `${r.text}\nProviders tried: ${e.tried.map((t) => `${t.name} (${[t.code, t.message].filter(Boolean).join(': ')})`).join(', ')}` };
+    if (e?.lossText) r = { ...r, text: `${r.text}\n\n${e.lossText}` };
   }
   if (a.status === 'stopped' || a.stopPending) return;
   if (r.checkpointSha && a.role === 'worker') {
@@ -1363,10 +1446,11 @@ async function work(a, message, first, ctx, t) {
     }
   }
   // A failed turn fails the agent only when it cannot be resumed: its sandbox is gone, or the first turn never announced a session id.
-  const dead = first ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
-  if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(dead ? 'agent_failed' : first ? 'turn_failed_open' : 'worker_error', { id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
+  const fresh = first || onReplacement(a, t);
+  const dead = fresh ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
+  if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(dead ? 'agent_failed' : fresh ? 'turn_failed_open' : 'worker_error', { id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
-  if (a.check && first && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
+  if (a.check && fresh && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
   if (r.check) r = { ...r, text: `${checkText(a, r)}\n\n${r.text}` }; // the outcome is the first line
   finishStartupTimings(a);
   a.job?.turn(r);
@@ -1396,8 +1480,8 @@ function statusOf(t, ctx) {
   let m;
   if (t.status === 'working') {
     const a = t.agent, ahead = ctx.queue.ahead(a);
-    m = a.status === 'queued' ? queuedText(a, ctx.queue)
-      : a.status === 'starting' ? 'starting machine…' : `${t.prefix ?? ''}${t.note || statusLine(t.progress)}`;
+    m = (a.continued ? `${continuedText(a.continued)}; ` : '') + (a.status === 'queued' ? queuedText(a, ctx.queue)
+      : a.status === 'starting' ? 'starting machine…' : `${t.prefix ?? ''}${t.note || statusLine(t.progress)}`);
   }
   else if (t.status === 'completed') m = statusLine(t.progress);
   else m = `${t.status}: ${t.result?.text ?? ''}`;
@@ -1529,6 +1613,8 @@ export async function runSubagent(args, deps) {
   if (issue !== undefined && role === 'coordinator') return fail('issue works for workers only, because a coordinator does not own a branch with a pull request. Call cloud_agent again with role "worker" and issue.');
   const chk = checkArgs(args, role);
   if (chk.error) return fail(chk.error);
+  const { onLoss, error: onLossError } = onLossArg(args.on_loss, role);
+  if (onLossError) return fail(onLossError, true);
   let previewPort;
   if (preview_port !== undefined) {
     const p = typeof preview_port === 'number' ? preview_port : typeof preview_port === 'string' && /^\d+$/.test(preview_port) ? Number(preview_port) : NaN;
@@ -1755,6 +1841,9 @@ export async function runSubagent(args, deps) {
   const branch = recovery?.branch ?? (issueNum ? `cloudy-cloud/issue-${issueNum}-${id}` : `cloudy-cloud/${id}`);
   const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
     serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', keysOffMachine: Boolean(hasProxySecrets), providers: cands, skipped, routeMode: route.mode };
+  // The same request without its id and base, for the call that starts a copy after a loss.
+  a.callArgs = Object.fromEntries(Object.entries(args).filter(([k, v]) => v !== undefined && !['request_id', 'base'].includes(k)));
+  if (onLoss) a.onLoss = onLoss;
   if (chk.check) Object.assign(a, { check: { command: chk.check, rounds: chk.check_rounds, minutes: chk.check_timeout_minutes }, checkArgs: chk });
   ctx.open.set(id, a);
   a.job = ctx.jobs?.track(a, claim?.key);
@@ -1942,6 +2031,7 @@ export async function listAgents(args, deps) {
   const agents = [...open.values()];
   return ok([agents.map((a) => (
     `${a.id}  ${a.status}${a.profile ? `  profile ${a.profile.name}` : ''}${a.kind.name !== 'linux' ? `  machine ${a.kind.label}` : ''}${a.role === 'coordinator' ? '  role coordinator' : ''}${a.provider?.name ? `  provider ${a.provider.name}` : ''}  idle ${active(a) ? 0 : Math.floor((Date.now() - a.idleSince) / 60_000)} min${a.deleteAt ? `  deleted at ${new Date(a.deleteAt).toISOString()}` : ''}${seg(a)}  ${a.description}` +
+    (a.continued ? `\n    ${continuedText(a.continued)}` : '') +
     (hasMcp(a) ? `\n    mcp ${Object.keys(a.mcp.servers).join(', ')}` : '') +
     (a.turn?.progress.model || a.profile ? `\n    ${modelLine(a.turn?.progress ?? { model: '' }, a.profile && { model: a.profile.model, host: profileHost(a.profile), name: a.profile.name })}` : '') +
     (a.turn ? `\n    ${a.turn.id}: ${statusOf(a.turn, ctx)}` : ''))).join('\n'), ...(spend ? [spend] : [])].join('\n'), { agents: agents.map((a) => lifecycle(a, { description: a.description })) });

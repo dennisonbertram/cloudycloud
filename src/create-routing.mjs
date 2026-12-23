@@ -1,3 +1,4 @@
+import { continuedText } from './continue.mjs';
 import { classifyProviderError, isQuotaExceeded, isRateLimited, neverReached } from './limits.mjs';
 
 // A create can be retried on another provider only when the adapter identifies a refusal that
@@ -25,8 +26,9 @@ export function routeOf(a, agent) {
   const provider = a.provider?.name ?? null, skipped = unique(a.skipped), tried = unique(a.tried), cheapest = a.routeMode === 'cheapest';
   const reason = (a.providerNote ?? (provider ? `Started on ${provider}, the first provider that can run this request.`
     : tried.length || skipped.length ? 'No provider has started a machine for this job.' : 'No provider has been tried yet.'))
-    + (cheapest ? ' Providers were ordered by hourly price (CLOUDY_CLOUD_ROUTE=cheapest).' : '');
-  return { provider, agent, model: a.profile?.model ?? a.model ?? null, skipped, tried, reason };
+    + (cheapest ? ' Providers were ordered by hourly price (CLOUDY_CLOUD_ROUTE=cheapest).' : '')
+    + (a.continued ? ` The job was ${continuedText(a.continued)}.` : '');
+  return { provider, agent, model: a.profile?.model ?? a.model ?? null, skipped, tried, reason, ...(a.continued && { continued: { reason: 'machine_gone', lost_provider: a.continued.provider, from_commit: a.continued.sha } }) };
 }
 
 const ambiguous = (provider, message, extra = {}) => Object.assign(

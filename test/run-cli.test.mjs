@@ -453,6 +453,16 @@ test('transient run timeout remains resumable and is not cached as a final resul
   assert.equal(resumedResult.agent_id, record.agent_id);
 });
 
+test('run --on-loss is sent to the worker and takes only "continue"', async (t) => {
+  const f = await fixture(t);
+  const cli = (value) => exec(resolve(root, 'bin/cloudy-cloud'), ['run', '--repo', f.repo, '--session', f.session, '--timeout', '30', '--on-loss', value, '--json', '--', 'say hello'], { env: f.env, timeout: 45_000 }).catch((error) => error);
+  t.after(() => stopOwner(f.session, f.repo, f.home));
+  const bad = await cli('retry');
+  assert.notEqual(bad.code ?? 0, 0);
+  assert.match(`${bad.stdout}${bad.stderr}`, /--on-loss takes the value continue/);
+  assert.equal(JSON.parse((await cli('continue')).stdout.trim()).status, 'completed');
+});
+
 test('run --check exits non-zero for a failed and for a not-run check, though the worker succeeded', async (t) => {
   const f = await fixture(t);
   // EDIT commits and pushes, so the check runs; the plain prompt changes nothing, so it cannot run.
