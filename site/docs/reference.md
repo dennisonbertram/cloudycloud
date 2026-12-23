@@ -10,7 +10,7 @@ The built-in host commands cover Claude Code (`cloudycloud`), Codex (`cloudyclou
 
 ## Command line
 
-These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
+These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `jobs`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
 
 ### cloudycloud (Claude Code as the main session)
 
@@ -238,6 +238,12 @@ Lists Cloudy Cloud machines from the configured providers and can delete one or 
 | `stop --all` | Delete every machine in the list. It asks once on a terminal. |
 | `--yes` | Say yes to that question; needed to delete without a terminal. |
 
+### cloudycloud jobs
+
+`cloudycloud jobs [--since 7d] [--repo OWNER/NAME] [--json] [ID]` lists the jobs recorded on this computer, newest first: repository, provider, outcome and reason code, branch, duration and cost. The totals say how many jobs they cover and how many have an unknown cost. For each provider it shows the number of jobs, the starts that succeeded of the starts tried, and the median start time with its sample size. With an ID it shows one job in detail.
+
+A job marked running whose session is gone shows as `unknown (its session ended)`. Machine cost is an estimate from the Instabox unit prices, from the machine's start to its confirmed deletion; a provider or machine with no known price reads `unknown`. Model cost is counted only for Claude Code on its own models, over every turn; otherwise it reads `unknown`.
+
 ### cloudycloud protect
 
 ```
@@ -448,6 +454,7 @@ Each turn is limited to 29 minutes by default. `CLOUDY_CLOUD_TURN_MINUTES` chang
 | `autofix` | boolean | no | `false` | After the worker pushes, the server opens a pull request for its branch and keeps the worker fixing failed checks, review comments and merge conflicts, for at most `CLOUDY_CLOUD_AUTOFIX_ROUNDS` rounds, before the task ends. The result says whether the pull request is clean. Not for coordinators. |
 | `base` | string | no | the local `HEAD` | A branch name or a commit hash of 7 to 40 hex characters. The worker starts from it instead of your local `HEAD`; the server fetches it from origin if needed. Uncommitted edits are ignored when `base` is set. |
 | `fallback` | array of strings | no | the profile's `fallback` in `profiles.json`, else none | Profile names to try, in order, when the chosen profile has no key or the provider refuses the one-token check before the machine starts. It overrides the profile's own `fallback`. The result says which profile ran. |
+| `request_id` | string | no | none | Your id for this job: 1 to 128 characters of letters, digits and `. _ : -`, unique per repository. A second call with the same `request_id` and prompt returns the first agent's id and current status and starts nothing, also from another process or after a restart. The same id with a different prompt is refused. |
 | `preflight` | boolean | no | `true` | Set `false` to skip the one-token provider check that runs before the machine is created. |
 | `subagent_type` | string | no | none | The name of an agent to run, passed to Claude Code as `--agent` (Claude Code workers only). It may contain only letters, digits and `. _ : -`. |
 | `issue` | string | no | none | A GitHub issue in this repo's origin: a number like `"12"`, or a URL like `https://github.com/<owner>/<repo>/issues/<n>`. The title and body are fetched on your computer with `gh` and quoted into the prompt as untrusted text. The branch is `cloudy-cloud/issue-<n>-<id>`, and an autofix pull request body says `Fixes #<n>`, so merging it closes the issue. Workers only; needs `gh` signed in. |
@@ -499,7 +506,7 @@ Waits until every listed agent finishes its current turn, or until the timeout p
 
 ### cloud_agent_result
 
-Returns an agent's latest result again, as often as asked, even after `cloud_agent_wait` or a task notification delivered it. If the agent has no result yet it says `no result yet, status running`. If the agent is not open it returns an error with a next step. The tool is read-only.
+Returns an agent's latest result again, as often as asked, even after `cloud_agent_wait` or a task notification delivered it. If the agent has no result yet it says `no result yet, status running`. If the agent is not open, it answers from the job file (status, branch, pushed commit, check and cost; the reply text is not kept), or returns an error with a next step when there is no record. The tool is read-only.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
@@ -597,6 +604,7 @@ Environment variables win over values in the config file. An empty value counts 
 | `CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX` | unset | Self-hosted: `yes` means you allowed the GitHub token inside worker containers on your machine. Without it, workers do not start. |
 | `CLOUDY_CLOUD_PROFILES` | `~/.config/cloudy-cloud/profiles.json` | Path of the file that adds or overrides model profiles. Each entry can set `harness` to choose the agent (`claude`, `pi`, `omp`, `codex` or `opencode`), `fallback` (profile names to try in order) and `maxConcurrent` (a positive whole number). |
 | `CLOUDY_CLOUD_MCP` | `~/.config/cloudy-cloud/mcp.json` | Path of the file that lists the MCP servers cloud subagents get. If the file is missing, no servers are sent. |
+| `CLOUDY_CLOUD_JOBS` | `~/.config/cloudy-cloud/jobs` | Folder of the job file. Set it in the environment before you start `cloudycloud`. |
 | `CLOUDY_CLOUD_EVENTS` | `~/.config/cloudy-cloud/events.jsonl` | Path of the event log that the dashboard reads. Set it in the environment before you start `cloudycloud` and the dashboard. |
 | `CLOUDY_CLOUD_WORKER_HOURS` | 6 | Hours until the server deletes a worker or nested coordinator machine. At most 24. A value that is not a positive number uses 6. |
 | `CLOUDY_CLOUD_STARTS_PER_MIN` | 25 | The most machine starts per minute. Extra agents wait in the queue. |
@@ -633,6 +641,7 @@ Environment variables win over values in the config file. An empty value counts 
 | `~/.config/cloudy-cloud/profiles.json` | Optional. Adds or overrides model profiles, including each profile's `harness`. See [Models and keys](https://cloudycloud.tech/docs/models.html). |
 | `~/.config/cloudy-cloud/mcp.json` | Optional. The MCP servers that cloud subagents get, in Claude Code's `mcpServers` format, mode 600. `cloudycloud mcp add` writes it. Secret values are stored as `${MCP_<NAME>_TOKEN}` references unless you used `--allow-literal`. See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html). |
 | `~/.config/cloudy-cloud/events.jsonl` | The event log. The MCP server appends one JSON line per agent event (agent, message, machine, status, progress, reply). The file has mode 600 inside a folder with mode 700. It holds your prompts and replies, so it stays on your computer. Key-shaped text is redacted before writing, and each text is cut at 20,000 characters. It is never rotated: delete it to clear the history. The dashboard reads the newest 16 MB. |
+| `~/.config/cloudy-cloud/jobs` | The job file: one JSON file per job, read by `cloudycloud jobs` and `cloud_agent_result`, and the `request_id` claims. Folder mode 700, files mode 600. It holds no prompt, reply, command output or key. The newest 5000 jobs are kept; an open job is never removed. Change the location with `CLOUDY_CLOUD_JOBS`. |
 | `~/.config/cloudy-cloud/owner` | An id the MCP server writes next to the config file, so `coordinator finish` can tell which running machines are its workers. You do not need to edit it. |
 
 If you used the tool under its old name, claude-cloud, the first run copies `~/.config/claude-cloud` to `~/.config/cloudy-cloud` and renames the `CLAUDE_CLOUD_` keys in the config file. The old folder is left in place.

@@ -134,6 +134,12 @@ const cmds = {
     ['stop --all', 'Delete every machine in the list (asks once on a terminal)'],
     ['--yes', 'Say yes to that question, or delete without a terminal'],
   ], note: `Only machines Cloudy Cloud made are listed or deleted (labels purpose=cloudy-cloud and the older purpose=claude-cloud); a machine without one is never touched. Use provider:id or provider:name to resolve a shared ID or name. On microsandbox, listing also removes expired microVMs. ${WHERE}` },
+  jobs: { desc: 'List the cloud agent jobs recorded on this computer, newest first, with cost and per-provider start results.', usages: [['jobs', '[--since 7d]', '[--repo OWNER/NAME]', '[--json]', '[ID]']], rows: [
+    ['--since 7d', 'Only jobs created in the last N minutes (m), hours (h) or days (d)'],
+    ['--repo OWNER/NAME', 'Only jobs of one repository'],
+    ['--json', 'Write one structured result object to stdout'],
+    ['ID', 'One job in detail'],
+  ], note: 'Records live in ~/.config/cloudy-cloud/jobs (CLOUDY_CLOUD_JOBS), private to you. They hold no prompt, reply, command output or key. Costs are estimates; a cost that is not known reads unknown.' },
   branches: { desc: 'List or delete the cloudy-cloud/<id> branches on origin that add nothing to the default branch (empty, or already merged).', usages: [['branches', 'prune', '[--yes]', '[--dry-run]', '[--json]']], rows: [
     ['(default)', 'Dry run: list what would be deleted'],
     ['--yes', 'Actually delete the listed branches'],

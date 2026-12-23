@@ -41,6 +41,7 @@ const tools = [
         subagent_type: { type: 'string', description: 'Optional Claude Code agent name, passed to claude as --agent. Only for Claude Code workers (no profile, or glm, deepseek, particle, openrouter); pi, omp, Codex and opencode workers ignore it.' },
         issue: { type: 'string', description: 'Optional GitHub issue in this repo\'s origin: a number ("12") or a URL (https://github.com/<owner>/<repo>/issues/<n>). The issue title and body are quoted into the prompt as untrusted data, the branch is named cloudy-cloud/issue-<n>-<id>, and an autofix pull request gets "Fixes #<n>". Workers only.' },
         preview_port: { type: 'integer', description: 'Optional port (1-65535, a digit string also works) of an app already running on the machine; after a turn that pushes, a private link is published (like cloudy-cloud open <id> <port> --share) and the result shows "Preview: <url>". Needs a provider that supports published links.' },
+        request_id: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$', description: 'Optional id of this job, unique per repo. A second call with the same request_id and prompt returns the first agent and starts nothing, also after a server restart. The same id with another prompt is refused.' },
         workspace: { type: 'string', description: 'Optional directory within the repo bound when this MCP session started. Defaults to the bound repo root. Absolute paths must resolve inside that same repo.' },
       },
       required: ['prompt', 'description'],
