@@ -29,7 +29,7 @@ import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
 import { createSnapshotManager } from './snapshot.mjs';
 import { checkArgs, checkText, runCheck } from './check.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
-import { classifyCreateFailure, reconcileCreate, routeOf } from './create-routing.mjs';
+import { classifyCreateFailure, reconcileCreate, routeOf, secureAdopted } from './create-routing.mjs';
 import { byPrice, routeMode } from './pricing.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
 
@@ -796,6 +796,7 @@ async function setup(a, ctx) {
           continue;
         }
         if (a.cancelled) throw new Error('cancelled');
+        let secrets;
         try {
           const { envs, keySecrets, coord, inject } = credentialsFor(p, a, env);
           if (ctx.queue.providerRateSlot && !ctx.queue.providerRateSlot(p)) {
@@ -805,7 +806,7 @@ async function setup(a, ctx) {
             continue;
           }
           const deleteAfterSeconds = workerSeconds(env, p.caps.maxTtlSeconds);
-          const secrets = [...new Set([...keySecrets, ...coord.secrets, ...(hasMcp(a) ? a.mcp.secrets : [])])];
+          secrets = [...new Set([...keySecrets, ...coord.secrets, ...(hasMcp(a) ? a.mcp.secrets : [])])];
           if (a.recoveryRecord) {
             const verified = await verifyOriginCheckpoint(a.root, a.recoveryRecord);
             if (!verified.ok || verified.sha !== a.recoveryRecord.checkpointSha) throw new Error(`Recovery checkpoint is no longer valid: ${verified.reason ?? 'origin branch changed'}; no replacement machine was started.`);
@@ -834,13 +835,15 @@ async function setup(a, ctx) {
           const reasons = [...(a.skipped ?? []).map((s) => `${s.name} cannot run this request (${s.why})`), ...tried.map((t) => `${t.name} could not start it (${[t.code, t.message].filter(Boolean).join(': ')})`)];
           if (reasons.length) a.providerNote = `Started on ${p.name} because ${reasons.join('; ')}.`;
           return sbx;
-        } catch (error) {
-          if (error?.code === 'cleanup_unconfirmed' && error?.allocated === true && a.createAttempt?.provider === p) {
-            a.uncertainCreate = { ...a.createAttempt, cleanupUnconfirmed: true, ...(error.machineId && { machineId: error.machineId }) };
+        } catch (caught) {
+          let error = caught;
+          const unconfirmed = () => {
+            a.uncertainCreate = { ...(a.createAttempt ?? a.uncertainCreate), cleanupUnconfirmed: true, ...(error.machineId && { machineId: error.machineId }) };
             a.createAttempt = undefined;
             if (a.cancelled) throw new Error('cancelled');
             throw error;
-          }
+          };
+          if (error?.code === 'cleanup_unconfirmed' && error?.allocated === true && a.createAttempt?.provider === p) unconfirmed();
           if (error?.credentialRefusal) {
             if (a.createAttempt?.provider === p) a.createAttempt = undefined;
             if (a.cancelled) throw new Error('cancelled');
@@ -866,17 +869,27 @@ async function setup(a, ctx) {
             // only one confirmed machine can be adopted. Zero, multiple, or unlistable matches fail closed.
             const attempt = a.uncertainCreate ?? { provider: p, labels: { purpose: 'cloudy-cloud', ...(ctx.owner && { owner: ctx.owner }), ...(labels.parent && { parent: labels.parent }), agent: labels.agent } };
             const adopted = await reconcileCreate(p, attempt.labels);
-            a.sandbox = adopted.sandbox;
-            a.createAttempt = undefined;
-            a.uncertainCreate = undefined;
-            const { envs } = credentialsFor(p, a, env);
-            a.provider = p;
-            a.envs = { ...envs, ...baseEnvs };
-            a.deleteAt = adopted.machine.deleteAt ? new Date(adopted.machine.deleteAt).getTime() : Date.now() + workerSeconds(env, p.caps.maxTtlSeconds) * 1000;
-            a.serverTtl = p.caps.hasServerTTL;
-            a.tokenOnBox = !p.caps.hasProxySecrets && p.caps.hasConsentedSecrets ? (p.text?.hostLabel ?? p.name) : '';
-            a.providerNote = `Recovered the existing machine on ${p.name} after an uncertain create response.`;
-            return a.sandbox;
+            // The machine may never have had its secrets attached: attach them now, or delete it and go on as for a failed create.
+            const failure = await secureAdopted(p, adopted, { secrets, signal: a.createAbort.signal }).then(() => undefined, (e) => e);
+            if (!failure) {
+              a.sandbox = adopted.sandbox;
+              a.createAttempt = undefined;
+              a.uncertainCreate = undefined;
+              const { envs } = credentialsFor(p, a, env);
+              a.provider = p;
+              a.envs = { ...envs, ...baseEnvs };
+              a.deleteAt = adopted.machine.deleteAt ? new Date(adopted.machine.deleteAt).getTime() : Date.now() + workerSeconds(env, p.caps.maxTtlSeconds) * 1000;
+              a.serverTtl = p.caps.hasServerTTL;
+              a.tokenOnBox = !p.caps.hasProxySecrets && p.caps.hasConsentedSecrets ? (p.text?.hostLabel ?? p.name) : '';
+              a.providerNote = `Recovered the existing machine on ${p.name} after an uncertain create response.`;
+              return a.sandbox;
+            }
+            error = failure;
+            if (error.code === 'cleanup_unconfirmed') unconfirmed();
+            a.createAttempt = a.uncertainCreate = undefined;
+            if (a.recoveryRecord) a.recoveryCreateAttempted = false; // that machine is confirmed deleted
+            if (a.cancelled) throw new Error('cancelled');
+            if (!classifyCreateFailure(error)) throw error;
           }
           tried.push({ name: p.name, code: error?.code, message: line160(error?.message) });
           (a.tried ??= []).push(tried.at(-1));

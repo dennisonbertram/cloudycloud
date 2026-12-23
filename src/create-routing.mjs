@@ -33,6 +33,19 @@ const ambiguous = (provider, message, extra = {}) => Object.assign(
   new Error(message), { code: 'ambiguous', provider: provider.name, ...extra },
 );
 
+// An adopted machine may have lost its create answer before its secrets were attached. Attach them again (safe to repeat),
+// or delete the machine: it is never used without them. A confirmed deletion marks the error `cleaned`, as a create does.
+export async function secureAdopted(provider, { sandbox, owner }, opts) {
+  try { await provider.attachSecrets?.(owner.machine_id, opts); }
+  catch (error) {
+    try { await sandbox.kill(); }
+    catch (e) {
+      if (e?.code !== 'not_found' && e?.status !== 404) throw Object.assign(new Error(`Machine ${owner.machine_id} on ${provider.name} has no confirmed secrets and its deletion could not be confirmed; refusing to use it or start another machine.`), { code: 'cleanup_unconfirmed', provider: provider.name, machineId: owner.machine_id, allocated: true });
+    }
+    throw Object.assign(error, { cleaned: true });
+  }
+}
+
 // Reconcile a failed create with labels that identify exactly one owned machine. Never return
 // a bare ID: provider identity is part of the selector because IDs can collide across adapters.
 export async function reconcileCreate(provider, labels) {

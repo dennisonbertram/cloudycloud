@@ -383,6 +383,9 @@ export function createProvider(env = process.env, deps = {}) {
       }
     },
 
+    // create() writes the credentials after the sandbox exists, so one whose create answer was lost has none.
+    async attachSecrets(id) { throw fail('machine_not_ready', `The answer to the Boat create was lost before sandbox ${id} got its credentials, so it was not used.`); },
+
     async connect(id) {
       const rec = await owned(id);
       if (READY.has(rec.state)) return sandbox(id, rec);
