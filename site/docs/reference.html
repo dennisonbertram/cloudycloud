@@ -133,6 +133,23 @@ cloudycloud --version</code></pre>
 <p>Example:</p>
 <pre><code>cloudycloud setup --check-only</code></pre>
 
+<h3 id="cli-providers">cloudycloud providers</h3>
+<pre><code>cloudycloud providers [--json]
+cloudycloud providers add NAME [--first]
+cloudycloud providers rm NAME</code></pre>
+<p>Manages the ordered list of providers that run your subagents. <code>cloudycloud providers</code> shows each one in the order tried: whether its key is present or missing, whether your keys stay off its machines, and anything that would stop it running a job. No key value is printed.</p>
+<table>
+<thead><tr><th>Command</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>add NAME</code></td><td>Add <code>instabox</code>, <code>self-hosted</code>, <code>microsandbox</code>, <code>boat</code> or <code>e2b</code> to the end of the list, keeping the providers you have. It changes nothing if <code>NAME</code> handles keys differently from the first provider, or if its key is missing; the message gives the next step.</td></tr>
+<tr><td><code>--first</code></td><td>Put the added provider first.</td></tr>
+<tr><td><code>rm NAME</code></td><td>Take a provider off the list. Its saved key stays. The last provider cannot be removed.</td></tr>
+</tbody>
+</table>
+<p>A list of several providers is saved as <code>CLOUDY_CLOUD_PROVIDERS</code>, a single one as <code>CLOUDY_CLOUD_PROVIDER</code>, in the config file. A shell variable of the same name overrides the file, and the command says so. <code>cloudycloud setup --provider NAME</code> saves that provider's key and leaves a list of several providers as it is.</p>
+<p>Example:</p>
+<pre><code>cloudycloud providers add microsandbox</code></pre>
+
 <h3 id="cli-doctor">cloudycloud doctor</h3>
 <pre><code>cloudycloud doctor</code></pre>
 <p>Checks the machine that subagents run on when <code>CLOUDY_CLOUD_PROVIDER</code> is <code>self-hosted</code>: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints <code>ok</code>, <code>warn</code> or <code>fail</code> per check with a fix, and exits 1 if any check fails. With another provider it prints a one-line note. See <a href="self-hosted.html#doctor">Run on your own machine</a>.</p>
