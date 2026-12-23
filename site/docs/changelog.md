@@ -1,10 +1,24 @@
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.8.0.
 
 Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.8.0 — 2026-12-23
+
+- **Tested branches.** `cloud_agent` takes `check`, a command such as `npm ci && npm test` that runs on the worker's machine after the push. A failure goes back to the same worker (2 rounds by default, 5 at most), and the result says passed, failed or not run for one named commit. `cloudycloud run` has `--check`, `--check-rounds` and `--check-timeout`, and exits nonzero unless the check passes.
+- **Continue after a lost machine.** With `on_loss: "continue"` (`run --on-loss continue`) a job whose machine is confirmed gone moves once to a new machine, starting from the last commit on its branch, or from its original start if nothing was pushed. When the loss cannot be confirmed, nothing is started, and the result names the last pushed commit and the exact call that starts a copy.
+- **More failures move to another provider or machine.** A provider that cannot be reached is skipped with its reason. A machine whose secrets are never applied is deleted, and one replacement is tried.
+- **Model fallback during a job.** When the model is not found, overloaded, out of quota or still rate limited after the normal retries, a configured `fallback` with the same agent program, key and host continues on the same machine, files and conversation, once per job.
+- **Job history.** `cloudycloud jobs` lists every job with its repo, provider, outcome, reason, branch, duration and estimated cost, plus totals per provider. The files are private to your user and hold no prompt, reply, key or command output. `cloud_agent_result` also answers for jobs of an ended session.
+- **One job per request.** Two `cloud_agent` calls with the same `request_id` return one agent and create one machine, also after a restart.
+- **Limits.** `max_minutes` (`run --max-minutes`) caps a whole job: its work is pushed and saved, then its machine is deleted. `CLOUDY_CLOUD_MAX_MACHINES` caps the machines of a session; more jobs wait.
+- **Unsaved edits are kept.** Before an idle worker is stopped, its uncommitted edits to tracked files are pushed to a rescue branch. If that fails, the machine is kept until its deadline.
+- **Several providers.** `cloudycloud providers`, `providers add NAME` and `providers rm NAME` manage the ordered list and refuse pairs that handle keys differently. `CLOUDY_CLOUD_ROUTE=cheapest` tries the lowest known hourly price first. Results have a `route` field that says where a job ran, what was skipped or tried, and why.
+- **E2B with keys at its proxy (experimental).** With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, E2B sandboxes hold placeholders and E2B's network proxy adds each key to requests for its own host, so E2B can be listed after Instabox.
+- A "not found" answer from a command no longer deletes a worker's machine by itself. The provider's listing and a new connection must confirm that the machine is gone.
 
 ## 0.7.5 — 2026-12-22
 

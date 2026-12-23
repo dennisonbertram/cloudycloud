@@ -124,8 +124,9 @@ your computer                              cloud machine (one per subagent)
 | What ends it | When |
 | --- | --- |
 | `cloud_agent_stop` | After the provider confirms deletion or confirms that the machine is already absent. A transient failure leaves the agent tracked as `stop-pending` for retry. |
-| Idle timeout | 60 minutes after the subagent went idle. |
+| Idle timeout | 60 minutes after the subagent went idle. Uncommitted edits to tracked files are pushed to a rescue branch first. |
 | Session end | In the default ephemeral mode, quitting the host session ends its workers. With an explicitly named MCP session, workers can remain available to reconnecting clients while that local owner is running. |
+| Job cap | At `max_minutes`, when you set it. Its work is pushed first. |
 | Delete deadline | Instabox deletes the machine at a fixed time in any state. The default is 6 hours (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24), counted from when machine creation starts, not when it finishes. It cannot be extended. |
 
 Only work a subagent has pushed to GitHub survives if its machine is lost. A single turn of Claude on the machine is stopped after 29 minutes (machine start-up and queueing are not counted).
@@ -137,6 +138,26 @@ Many subagents at once are paced for Instabox's limits. A subagent waiting for a
 Use `cloudycloud setup --provider NAME` to configure providers. At runtime, `CLOUDY_CLOUD_PROVIDERS` tries eligible providers in order; if it is unset or empty, the legacy `CLOUDY_CLOUD_PROVIDER` setting is used (default `instabox`). Provider lists must use compatible credential handling. For example, `instabox,microsandbox` keeps model credentials out of the worker guest through provider-side proxying or host-side substitution; `boat,e2b,self-hosted` uses credentials stored on the machine only with each provider’s consent. With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, `e2b` keeps keys off the machine too and can join the first group, for example `instabox,e2b`. Mixing these groups is refused because failover cannot change how credentials are delivered. Cloudy Cloud advances after eligible definite create failures such as missing key, capacity, quota or rate limit. For an uncertain create response, it lists machines by the stable agent label and continues only if exactly one machine is found and successfully connected; otherwise it refuses another create. Errors after a sandbox is returned do not trigger provider failover. Provider availability and feature limits differ; see [docs/STATUS.md](docs/STATUS.md) and the provider guides.
 
 Machine commands use the recorded provider. When machine IDs or names collide, pass `provider:id` or `provider:name`.
+
+## Jobs that finish
+
+Give `cloud_agent` a task and a check command. Cloudy Cloud picks a machine, keeps the job going when something fails, and returns a branch with the check result for the exact commit.
+
+| Option of `cloud_agent` | What it does | `cloudycloud run` |
+| --- | --- | --- |
+| `check` | Runs your command after the push. A failure goes back to the worker, 2 rounds by default. | `--check` |
+| `on_loss: "continue"` | Moves the job once to a new machine when its machine is confirmed gone, from the last pushed commit. | `--on-loss continue` |
+| `max_minutes` | Caps the whole job. The work is pushed before the machine is deleted. | `--max-minutes` |
+| `fallback` | Uses another model when the first one fails before or during the job. | |
+| `request_id` | Two calls with the same id start one job. | |
+
+```sh
+cloudycloud run --repo . --check "npm ci && npm test" --on-loss continue --max-minutes 60 -- "Fix the failing date test"
+cloudycloud jobs --since 7d     # every job, with provider, outcome, duration and estimated cost
+cloudycloud providers           # your providers, in the order they are tried
+```
+
+`CLOUDY_CLOUD_ROUTE=cheapest` tries the provider with the lowest known hourly price first, and `CLOUDY_CLOUD_MAX_MACHINES` limits how many machines one session may have. All options are in the [reference](https://cloudycloud.tech/docs/reference.html).
 
 ## Direct MCP and foreground use
 
@@ -388,6 +409,8 @@ Both kinds of coordinator work from a git clone or an npm install: a coordinator
 | `cloudycloud dashboard [--demo] [--port N] [--no-open] [--prune]` | Opens the read-only local dashboard. |
 | `cloudycloud watch [NAME\|ID] [--json]` | Prints one line per new step of your running agents, like `tail -f`. |
 | `cloudycloud statusline` | Prints one line of agent activity for a Claude Code status line. |
+| `cloudycloud jobs [ID] [--since 7d] [--json]` | Lists your jobs with provider, outcome, duration and estimated cost, or shows one. |
+| `cloudycloud providers` \| `add NAME` \| `rm NAME` | Lists your providers in the order they are tried, or changes the list. |
 | `cloudycloud machines` \| `machines stop <id-or-name\|--all> [--yes]` | Lists machines across configured providers or deletes them. Use `provider:id` or `provider:name` when selecting a machine across providers; ambiguous bare IDs and names are refused. `stop --all` asks first unless you pass `--yes`. |
 | `cloudycloud protect [owner/repo] [--yes]` | Creates a GitHub ruleset named "cloudy-cloud: protect the default branch" on the default branch: changes need a pull request, force pushes and deletion are refused, and the ruleset has no bypass actors, so nobody it covers can push around it — including you and the cloud agents, which push as you. A repo admin can still edit or disable the ruleset, and the command changes nothing when an equivalent ruleset or classic branch protection already covers the branch. Asks first unless you pass `--yes`; needs `gh` signed in and repo admin. |
 | `cloudycloud branches prune [--yes] [--dry-run]` | Deletes empty or merged `cloudy-cloud/<id>` and `cloudy-cloud/issue-<n>-<id>` branches on origin. A dry run unless you pass `--yes`. |

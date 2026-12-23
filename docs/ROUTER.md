@@ -4,7 +4,8 @@ The caller hands over a repository and a task. Cloudy Cloud picks the machine, k
 a model fails, runs the caller's check, and returns a branch with the check result for the exact commit.
 
 "Agent" is the coding agent that calls the tools. "User" is the person who owns the keys and the bill.
-State is what the code did before this work: **built**, **part** or **gap**.
+State is what the code did before this work: **built**, **part** or **gap**. All 23 stories are built in 0.8.0;
+[STATUS.md](STATUS.md) says which were run on real machines.
 
 ## Rules every story must keep
 

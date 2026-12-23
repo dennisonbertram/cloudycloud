@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Changelog — Cloudy Cloud Docs</title>
-<meta name="description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.">
+<meta name="description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.8.0.">
 <!--seo-->
 <link rel="canonical" href="https://cloudycloud.tech/docs/changelog.html">
 <link rel="alternate" type="text/markdown" href="https://cloudycloud.tech/docs/changelog.md">
 <meta property="og:site_name" content="Cloudy Cloud">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Changelog — Cloudy Cloud Docs">
-<meta property="og:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.">
+<meta property="og:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.8.0.">
 <meta property="og:url" content="https://cloudycloud.tech/docs/changelog.html">
 <meta property="og:image" content="https://cloudycloud.tech/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -20,8 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
 <meta name="twitter:title" content="Changelog — Cloudy Cloud Docs">
-<meta name="twitter:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.7.5.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-12-22","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<meta name="twitter:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.8.0.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.8.0.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-12-23","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"},{"@type":"ListItem","position":3,"name":"Changelog","item":"https://cloudycloud.tech/docs/changelog.html"}]}</script>
 <!--/seo-->
 <meta name="color-scheme" content="light dark">
@@ -74,6 +74,21 @@
     <article>
 <h1>Changelog</h1>
 <p class="lede">Every published release of <a href="https://www.npmjs.com/package/cloudycloud"><code>cloudycloud</code> on npm</a>. Upgrade anytime with <code>npm install -g cloudycloud@latest</code>.</p>
+
+<h2 id="v0-8-0">0.8.0 — 2026-12-23</h2>
+<ul>
+<li><strong>Tested branches.</strong> <code>cloud_agent</code> takes <code>check</code>, a command such as <code>npm ci &amp;&amp; npm test</code> that runs on the worker's machine after the push. A failure goes back to the same worker (2 rounds by default, 5 at most), and the result says passed, failed or not run for one named commit. <code>cloudycloud run</code> has <code>--check</code>, <code>--check-rounds</code> and <code>--check-timeout</code>, and exits nonzero unless the check passes.</li>
+<li><strong>Continue after a lost machine.</strong> With <code>on_loss: "continue"</code> (<code>run --on-loss continue</code>) a job whose machine is confirmed gone moves once to a new machine, starting from the last commit on its branch, or from its original start if nothing was pushed. When the loss cannot be confirmed, nothing is started, and the result names the last pushed commit and the exact call that starts a copy.</li>
+<li><strong>More failures move to another provider or machine.</strong> A provider that cannot be reached is skipped with its reason. A machine whose secrets are never applied is deleted, and one replacement is tried.</li>
+<li><strong>Model fallback during a job.</strong> When the model is not found, overloaded, out of quota or still rate limited after the normal retries, a configured <code>fallback</code> with the same agent program, key and host continues on the same machine, files and conversation, once per job.</li>
+<li><strong>Job history.</strong> <code>cloudycloud jobs</code> lists every job with its repo, provider, outcome, reason, branch, duration and estimated cost, plus totals per provider. The files are private to your user and hold no prompt, reply, key or command output. <code>cloud_agent_result</code> also answers for jobs of an ended session.</li>
+<li><strong>One job per request.</strong> Two <code>cloud_agent</code> calls with the same <code>request_id</code> return one agent and create one machine, also after a restart.</li>
+<li><strong>Limits.</strong> <code>max_minutes</code> (<code>run --max-minutes</code>) caps a whole job: its work is pushed and saved, then its machine is deleted. <code>CLOUDY_CLOUD_MAX_MACHINES</code> caps the machines of a session; more jobs wait.</li>
+<li><strong>Unsaved edits are kept.</strong> Before an idle worker is stopped, its uncommitted edits to tracked files are pushed to a rescue branch. If that fails, the machine is kept until its deadline.</li>
+<li><strong>Several providers.</strong> <code>cloudycloud providers</code>, <code>providers add NAME</code> and <code>providers rm NAME</code> manage the ordered list and refuse pairs that handle keys differently. <code>CLOUDY_CLOUD_ROUTE=cheapest</code> tries the lowest known hourly price first. Results have a <code>route</code> field that says where a job ran, what was skipped or tried, and why.</li>
+<li><strong>E2B with keys at its proxy (experimental).</strong> With <code>CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes</code>, E2B sandboxes hold placeholders and E2B's network proxy adds each key to requests for its own host, so E2B can be listed after Instabox.</li>
+<li>A "not found" answer from a command no longer deletes a worker's machine by itself. The provider's listing and a new connection must confirm that the machine is gone.</li>
+</ul>
 
 <h2 id="v0-7-5">0.7.5 — 2026-12-22</h2>
 <ul>
