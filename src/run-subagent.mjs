@@ -32,6 +32,7 @@ import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpoi
 import { classifyCreateFailure, reconcileCreate, routeOf, secureAdopted } from './create-routing.mjs';
 import { byPrice, routeMode } from './pricing.mjs';
 import { saveWork, savedText } from './rescue.mjs';
+import { capArg, capFits, capTooLong, machineSeconds, countLostMachine, startCap, carryCap, workLeft, capDue, capWhy, capRefusal, capText } from './job-cap.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
 
 const run = promisify(execFile);
@@ -232,7 +233,7 @@ const addStartupTiming = (a, phase, durationMs, status = 'complete') => {
 const finishStartupTimings = (a) => {
   for (const phase of STARTUP_PHASES) if (!a.startupTimings?.[phase]) endStartupTiming(a, phase, 'unavailable', null);
 };
-const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.providers && { route: routeOf(a, harnessOf(a)) }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...(a.result?.check && { check: a.result.check }), ...(a.rescue && { rescue: a.rescue }), ...extra });
+const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.providers && { route: routeOf(a, harnessOf(a)) }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...(a.result?.check && { check: a.result.check }), ...(a.rescue && { rescue: a.rescue }), ...(a.maxMinutes && { max_minutes: a.maxMinutes, ...(a.capAt && { cap_at: iso(a.capAt) }) }), ...(a.result?.capped && { cap_reached: true }), ...extra });
 const remoteWorkspace = (a) => `${a.home}/repo${a.workspaceRel ? `/${a.workspaceRel.split(/[\\/]/).join('/')}` : ''}`;
 const harnessOf = (a) => a.profile?.harness ?? 'claude'; // 'claude' | 'pi' | 'omp' | 'codex' | 'opencode'
 const PROGRESS = { claude: createProgress, pi: createPiProgress, omp: createOmpProgress, codex: createCodexProgress, opencode: createOpencodeProgress };
@@ -402,7 +403,7 @@ function armIdle(a, ctx) {
   clearTimeout(a.idleTimer);
   if (a.stopPending || a.status === 'stopped') return;
   a.idleSince = Date.now();
-  idleIn(a, ctx, ctx.idleMs ?? IDLE_MS);
+  idleIn(a, ctx, Math.min(ctx.idleMs ?? IDLE_MS, workLeft(a)));
 }
 
 function idleIn(a, ctx, ms) {
@@ -414,43 +415,52 @@ function idleIn(a, ctx, ms) {
   a.idleTimer.unref?.();
 }
 
-// Stops an idle agent once its work is safe. When it cannot be saved the machine is kept: one more try shortly before the
-// machine's deadline, then the deadline ends it. A message or a stop that arrives meanwhile wins.
+// Before this server deletes a machine by itself: make the work on it safe. Returns { moved } when a message or a stop came
+// first, { kept, note } when the work could not be saved, else { note }. A kept machine gets one more try, then its deadline ends it.
+async function endWork(a, ctx) {
+  const turn = a.turn, moved = () => a.turn !== turn || a.stopPending || a.status === 'stopped';
+  const deadline = a.capAt ?? (a.deleteAt ? new Date(a.deleteAt).getTime() : Date.now() + IDLE_MS), now = Date.now();
+  const cap = capDue(a), why = cap ? capWhy(a) : `The agent was idle for ${Math.round((ctx.idleMs ?? IDLE_MS) / 60_000)} minutes`;
+  if (!a.sandbox || a.machineDeleted) return {};
+  if (now >= deadline) return a.unsaved ? { note: `The machine reached its deadline at ${iso(deadline)} and was deleted. Its unsaved work is lost, because it could not be saved (${a.unsaved}).\nNext step: git fetch origin ${a.branch} for the work that was pushed.` } : {};
+  a.saving = saveWork(a, ctx, { push: safetyPush, gone: goneProblem });
+  const s = await a.saving;
+  a.saving = undefined;
+  if (s.rescue) { a.rescue = s.rescue; a.job?.rescued(s.rescue); }
+  if (moved()) return { moved: true };
+  await keepCheckpoint(a, ctx, s.push);
+  if (moved()) return { moved: true };
+  if (!s.ok) {
+    const again = cap ? now + (deadline - now) / 2 : deadline - LAST_SAVE_MS, told = a.unsaved;
+    idleIn(a, ctx, (told || again <= Date.now() ? deadline : again) - Date.now());
+    a.unsaved = s.why;
+    return { kept: true, push: s.push, note: told ? '' : cap ? capText(a, s) : `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then.\nNext step: call cloud_agent_message with agent_id ${a.id} and ask it to commit and push, then call cloud_agent_stop.` };
+  }
+  const saved = savedText(s);
+  if (cap) return { push: s.push, note: capText(a, s, saved) };
+  return { push: s.push, note: saved && `${why}, so it was stopped and its machine deleted.\n${saved}\nNext step: ${s.rescue ? `git fetch origin ${s.rescue.branch}, or call cloud_agent with base "${s.rescue.branch}" to continue from it` : 'call cloud_agent again if those files are still needed'}.` };
+}
+
 async function idleStop(a, ctx) {
-  const turn = a.turn, deadline = a.deleteAt ? new Date(a.deleteAt).getTime() : Date.now() + IDLE_MS;
-  const why = `The agent was idle for ${Math.round((ctx.idleMs ?? IDLE_MS) / 60_000)} minutes`;
-  let note = '';
-  if (a.sandbox && !a.machineDeleted && Date.now() < deadline) {
-    a.saving = saveWork(a, ctx, { push: safetyPush, gone: goneProblem });
-    const s = await a.saving;
-    a.saving = undefined;
-    if (s.rescue) { a.rescue = s.rescue; a.job?.rescued(s.rescue); }
-    if (a.turn !== turn || a.stopPending || a.status === 'stopped') return;
-    await keepCheckpoint(a, ctx, s.push);
-    if (a.turn !== turn || a.stopPending || a.status === 'stopped') return;
-    if (!s.ok) {
-      const again = deadline - LAST_SAVE_MS;
-      idleIn(a, ctx, (a.unsaved || again <= Date.now() ? deadline : again) - Date.now());
-      if (!a.unsaved) tell(a, ctx, `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then.\nNext step: call cloud_agent_message with agent_id ${a.id} and ask it to commit and push, then call cloud_agent_stop.`);
-      a.unsaved = s.why;
-      return;
-    }
-    if (savedText(s)) note = `${why}, so it was stopped and its machine deleted.\n${savedText(s)}\nNext step: ${s.rescue ? `git fetch origin ${s.rescue.branch}, or call cloud_agent with base "${s.rescue.branch}" to continue from it` : 'call cloud_agent again if those files are still needed'}.`;
-  } else if (a.unsaved && !a.machineDeleted) note = `The machine reached its deadline at ${iso(deadline)} and was deleted. Its unsaved work is lost, because it could not be saved (${a.unsaved}).\nNext step: git fetch origin ${a.branch} for the work that was pushed.`;
-  if (note) { tell(a, ctx, note); close(a, ctx, note); }
+  const { moved, kept, note } = await endWork(a, ctx);
+  if (moved) return;
+  if (note) tell(a, ctx, note, capDue(a) && { capped: true });
+  if (kept) return;
+  if (note) close(a, ctx, note);
   await stop(a, ctx.open, ctx.stoppedBranches);
 }
 
 // Adds a note to the agent's latest result, so the next cloud_agent_wait or cloud_agent_result shows it.
-function tell(a, ctx, note) {
-  a.result = { ...a.result, text: `${a.result?.text ?? ''}\n\n${ctx.scrub(note)}`, reported: false };
+function tell(a, ctx, note, more) {
+  a.result = { ...a.result, ...more, text: `${a.result?.text ?? ''}\n\n${ctx.scrub(note)}`, reported: false };
   a.emit?.({ type: 'progress', text: note });
 }
 
 // Keeps the result of an agent that this server is about to stop by itself.
 function close(a, ctx, note) {
   if (ctx.closed.size >= 500) ctx.closed.delete(ctx.closed.keys().next().value);
-  ctx.closed.set(a.id, { state: lifecycle(a, { status: 'stopped' }), text: a.result.text, note: ctx.scrub(note), description: a.description });
+  const next = /Next step: ([^]+)$/.exec(note)?.[1];
+  ctx.closed.set(a.id, { state: lifecycle(a, { status: 'stopped', ...(next && { action: next }) }), text: a.result.text, note: ctx.scrub(note), description: a.description });
 }
 
 // After a turn: push whatever the agent committed (never commits for it) and report what is left.
@@ -565,7 +575,7 @@ const RETRY_MIN_LEFT_MS = 5 * 60_000; // no attempt starts with less than this l
 // One deadline covers the whole caller-visible turn: each attempt, retries included, gets only the time left of it.
 async function turn(a, message, ctx, t) {
   const max = a.profile && harnessOf(a) !== 'claude' ? (ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES !== undefined && Number(ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES) >= 0 ? Number(ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES) : 3) : 0;
-  const deadline = Date.now() + (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000;
+  const deadline = Math.min(Date.now() + (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000, a.workUntil ?? Infinity);
   const giveUp = (r, c, n) => {
     const why = !c.retryable ? '' : c.kind === 'model_not_found' && !answered.has(a.profile.name) ? `\nThe model is not available to this key (profile ${a.profile.name} has not answered in this session).\n${guide('model_not_found', { profiles: a.profile.name })}` : `\nGave up after ${n + 1} attempt${n ? 's' : ''}.\n${guide('provider_unavailable', { id: a.id, profile: a.profile.name })}`;
     return { ...r, text: ctx.scrub(`${r.text}\n${providerDetail(r.text)}${why}`) };
@@ -604,7 +614,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
   const coord = a.role === 'coordinator';
   // turnMs is what is left of the caller-visible turn's one deadline (computed in turn()); retries share it, they never restart it
   const turnMs = Math.max(Math.round((deadline - Date.now()) / 1000) * 1000, 1000), turnEnd = new Date(deadline).toISOString(); // the value was checked when the agent started
-  const bashMs = turnMs - 60_000;
+  const bashMs = Math.max(turnMs - 60_000, 1000); // a turn cut short by max_minutes can have less than a minute
   const hint = `${commitHint(a.branch, a.deleteAt, a.serverTtl, turnEnd)}${a.profile ? ` ${profileHint(a.profile)}` : ''}${coord ? ` ${COORDINATOR_HINT}` : ''}`;
   // A Claude worker starts with one merged MCP file and --strict-mcp-config, so a repo's .mcp.json is never loaded: the image's
   // servers except `instabox` (no sign-in on the box) plus the shared ones (#145). A coordinator keeps its own flags.
@@ -659,7 +669,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     const turnGone = !!gone;
     const commandNotFound = failure?.code === 'not_found' || failure?.status === 404;
     const code = failure.exitCode ?? 'none (timeout or sandbox error)';
-    const limit = failure.exitCode === undefined ? `\nThe turn may have hit its ${turnMs / 60_000}-minute limit (CLOUDY_CLOUD_TURN_MINUTES).` : '';
+    const limit = failure.exitCode === undefined ? deadline === a.workUntil ? `\nThe turn ended for the job's time cap (max_minutes ${a.maxMinutes}).` : `\nThe turn may have hit its ${turnMs / 60_000}-minute limit (CLOUDY_CLOUD_TURN_MINUTES).` : '';
     // omp, codex and opencode exit 1 with the error in their own events; show that rather than an empty stderr.
     const h = harnessOf(a), f = ['omp', 'codex', 'opencode'].includes(h) && (t.progress.final ?? PARSE[h](failure.stdout ?? '').final);
     const said = f?.is_error && typeof f.result === 'string' ? `${f.result}\n${h === 'codex' ? codexNextStep(f.result) : ''}\n` : '';
@@ -843,7 +853,7 @@ async function setup(a, ctx) {
           continue;
         }
         if (a.cancelled) throw new Error('cancelled');
-        let secrets;
+        let secrets, deleteAfterSeconds, createdFrom;
         try {
           const { envs, keySecrets, coord, inject } = credentialsFor(p, a, env);
           if (ctx.queue.providerRateSlot && !ctx.queue.providerRateSlot(p)) {
@@ -852,7 +862,7 @@ async function setup(a, ctx) {
             (a.skipped ??= []).push({ name: p.name, why });
             continue;
           }
-          const deleteAfterSeconds = workerSeconds(env, p.caps.maxTtlSeconds);
+          deleteAfterSeconds = machineSeconds(a, env, p, workerSeconds(env, p.caps.maxTtlSeconds));
           secrets = [...new Set([...keySecrets, ...coord.secrets, ...(hasMcp(a) ? a.mcp.secrets : [])])];
           if (a.recoveryRecord) {
             const verified = await verifyOriginCheckpoint(a.root, a.recoveryRecord);
@@ -863,7 +873,8 @@ async function setup(a, ctx) {
           a.createAttempt = attempt;
           a.machineCreatingProvider = p;
           let sbx;
-          const createStarted = performance.now(), createdFrom = Date.now(); // the machine's lifetime starts before its secrets are ready
+          const createStarted = performance.now();
+          createdFrom = Date.now(); // the machine's lifetime starts before its secrets are ready
           try {
             sbx = await createSandbox({ ...envs, ...baseEnvs }, { deleteAfterSeconds, signal: a.createAbort.signal, ...(a.kind.name !== 'linux' && { kind: a.kind }), ...(a.size && { size: a.size }), ...(a.role === 'coordinator' && { role: 'coordinator' }), ...(secrets.length && { secrets }), ...(a.egressAllow && { egress: { allow: a.egressAllow } }), ...(inject && { inject }) }, labels, p);
             addStartupTiming(a, 'provider_creation', performance.now() - createStarted);
@@ -876,6 +887,7 @@ async function setup(a, ctx) {
           a.createAttempt = undefined;
           a.uncertainCreate = undefined;
           a.envs = { ...envs, ...baseEnvs };
+          a.capFrom = createdFrom;
           a.deleteAt = createdFrom + deleteAfterSeconds * 1000;
           a.serverTtl = p.caps.hasServerTTL;
           a.tokenOnBox = !p.caps.hasProxySecrets && p.caps.hasConsentedSecrets ? (p.text?.hostLabel ?? p.name) : '';
@@ -901,6 +913,7 @@ async function setup(a, ctx) {
             continue;
           }
           const how = classifyCreateFailure(error);
+          if (error?.cleaned) countLostMachine(a, createdFrom);
           if (how === 'next' || error?.cleaned) {
             if (a.createAttempt?.provider === p) a.createAttempt = undefined;
             if (a.uncertainCreate?.provider === p) a.uncertainCreate = undefined;
@@ -925,7 +938,8 @@ async function setup(a, ctx) {
               const { envs } = credentialsFor(p, a, env);
               a.provider = p;
               a.envs = { ...envs, ...baseEnvs };
-              a.deleteAt = adopted.machine.deleteAt ? new Date(adopted.machine.deleteAt).getTime() : Date.now() + workerSeconds(env, p.caps.maxTtlSeconds) * 1000;
+              a.deleteAt = adopted.machine.deleteAt ? new Date(adopted.machine.deleteAt).getTime() : createdFrom + deleteAfterSeconds * 1000;
+              a.capFrom = createdFrom;
               a.serverTtl = p.caps.hasServerTTL;
               a.tokenOnBox = !p.caps.hasProxySecrets && p.caps.hasConsentedSecrets ? (p.text?.hostLabel ?? p.name) : '';
               a.providerNote = `Recovered the existing machine on ${p.name} after an uncertain create response.`;
@@ -933,6 +947,7 @@ async function setup(a, ctx) {
             }
             error = failure;
             if (error.code === 'cleanup_unconfirmed') unconfirmed();
+            countLostMachine(a, createdFrom);
             a.createAttempt = a.uncertainCreate = undefined;
             if (a.recoveryRecord) a.recoveryCreateAttempted = false; // that machine is confirmed deleted
             if (a.cancelled) throw new Error('cancelled');
@@ -980,6 +995,7 @@ async function setup(a, ctx) {
     } finally { delete a.onQueueGrant; }
     if (a.cancelled) throw new Error('cancelled'); // stop owns deletion once this setup settles
     if (a.sandbox.deleteAt) a.deleteAt = a.sandbox.deleteAt; // the deadline the provider accepted beats the requested one
+    startCap(a);
     a.home = a.sandbox.home ?? '/home/user';
     a.emit?.({ type: 'machine', machine: a.sandbox.id, provider: a.provider?.name, branch: a.branch, deleteAt: a.deleteAt });
     if (a.recoveryRecord) {
@@ -1151,14 +1167,15 @@ const BASE_REF = /^(?!-)[A-Za-z0-9._/-]{1,100}$/;
 const PREVIEW_URL = /^https:\/\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/; // no quotes, no spaces: safe in a single-quoted gh body
 const REF = /^[A-Za-z0-9._/-]{1,100}$/, SHA = /^[0-9a-f]{40}$/, RUN = /\/actions\/runs\/(\d+)/, LINK = /^https:\/\/github\.com\/[A-Za-z0-9._/-]+$/, LOGIN = /^[A-Za-z0-9-]{1,39}(\[bot\])?$/, WRITE = new Set(['admin', 'maintain', 'write']);
 // Too little machine time for one more fix turn and the margin after it.
-const tooSoonToFix = (a, ctx) => (a.deleteAt ? a.deleteAt - Date.now() : Infinity) <= (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000 + AUTOFIX_MARGIN_MS;
+const tooSoonToFix = (a, ctx) => (a.workUntil ? workLeft(a) <= RETRY_MIN_LEFT_MS : (a.deleteAt ? a.deleteAt - Date.now() : Infinity) <= (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000 + AUTOFIX_MARGIN_MS);
 const nap = (ms, t, zzz) => { let id, off; return Promise.race([zzz ? zzz(ms) : new Promise((r) => { id = setTimeout(r, ms); }), t.done, new Promise((r) => { t.abort.signal.addEventListener('abort', r, { once: true }); off = () => t.abort.signal.removeEventListener('abort', r); })]).finally(() => { clearTimeout(id); off(); }); };
 function autofix(a, ctx, t) {
   const { scrub } = ctx, branch = a.branch, cwd = `${a.home}/repo`;
   const rounds = Number(ctx.env.CLOUDY_CLOUD_AUTOFIX_ROUNDS), cap = Number.isInteger(rounds) && rounds >= 0 ? Math.min(rounds, 10) : 3;
   const poll = ctx.autofixPollMs ?? 20_000, grace = ctx.autofixGraceMs ?? 90_000, checksMs = ctx.autofixChecksMs ?? 25 * 60_000;
   const halted = () => t.cancelled || t.status !== 'working' || a.status === 'stopped';
-  const left = () => (a.deleteAt ? a.deleteAt - Date.now() : Infinity);
+  const left = () => Math.min(a.deleteAt ? a.deleteAt - Date.now() : Infinity, workLeft(a));
+  const ends = () => (a.workUntil ? `the job's time cap (max_minutes ${a.maxMinutes}) ends its work at ${iso(a.workUntil)}` : `the machine is deleted at ${new Date(a.deleteAt).toISOString()}`);
   const safe = (x) => redactText(scrub(x)); // before any cut, so a secret cannot be split by the cut
   const seen = (a.autofixSeen ??= new Set());
   let fixes = 0, lastPush = '', latestCheckpointSha, latestDisposition = {}, ignored = 0, n;
@@ -1171,7 +1188,7 @@ function autofix(a, ctx, t) {
     : done(`Autofix stopped: ${why}\nNext step: ${hand}`);
   const bail = (result) => { throw Object.assign(new Error('autofix ends'), { result }); };
   const exec = async (cmd, ms = GH_MS) => {
-    if (left() < 5000) bail(done(`Autofix stopped: the machine is deleted at ${new Date(a.deleteAt).toISOString()}.\nNext step: ${hand}`));
+    if (left() < 5000) bail(done(`Autofix stopped: ${ends()}.\nNext step: ${hand}`));
     let r;
     try { r = { ok: true, out: String((await a.sandbox.commands.run(cmd, { cwd, timeoutMs: Math.min(ms, left()), signal: t.abort.signal })).stdout ?? '') }; }
     catch (e) { r = { ok: false, out: String(e?.stdout ?? ''), err: tail(e?.stderr || e?.message), code: e?.exitCode }; }
@@ -1235,7 +1252,7 @@ function autofix(a, ctx, t) {
       return { list: [...[...newest.values()].map((x) => ({ name: x.name, bucket: rb(x), link: x.link })), ...st.map((x) => ({ name: x.name, bucket: sb(x), link: x.link, cs: true }))] };
     };
     const waitChecks = async () => {
-      const t0 = Date.now(), limit = Math.min(t0 + checksMs, Date.now() + left() - AUTOFIX_MARGIN_MS);
+      const t0 = Date.now(), limit = Math.min(t0 + checksMs, Date.now() + left() - (a.workUntil ? 0 : AUTOFIX_MARGIN_MS));
       for (;;) {
         const r = denied ? { out: '' } : await gh(`pr checks ${n} --json name,bucket,link 2>&1; true`); // gh exits 8 while pending and 1 on a failure, and a provider may drop stdout of a failed command, so exit 0 and read everything from stdout
         let list;
@@ -1320,7 +1337,7 @@ function autofix(a, ctx, t) {
       const list = problems.map((p) => `- ${p}`).join('\n');
       const next = `Next step: send cloud_agent_message to agent ${a.id} saying what to fix, or fix it by hand (git fetch origin ${branch}).`;
       if (fixes >= cap) return done(`Autofix: pull request ${pr.url} is NOT clean after ${fixes} fix round${fixes === 1 ? '' : 's'} (the cap, CLOUDY_CLOUD_AUTOFIX_ROUNDS=${cap}). Still failing:\n${list}${why}\n${next}`, { state: 'not clean', round: fixes, cap });
-      if (tooSoonToFix(a, ctx)) return done(`Autofix stopped: the machine is deleted at ${new Date(a.deleteAt).toISOString()}, too soon for another fix round. Still failing on ${pr.url}:\n${list}${why}\n${next}`);
+      if (tooSoonToFix(a, ctx)) return done(`Autofix stopped: ${ends()}, too soon for another fix round. Still failing on ${pr.url}:\n${list}${why}\n${next}`);
       fixes++;
       say('worker is fixing');
       t.note = '';
@@ -1363,26 +1380,27 @@ function checked(a, r, first, maxRounds, ctx, t) {
 
 // Background job for one turn. Never throws; records the outcome and wakes waiters.
 async function work(a, message, first, ctx, t) {
-  let r;
+  let r, ready = !first, ended;
   try {
     if (first) {
       a.setupPromise = setup(a, ctx);
       try { await a.setupPromise; }
       finally { a.setupPromise = undefined; }
+      ready = true;
     }
     if (a.saving) await a.saving; // an idle save reads the files this turn is about to change
     a.unsaved = undefined;
     if (a.stopPending || a.status === 'stopped') return;
     a.status = 'running';
     a.emit?.({ type: 'status', status: 'running' });
-    r = await turn(a, message, ctx, t);
+    r = capDue(a) ? { error: true, text: 'No worker turn ran, because the machine was not ready before the cap left time for one.' } : await turn(a, message, ctx, t);
     if (first && a.fallbackNote) r = { ...r, text: `${a.fallbackNote}\n${r.text}` };
     if (first && a.providerNote) r = { ...r, text: `${a.providerNote}\n${r.text}` };
     if (first && a.notice) r = { ...r, text: r.error ? `${r.text}\n\n${a.notice}` : `${a.notice}\n\n${r.text}` }; // before the reply, so the totals stay last
     if (first && !r.error && !a.sessionId) r = { error: true, text: `${r.text}\n\nNo valid session_id came back, so the agent cannot be resumed.` };
-    if (a.check && a.status !== 'stopped') r = await checked(a, r, first, a.check.rounds, ctx, t);
+    if (a.check && !capDue(a) && a.status !== 'stopped') r = await checked(a, r, first, a.check.rounds, ctx, t);
     // preview_port: publish the app's port once per agent, after a turn that pushed, before autofix. The link is private: it shows only in the result, never in the PR body.
-    if (a.previewPort && !r.error && !r.cancelled && !r.gone && r.pushed && a.status !== 'stopped' && !t.cancelled) {
+    if (a.previewPort && !capDue(a) && !r.error && !r.cancelled && !r.gone && r.pushed && a.status !== 'stopped' && !t.cancelled) {
       if (!a.previewUrl) {
         try {
           const { url } = await (a.provider ?? ctx.provider).publishPort(a.sandbox.id, String(a.previewPort));
@@ -1394,7 +1412,7 @@ async function work(a, message, first, ctx, t) {
       }
       if (a.previewUrl) r = { ...r, text: `${r.text}\n\nPreview: ${a.previewUrl}\nAnyone with this link can open the app until the machine is deleted.` };
     }
-    if (a.autofix && !r.error && !r.cancelled && !r.gone && r.pushed && r.check?.status !== 'failed' && a.status !== 'stopped' && !t.cancelled) {
+    if (a.autofix && !capDue(a) && !r.error && !r.cancelled && !r.gone && r.pushed && r.check?.status !== 'failed' && a.status !== 'stopped' && !t.cancelled) {
       const f = await autofix(a, ctx, t).catch((e) => ({ text: `Autofix stopped on an unexpected error: ${ctx.scrub(e?.message)}`, af: { state: 'stopped', ...(a.prUrl && { pr: a.prUrl }) } }));
       // The dashboard trusts only this typed field, never the reply text. A run that ends cancelled or lost carries
       // no af of its own, so emit the terminal "stopped" here — it must never stay displayed as "running".
@@ -1415,6 +1433,18 @@ async function work(a, message, first, ctx, t) {
     if (e?.tried?.length && (a.providers?.length ?? 0) > 1) r = { ...r, text: `${r.text}\nProviders tried: ${e.tried.map((t) => `${t.name} (${[t.code, t.message].filter(Boolean).join(': ')})`).join(', ')}` };
   }
   if (a.status === 'stopped' || a.stopPending) return;
+  if (ready && !r.gone && capDue(a)) { // the job's cap: save what is left, delete the machine, and lead the result with that
+    ended = await endWork(a, ctx);
+    if (ended.moved) return;
+    let undeleted = '';
+    if (!ended.kept) {
+      await a.sandbox.kill().then(() => { a.machineDeleted = true; a.job?.deleted(); }, (e) => { if (e?.code === 'not_found' || e?.status === 404) a.machineDeleted = true; else undeleted = `\nIts deletion is not confirmed yet (${ctx.scrub(e?.message)}); call cloud_agent_stop with agent_ids ["${a.id}"] to retry it.`; });
+      if (a.status === 'stopped' || a.stopPending) return;
+    }
+    ended.note = `${ended.note || capWhy(a)}${undeleted}`;
+    r = { ...r, capped: true, preserve_worker: !!ended.kept, workspace_dirty: ended.kept ? r.workspace_dirty : false, push_status: ended.push?.push_status ?? r.push_status, checkpointSha: ended.push?.sha ?? r.checkpointSha,
+      text: `${ended.note}\n\nThe worker's last reply:\n${r.text.replace(/Uncommitted changes left in the sandbox \(ask the agent to commit and push\):/g, 'Uncommitted changes at the end of the turn:')}` };
+  }
   if (r.checkpointSha && a.role === 'worker') {
     try {
       await saveWorkerCheckpoint(a, ctx, r.checkpointSha);
@@ -1425,14 +1455,14 @@ async function work(a, message, first, ctx, t) {
     }
   }
   // A failed turn fails the agent only when it cannot be resumed: its sandbox is gone, or the first turn never announced a session id.
-  const dead = first ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
+  const dead = r.capped ? false : first ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
   if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(dead ? 'agent_failed' : first ? 'turn_failed_open' : 'worker_error', { id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
   if (a.check && first && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
   if (r.check) r = { ...r, text: `${checkText(a, r)}\n\n${r.text}` }; // the outcome is the first line
   finishStartupTimings(a);
   a.job?.turn(r);
-  a.result = { text: ctx.scrub(r.text), error: r.error, reported: false, startup_timings: { ...a.startupTimings }, ...pushLifecycle(r), ...(r.check && { check: r.check }) };
+  a.result = { text: ctx.scrub(r.text), error: r.error, reported: false, startup_timings: { ...a.startupTimings }, ...pushLifecycle(r), ...(r.check && { check: r.check }), ...(r.capped && { capped: true }) };
   a.status = dead ? 'failed' : 'idle';
   // The private preview link goes only to the caller in the result; the logged reply says a link was returned.
   a.emit?.({ type: 'reply', text: a.previewUrl ? a.result.text.split(a.previewUrl).join('a private preview link was returned to the caller') : a.result.text, error: r.error });
@@ -1442,7 +1472,12 @@ async function work(a, message, first, ctx, t) {
   // a session ID. Keep the sandbox when safetyPush found dirty or unconfirmed
   // state; the user can inspect it or explicitly stop it.
   if (dead && !r.preserve_worker) await a.sandbox?.kill().then(() => { a.machineDeleted = true; a.job?.deleted(); }).catch(() => {});
-  armIdle(a, ctx);
+  if (ended && !ended.kept) {
+    close(a, ctx, ended.note);
+    await stop(a, ctx.open, ctx.stoppedBranches).catch((e) => log(`stop at the cap failed for ${a.id}: ${ctx.scrub(e?.message)}`));
+    return;
+  }
+  if (!ended) armIdle(a, ctx); // endWork set the timer of a machine it kept
   wake(a);
 }
 
@@ -1591,6 +1626,8 @@ export async function runSubagent(args, deps) {
   if (issue !== undefined && role === 'coordinator') return fail('issue works for workers only, because a coordinator does not own a branch with a pull request. Call cloud_agent again with role "worker" and issue.');
   const chk = checkArgs(args, role);
   if (chk.error) return fail(chk.error);
+  const cap = capArg(args.max_minutes);
+  if (cap.error) return fail(cap.error, true);
   let previewPort;
   if (preview_port !== undefined) {
     const p = typeof preview_port === 'number' ? preview_port : typeof preview_port === 'string' && /^\d+$/.test(preview_port) ? Number(preview_port) : NaN;
@@ -1673,6 +1710,7 @@ export async function runSubagent(args, deps) {
   if (apt.error) return fail(apt.error);
   const turnChecks = new Map(cands.map((p) => [p, turnMinutes(ctx.env, p.caps.maxTtlSeconds)]));
   if ((why = narrow((p) => !turnChecks.get(p).error, (p) => turnChecks.get(p).error))) return fail(why, true);
+  if (cap.minutes && (why = narrow((p) => capFits(cap.minutes, p), (p) => capTooLong(cap.minutes, p)))) return fail(why, true);
   if (apt.list.length && (why = narrow((p) => p.caps.hasSudo ?? p.caps.hasProxySecrets, (p) => `CLOUDY_CLOUD_APT_PACKAGES needs sudo on the worker, and the ${p.name} image has none. Add the packages to the image (docker/worker.Dockerfile) and rebuild it, then clear CLOUDY_CLOUD_APT_PACKAGES.`))) return fail(why);
   if (egress.list.length) {
     if (role === 'coordinator') return fail('CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only. Next step: start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off cloudy-cloud coordinator start — or call cloud_agent with role "worker".', false, { local: true, short: 'CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only.', next: 'start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off cloudy-cloud coordinator start — or call cloud_agent with role "worker"' });
@@ -1806,6 +1844,8 @@ export async function runSubagent(args, deps) {
   const id = recovery?.id ?? randomUUID().slice(0, 8);
   if (ctx.open.has(id)) return fail(`Agent ${id} is already open in this session.`);
   if (count.started >= maxAgents) return fail(`This session has already started ${count.started} agents, the limit (CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION is ${maxAgents}). Stop idle agents or raise the limit.`);
+  const carried = { maxMinutes: cap.minutes };
+  if (!carryCap(carried, deps.recoveryPreviousAgent)) return fail(`Agent ${id} has used up its ${carried.maxMinutes}-minute cap (max_minutes), so it was not started again.\nNext step: call cloud_agent with base "${recovery.branch}" and a new max_minutes.`, true);
   // No await between this claim and the registration below: the claim is what makes a second call start nothing.
   let claim;
   if (requestId !== undefined) {
@@ -1817,6 +1857,7 @@ export async function runSubagent(args, deps) {
   const branch = recovery?.branch ?? (issueNum ? `cloudy-cloud/issue-${issueNum}-${id}` : `cloudy-cloud/${id}`);
   const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
     serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', keysOffMachine: Boolean(hasProxySecrets), providers: cands, skipped, routeMode: route.mode };
+  if (carried.maxMinutes) Object.assign(a, carried);
   if (chk.check) Object.assign(a, { check: { command: chk.check, rounds: chk.check_rounds, minutes: chk.check_timeout_minutes }, checkArgs: chk });
   ctx.open.set(id, a);
   a.job = ctx.jobs?.track(a, claim?.key);
@@ -1838,7 +1879,7 @@ export async function runSubagent(args, deps) {
   work(a, msg, true, ctx, t);
   if (ctx.asTask) return taskAnswer(t, ctx, `It will push to ${a.branch}.${a.egressAllow ? ` Network: only ${a.egressAllow.join(', ')}.` : ''}`);
   const skippedCoordinatorKeys = role === 'coordinator' ? coordinatorKeys(ctx.env, cands[0], { single: true }).skipped ?? [] : [];
-  return ok(`agent_id: ${id}\nstatus: starting\nIt will push to ${a.branch}.\n${baseInfo ? `Started from ${baseInfo.ref} at ${baseInfo.sha.slice(0, 7)}; uncommitted edits are ignored.\n` : ''}${skippedCoordinatorKeys.length ? `Not sent to the coordinator (not stored as proxy secrets): ${skippedCoordinatorKeys.join(', ')}. Store them with \`cloudy-cloud setup --more\`.\n` : ''}${EXPENSIVE.includes(kind.name) ? `${PRICE[kind.name]}. Stop it with cloud_agent_stop as soon as it is done.\n` : ''}${size ? `${priceOf({ size, sizeNote })}\n` : ''}${a.egressAllow ? `Network: only ${a.egressAllow.join(', ')}.\n` : ''}Call cloud_agent_wait with the agent_ids to get the result.`, lifecycle(a));
+  return ok(`agent_id: ${id}\nstatus: starting\nIt will push to ${a.branch}.\n${baseInfo ? `Started from ${baseInfo.ref} at ${baseInfo.sha.slice(0, 7)}; uncommitted edits are ignored.\n` : ''}${skippedCoordinatorKeys.length ? `Not sent to the coordinator (not stored as proxy secrets): ${skippedCoordinatorKeys.join(', ')}. Store them with \`cloudy-cloud setup --more\`.\n` : ''}${EXPENSIVE.includes(kind.name) ? `${PRICE[kind.name]}. Stop it with cloud_agent_stop as soon as it is done.\n` : ''}${size ? `${priceOf({ size, sizeNote })}\n` : ''}${a.egressAllow ? `Network: only ${a.egressAllow.join(', ')}.\n` : ''}${a.maxMinutes ? `Cap: the whole job ends at most ${a.maxMinutes} minutes after its machine starts.\n` : ''}Call cloud_agent_wait with the agent_ids to get the result.`, lifecycle(a));
 }
 
 // The answer to a repeated request_id: the first agent and its current status. Nothing is started.
@@ -1893,6 +1934,7 @@ export async function messageAgent({ agent_id: id, message } = {}, deps) {
   if (!a) return fail(ctx.closed.get(id)?.note ?? guide('agent_gone', { id }));
   if (a.stopPending) return fail(`Agent ${id} is stopping because its sandbox deletion has not been confirmed. Retry cloud_agent_stop before sending another message.`);
   if (active(a)) return fail(guide('agent_busy', { id }));
+  if (capDue(a)) return fail(capRefusal(a), true);
   if (a.status === 'failed') return fail(guide('agent_failed', { id }));
   clearTimeout(a.idleTimer);
   a.status = 'running';

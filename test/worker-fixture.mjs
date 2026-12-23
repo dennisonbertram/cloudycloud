@@ -13,7 +13,7 @@ const exec = promisify(execFile);
 export const sh = (cwd, cmd) => exec('sh', ['-c', cmd], { cwd }).then((r) => r.stdout.trim());
 export const text = (r) => r.content[0].text;
 export const tick = (ms) => new Promise((r) => setTimeout(r, ms));
-export const until = async (ok, ms = 15_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await ok()) return true; await tick(10); } return false; };
+export const until = async (ok, ms = 15_000) => { for (const end = performance.now() + ms; performance.now() < end;) { if (await ok()) return true; await tick(10); } return false; };
 export const COMMIT = 'git add -A && git -c user.name=x -c user.email=x@x commit -qm';
 
 // g.hook(cmd, opts, run) may answer a machine command itself. g.turn(prompt) gives the shell of a turn (default: the prompt).
