@@ -1,9 +1,9 @@
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeSandbox, setGithub, createFakeProvider } from './fake-provider.mjs';
@@ -14,6 +14,7 @@ const sh = (cwd, cmd) => exec('sh', ['-c', cmd], { cwd }).then((r) => r.stdout.t
 const text = (r) => r.content[0].text;
 const COMMIT = 'git add -A && git -c user.name=x -c user.email=x@x commit -qm';
 const isCheck = (cmd) => cmd.includes('CHECK_EXIT');
+const hasTimeout = (() => { try { return execFileSync('timeout', ['--version']).includes('coreutils'); } catch { return false; } })();
 
 // g.turn(prompt) returns the shell the fake worker runs in its checkout during that turn.
 // The default commits first.txt for the task and one more commit for every later prompt.
@@ -32,6 +33,7 @@ async function setup(g = {}, env = {}) {
     const run = s.commands.run, write = s.files.write;
     s.commands.run = async (cmd, o) => {
       if (cmd.startsWith('gh ') && g.gh) return { stdout: await g.gh(cmd), stderr: '', exitCode: 0 };
+      if (g.rewrite) cmd = g.rewrite(cmd);
       if (isCheck(cmd) && g.onCheck) await g.onCheck(cmd, o);
       if (/ -p /.test(cmd)) { const script = g.turn(g.prompts.at(-1)); if (script) await run(script, { cwd: o.cwd, timeoutMs: 5000 }); }
       return run(cmd, o);
@@ -197,4 +199,37 @@ test('check: bad arguments and coordinators are refused with a next step', async
     assert.equal(r.isError, true, JSON.stringify(args).slice(0, 80));
     assert.match(text(r), /Next step: /);
   }
+});
+
+// The shortest limit a call can ask for is one minute; the tests shorten it in the command sent to the machine.
+const shortLimit = (seen) => (cmd) => { if (!isCheck(cmd)) return cmd; seen.push(cmd); return cmd.replace('n=60;', 'n=1;'); };
+const late = (g) => readFile(join(g.sandbox.dir, 'home', 'late'), 'utf8').then(() => true, () => false);
+
+test('check: a timeout stops every process of the check, also one that ignores TERM', { skip: !hasTimeout && 'no coreutils timeout' }, async () => {
+  const seen = [], g = { rewrite: shortLimit(seen) };
+  const { go } = await setup(g);
+  const r = await go({ check: "(trap '' TERM; sleep 4; echo late > ../late) & echo started; sleep 30", check_timeout_minutes: 1 });
+  assert.match(seen[0], /timeout -k 5 \$n sh /);
+  assert.equal(r.check.status, 'not_run');
+  assert.equal(r.check.reason, 'timeout');
+  assert.equal(r.check.sha, r.a.result.check.sha);
+  assert.match(r.result, /started/);
+  assert.equal(g.prompts.length, 1); // no fix round for a timeout
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  assert.equal(await late(g), false);
+});
+
+test('check: a script that exits 124 before the limit is a failed check', async () => {
+  const { go } = await setup();
+  const r = await go({ check: 'exit 124', check_rounds: 0 });
+  assert.equal(r.check.status, 'failed');
+  assert.equal(r.check.exit_code, 124);
+});
+
+test('check: a machine without coreutils timeout runs the script as before', async () => {
+  const seen = [];
+  const { go } = await setup({ rewrite: (cmd) => { if (isCheck(cmd)) seen.push(cmd); return cmd.startsWith('timeout --version') ? 'true' : cmd; } });
+  const r = await go({ check: 'test -f first.txt' });
+  assert.equal(r.check.status, 'passed');
+  assert.doesNotMatch(seen[0], /timeout -k/);
 });

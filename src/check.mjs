@@ -4,6 +4,7 @@ import { redactText } from './events.mjs';
 
 const TAIL = 6000; // characters of output sent to the worker and shown in the result
 const PROBE_MS = 120_000;
+const KILL_MS = 30_000; // on top of the limit, so the machine's own `timeout -k 5` acts before the provider gives up
 const short = (sha) => sha.slice(0, 7);
 const oneLine = (s, max = 200) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 
@@ -90,10 +91,18 @@ export async function runCheck({ a, ctx, t, r, first, maxRounds, fix, tooSoon })
         t.note = 'running check';
         a.emit?.({ type: 'progress', text: t.note });
         await a.sandbox.files.write(script, `${command}\n`);
+        // coreutils `timeout` stops the whole process group at the limit. A machine without it (macOS) has only the provider's.
+        const bounded = String((await sh('timeout --version 2>/dev/null | grep -q coreutils && echo coreutils || true', PROBE_MS)).stdout).includes('coreutils');
+        const run = `sh ${script} > ${logFile} 2>&1 < /dev/null`;
+        // Run in the background so a signal to this shell (a cancel) is passed on to the group. Exit 124, or 137 after the KILL,
+        // is a timeout only once the limit has passed; the group is then killed again for children that ignored TERM.
+        const shellLine = bounded
+          ? `n=${Math.max(1, Math.floor(limit / 1000))}; s=$(date +%s); timeout -k 5 $n ${run} & p=$!; trap 'kill -TERM $p 2>/dev/null' HUP INT TERM; wait $p; c=$?; case $c in 124|137) if [ $(($(date +%s) - s)) -ge $n ]; then kill -KILL -$p 2>/dev/null; c=timeout; fi ;; esac`
+          : `${run}; c=$?`;
         const started = Date.now();
         let stdout;
         try {
-          stdout = String((await sh(`sh ${script} > ${logFile} 2>&1 < /dev/null; echo "CHECK_EXIT $?"; tail -c 65536 ${logFile}`, limit, cwd)).stdout);
+          stdout = String((await sh(`${shellLine}; echo "CHECK_EXIT $c"; tail -c 65536 ${logFile}`, bounded ? limit + KILL_MS : limit, cwd)).stdout);
         } catch (e) {
           if (halted()) return cancelled();
           try { await sh('true', 15_000); } catch { return lost(e); }
@@ -101,13 +110,15 @@ export async function runCheck({ a, ctx, t, r, first, maxRounds, fix, tooSoon })
           return done('not_run', { sha: before.head, reason: 'timeout' });
         }
         if (halted()) return cancelled();
-        const exit = Number(/^CHECK_EXIT (\d+)/.exec(stdout)?.[1] ?? NaN);
-        if (!Number.isInteger(exit)) return done('not_run', { sha: before.head, reason: 'the check returned no exit code' });
+        const code = /^CHECK_EXIT (\d+|timeout)/.exec(stdout)?.[1];
+        const exit = Number(code ?? NaN), timedOut = code === 'timeout';
+        if (!timedOut && !Number.isInteger(exit)) return done('not_run', { sha: before.head, reason: 'the check returned no exit code' });
         const output = safe(stdout.slice(stdout.indexOf('\n') + 1)).slice(-TAIL).trim();
         const after = await state();
         const made = after.ignored.filter((p) => !before.ignored.includes(p)); // build output of the check, not the worker's work
         a.checkMade = new Set([...(a.checkMade ?? []), ...made]);
         const changed = after.dirty.length ? list(after.dirty) : undefined;
+        if (timedOut) return done('not_run', { sha: before.head, reason: 'timeout', output, changed });
         if (after.head !== before.head) return done('not_run', { sha: before.head, reason: `the check moved HEAD to ${short(after.head)}`, output, changed });
         if (exit === 0) return done('passed', { sha: before.head, exit_code: exit, changed });
         if (exit === 126 || exit === 127) {
