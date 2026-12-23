@@ -12,7 +12,7 @@ import { combine, loadProviders } from './providers/index.mjs';
 import { explainSubagent } from './run-subagent.mjs';
 import { CONDITIONAL_STOP_EXTENSION } from './mcp.mjs';
 
-const usage = 'usage: cloudy-cloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--json] [--explain] -- PROMPT';
+const usage = 'usage: cloudy-cloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--json] [--explain] -- PROMPT';
 const resumeUsage = 'usage: cloudy-cloud resume RUN-ID [--json] [--timeout SECONDS]';
 const MAX_TIMEOUT_SECONDS = 86_400;
 const packageVersion = createRequire(import.meta.url)('../package.json').version;
@@ -56,7 +56,7 @@ function parse(argv) {
     if (arg === '--json') { out.json = true; continue; }
     if (arg === '--explain') { out.explain = true; continue; }
     if (arg === '--help' || arg === '-h') { out.help = true; continue; }
-    if (['--repo', '--profile', '--workspace', '--session', '--timeout', '--description', '--model', '--issue', '--base', '--prompt', '--check', '--check-rounds', '--check-timeout'].includes(arg)) {
+    if (['--repo', '--profile', '--workspace', '--session', '--timeout', '--description', '--model', '--issue', '--base', '--prompt', '--check', '--check-rounds', '--check-timeout', '--on-loss'].includes(arg)) {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw new Error(`${arg} needs a value`);
       if (arg === '--timeout') {
@@ -65,6 +65,8 @@ function parse(argv) {
       } else if (arg === '--check-rounds' || arg === '--check-timeout') {
         if (!/^\d+$/.test(value)) throw new Error(`${arg} needs a whole number`);
         out[arg === '--check-rounds' ? 'check_rounds' : 'check_timeout_minutes'] = Number(value);
+      } else if (arg === '--on-loss' && value !== 'continue') {
+        throw new Error('--on-loss takes the value continue');
       } else out[arg.slice(2).replaceAll('-', '_')] = value;
       continue;
     }
@@ -160,6 +162,7 @@ async function run(options, resumeRecord) {
       ...(options.issue && { issue: options.issue }),
       ...(options.base && { base: options.base }),
       ...checkOptions(options),
+      ...(options.on_loss && { on_loss: options.on_loss }),
     }, { env, cwd: repo, provider, providers, open: new Map(), tasks: new Map() });
     return explained.structuredContent ?? { status: 'failed', error: true, message: outputText(explained) || 'No explanation was returned.' };
   }
@@ -195,6 +198,7 @@ async function run(options, resumeRecord) {
       ...(options.issue && { issue: options.issue }),
       ...(options.base && { base: options.base }),
       ...checkOptions(options),
+      ...(options.on_loss && { on_loss: options.on_loss }),
     };
     let started;
     try {
