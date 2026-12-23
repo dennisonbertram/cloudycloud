@@ -130,7 +130,7 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
       try {
         return await fn();
       } catch (e) {
-        if (a.cancelled) throw e;
+        if (a.cancelled || e?.cleaned) throw e; // cleaned: the machine started and was deleted, so its error is not a start limit
         if (isRateLimited(e) && ++tries < maxTries) {
           const s = e.retryAfterSeconds ?? e.retryAfter;
           a.status = 'queued';

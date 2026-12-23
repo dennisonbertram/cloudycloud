@@ -255,3 +255,11 @@ test('the user cap on machines never expires, unlike the plan cap', async () => 
   assert.ok(at >= 200_000, `started at ${at}`);
   assert.deepEqual(notes, ['waiting for a free machine slot (1 of 1 machines in use; cap set by CLOUDY_CLOUD_MAX_MACHINES)']);
 });
+
+test('a refusal after the machine was created and deleted is not retried as a start limit', async () => {
+  const c = clock();
+  const q = createStartQueue({ perMin: 100, now: c.now, sleep: c.sleep });
+  let n = 0;
+  await assert.rejects(q.create({}, async () => { n++; throw Object.assign(new Error('PATCH returned HTTP 429, code rate_limited'), { cleaned: true }); }), /HTTP 429/);
+  assert.equal(n, 1);
+});
