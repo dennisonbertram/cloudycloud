@@ -1,56 +1,79 @@
 # Cloudy Cloud as a router for agent jobs
 
-Status: draft for review. The caller hands over a repository and a task. Cloudy Cloud picks the machine, the agent and
-the model, keeps going when one of them fails, and returns a branch with the result of the checks that were run on it.
+The caller hands over a repository and a task. Cloudy Cloud picks the machine, keeps going when a machine, a provider or
+a model fails, runs the caller's check, and returns a branch with the check result for the exact commit.
 
-Limits that hold throughout: users bring their own keys; there is no hosted service; a request that keeps keys off the
-machine never moves to a provider that puts them on it; a possible duplicate machine is never started silently.
+"Agent" is the coding agent that calls the tools. "User" is the person who owns the keys and the bill.
+State is what the code did before this work: **built**, **part** or **gap**.
 
-"Agent" below is the coding agent that calls the tools. "User" is the person who owns the keys and the bill.
+## Rules every story must keep
+
+1. **One worker at a time.** No replacement starts until the first machine is confirmed gone: a complete listing omits it
+   and `connect` answers `not_found`. A definite refusal, or a deletion the provider confirmed, also counts.
+2. **No weaker keys.** The credential mode (keys kept off the machine, or allowed on it) is fixed by the first provider in
+   the user's own order. Nothing later (ranking, failover, recovery) may move a job to a weaker mode.
+3. **No weaker limits.** Network allowlist, size and machine kind carry over, or the job stops.
+4. **No silent loss.** Uncommitted work is never deleted without being saved or reported.
+5. **Bounded.** Every retry, round and replacement has a stated maximum.
+6. **Stop means stop**, during every retry, check round and move.
+7. **Every failure names each provider or model tried, its reason, and an exact next step.**
 
 ## Stories
-
-State: **built** (works today), **part** (some of it works), **gap** (does not exist).
 
 ### Send a job
 | # | Story | Done when | State |
 |---|---|---|---|
-| A1 | As an agent, I send a repo and a task in one call and get a branch back. | `cloud_agent` returns an id; the result names the pushed branch. | built |
-| A2 | As an agent, I ask which machines and models could run a job before I start it. | `cloud_agent_explain` lists eligible and rejected providers with reasons, in the order they would be tried, and starts nothing. | part: no order or ranking |
-| A3 | As an agent, I give a check command and get a branch that was tested. | `check: "npm test"` runs on the machine after the agent finishes. The result says passed, failed or could not run, for the exact pushed commit. | gap |
-| A4 | As an agent, I want a failed check sent back to the worker before I hear about it. | The failure output goes to the same worker, at most a fixed number of rounds; the result gives the last outcome and the rounds used. | gap (autofix does this only through a pull request) |
-
-### Choose where it runs
-| # | Story | Done when | State |
-|---|---|---|---|
-| B1 | As a user, I list the providers I allow, in order. | `CLOUDY_CLOUD_PROVIDERS` is honoured. | built |
-| B2 | As a user, I ask for the cheapest, the fastest or the most reliable provider. | One setting and one per-call argument choose the order; a provider with no data is never ranked on a guess. | gap |
-| B3 | As a user, a provider that cannot do what the job needs is skipped. | Capabilities filter first, ranking second. | built |
-| B4 | As an agent, I see which provider, agent and model ran the job and why. | The result carries the choice, everything skipped or tried, and the reasons, as text and as fields. | part: text only |
-| B5 | As a user with a second cloud provider, my keys stay off its machines too. | A second hosted provider passes the provider contract with proxy secrets. | gap |
+| A1 | I send a repo and a task in one call and get a branch back. | The result names the pushed branch and commit. | built |
+| A2 | Before starting, I ask where a job could run. | `cloud_agent_explain` lists eligible providers in the order they would be tried and gives a reason for every rejected one, including missing or refused credentials. | part |
+| A3 | I give a check command and get a tested branch. | `check: "npm ci && npm test"` runs after the worker finishes. The result says `passed`, `failed` or `not_run` with a reason, for one named commit. A result never describes a commit other than the one tested. | gap |
+| A4 | A failed check goes back to the worker before I hear about it. | The failure output is sent to the same worker, 2 rounds by default and 5 at most. The result gives the last outcome and the rounds used. | gap |
+| A5 | Sending the same job twice starts one job. | Two calls with one `request_id` return one agent id and create one machine, also after a server restart. | gap |
 
 ### Keep going when something fails
 | # | Story | Done when | State |
 |---|---|---|---|
-| C1 | A provider refuses a machine: use the next one. | Capacity, quota, rate limit and missing key move on. | built |
-| C2 | A machine starts but never becomes ready (for example its secrets are not applied): use another. | The machine is confirmed deleted, then the next provider is tried. With one provider, one fresh machine is tried. | gap |
-| C3 | A provider keeps failing: stop sending it every new job. | After repeated recent failures it moves to the end of the order for a short time, then gets another chance. | gap |
-| C4 | A machine disappears mid-job: continue elsewhere from the last pushed commit. | With `on_loss: "continue"`, the loss is confirmed, a new machine starts from the checkpoint, and the worker is told what happened. | part: by hand with `cloud_agent_recover` |
-| C5 | A model has no key or is refused at start: use the fallback. | Profile `fallback`. | built |
-| C6 | A model provider fails during the job: continue on the fallback model. | After the normal retries, the job continues on the next profile from the last pushed commit. | gap |
-| C7 | Nothing can run the job: say so and say how to fix it. | One message with each provider's reason and an exact next step. | built |
+| B1 | I list the providers I allow, in order; a provider that cannot do the job is skipped. | `CLOUDY_CLOUD_PROVIDERS`; capabilities filter first. | built |
+| B2 | A provider refuses a machine: use the next. | Capacity, quota, rate limit, missing key. | built |
+| B3 | A provider is down: use the next. | A request that provably never reached the provider (name lookup failed, connection refused) moves on. A timeout after sending is still reconciled first. | gap |
+| B4 | A machine starts but its secrets are never applied: use another. | Once its deletion is confirmed, one replacement is tried: the next provider, or the same one if it is the only one. A missing secret or a refused token is not retried. | gap |
+| B5 | A machine disappears mid-job: continue from what was pushed. | With `on_loss: "continue"`, at most once per job, also in the first turn and with one provider. The replacement starts from the branch tip on origin, or the original start if nothing was pushed, and is told that later actions may already have happened and must be checked first. | part |
+| B6 | The loss cannot be confirmed: tell me what is safe. | The result says `unknown, not retried`, names the last commit on origin, and gives the exact call that starts a copy on a new branch. | gap |
+| B7 | A model fails during the job: continue on the fallback. | After the normal retries, a fallback with the same agent, key and host continues on the same machine, files and conversation. Any other fallback stops the turn and keeps the machine. | gap |
 
-### Know what it costs and how well it works
+### Know what happened and what it cost
 | # | Story | Done when | State |
 |---|---|---|---|
-| D1 | As a user, I see what a job cost. | The result gives machine time and price, and model cost where the agent reports it; unknown is shown as unknown. | gap (model cost only) |
-| D2 | As a user, I compare providers on my own jobs. | `cloudycloud stats` shows, per provider, jobs, start success, median start time and cost, with sample sizes. | gap |
-| D3 | As a user, my job history stays on my computer. | Records are local, private to the user, and hold no prompts, keys, repo names or output. | gap |
-| D4 | As a user, I cap what a job may use. | A per-job time limit deletes the machine. | part: one global limit |
+| C1 | I see where a job ran and why. | Result fields for provider, agent, model, providers skipped and tried, and reasons. | part |
+| C2 | I see what a job cost. | Estimated machine cost so far, and model cost over every turn where the agent reports it. Unknown prints as `unknown`. | part |
+| C3 | Next week, or from a new session, I can see every job. | `cloudycloud jobs --since 7d` lists repo, provider, outcome, reason, branch, duration and cost, with totals and per-provider success, start time and sample size. `cloud_agent_result` answers for a job from an ended session. | gap |
+| C4 | My history stays on my computer. | The job file is private to the user and holds no prompt, reply, key or command output. | gap |
 
-### Trust
+### Stay in control
 | # | Story | Done when | State |
 |---|---|---|---|
-| E1 | A retry never runs the same job twice at once. | No replacement starts until the first machine is confirmed gone. | built; must hold for C2, C4 and C6 |
-| E2 | Failover never weakens a rule the job was given. | Secret handling, network limits, size and machine kind carry over or the job stops. | built; must hold for C2, C4 and C6 |
-| E3 | Stop means stop. | Stopping during any retry, check round or move leaves no machine behind. | built; must hold for new paths |
+| D1 | I add a second provider without losing the first. | `cloudycloud providers add NAME` refuses a pair that cannot be combined and says why, saves a compatible pair in order, and `cloudycloud providers` lists them with key and credential mode. | gap |
+| D2 | My second hosted provider keeps my keys off its machines too. | E2B inserts keys at its network proxy; no key value is in the machine's environment, files or commands. | gap |
+| D3 | I prefer the cheapest provider. | `CLOUDY_CLOUD_ROUTE=cheapest` reorders providers after rule 2 has been applied. One with no known price stays after the priced ones, in the user's order. | gap |
+| D4 | I cap a job. | `max_minutes` ends the worker's turn early enough to push, then the machine is deleted. | gap |
+| D5 | I cap everything at once. | `CLOUDY_CLOUD_MAX_MACHINES` limits this session's machines, replacements included; more jobs wait. | gap |
+| D6 | An idle worker with unsaved work is not thrown away. | Before an idle stop, tracked edits are saved to a rescue branch; if that fails, the machine is kept until its deadline. | gap |
+
+## Not in this version
+
+- **Ranking by speed or reliability, and moving a failing provider down the order.** The job file collects the data first.
+- **Jobs that outlive a plain session.** Closing one deletes its machines. Named sessions (`mcp-server --session NAME`) keep
+  jobs running today.
+- **Spend caps in money.** Providers bill differently and model cost is not always known. D4 and D5 bound machine time.
+- **A fallback model with another key or agent mid-job.** Keys and allowed hosts are fixed when the machine is created.
+- **Hosted accounts and one bill.**
+
+## Design
+
+| Part | Where | Stories |
+|---|---|---|
+| Placement | `src/create-routing.mjs`, `place()` in `src/run-subagent.mjs`, `src/providers/instabox.mjs` | A2, B3, B4, C1, D3, D5 |
+| Check and repair | new `src/check.mjs`, called from `work()` | A3, A4 |
+| Job file | new `src/jobs.mjs`, `cloudycloud jobs` | A5, C2, C3, C4 |
+| Keys at E2B's proxy | `src/providers/e2b.mjs`, `credentialsFor()` | D2 |
+| Provider commands | new `src/providers-cli.mjs` | D1 |
+| Continue after a loss | `src/recovery.mjs`, `work()` | B5, B6, B7, D4, D6 |
