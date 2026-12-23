@@ -9,6 +9,8 @@ import { confirmOriginalGone } from './recovery.mjs';
 const boundedGit = async (cwd, ...args) => (await promisify(execFile)('git', args, { cwd, maxBuffer: 1 << 20, timeout: 60_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })).stdout.trim();
 
 export const MIN_LEFT_MS = 2 * 60_000; // less than this left of the turn or the machine time: no replacement
+// A provider can keep listing a machine while it deletes it, so an unconfirmed loss is looked at again for up to 2 minutes.
+const CONFIRM_TRIES = 24, CONFIRM_WAIT_MS = 5000;
 const short = (sha) => sha.slice(0, 7);
 
 // True when a turn result says that the machine is gone or could not be reached. A turn the user cancelled is left alone.
@@ -33,9 +35,13 @@ async function originTip(a, git) {
 
 // Returns { gone, reason, tip, machine, provider } plus `from` { sha, pushed } when a replacement may start, or `refused` when
 // the caller asked for one and it may not. The tip is read after the loss is confirmed, so the lost worker cannot move it.
-export async function assessLoss(a, { provider, owner, deadline, git = boundedGit, now = Date.now }) {
+export async function assessLoss(a, { provider, owner, deadline, git = boundedGit, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), halted = () => false }) {
   const machine = String(a.sandbox.id);
-  const state = await confirmOriginalGone({ id: a.id, machine, owner }, provider);
+  let state = await confirmOriginalGone({ id: a.id, machine, owner }, provider);
+  for (let n = 0; !state.ok && a.onLoss === 'continue' && !a.continued && n < CONFIRM_TRIES && !halted(); n++) {
+    await sleep(CONFIRM_WAIT_MS);
+    if (!halted()) state = await confirmOriginalGone({ id: a.id, machine, owner }, provider);
+  }
   if (state.ok && a.onLoss !== 'continue') return { gone: true }; // reported as before, without asking origin
   const tip = await originTip(a, git);
   const loss = { gone: state.ok, reason: state.reason, tip, machine, provider: provider.name };

@@ -66,7 +66,7 @@ async function setup(turns, { names = ['a'], env = {}, caps = {} } = {}) {
   });
   const envs = { ANTHROPIC_API_KEY: 'sk-test-secret-123', GH_TOKEN: 'ghp_secret', CLOUDY_CLOUD_PROXY_SECRETS: 'ANTHROPIC_API_KEY', CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json', CLOUDY_CLOUD_MCP: '/nonexistent-mcp.json', CLOUDY_CLOUD_RECOVERY: join(state, 'recovery'), CLOUDY_CLOUD_JOBS: join(state, 'jobs'), ...env };
   x.events = [];
-  x.deps = { provider: x.providers[0], providers: x.providers, open: new Map(), tasks: new Map(), cwd: repo, owner: 'owner-1', env: envs, jobs: createJobs(envs, { owner: 'owner-1' }), events: (e) => x.events.push(e), queue: createStartQueue({ sleep: async () => {}, quotaRetryMs: 1, quotaGiveUpMs: 0 }), autofixPollMs: 5, autofixGraceMs: 20 };
+  x.deps = { provider: x.providers[0], providers: x.providers, open: new Map(), tasks: new Map(), cwd: repo, owner: 'owner-1', env: envs, jobs: createJobs(envs, { owner: 'owner-1' }), events: (e) => x.events.push(e), queue: createStartQueue({ sleep: async () => {}, quotaRetryMs: 1, quotaGiveUpMs: 0 }), autofixPollMs: 5, autofixGraceMs: 20, sleep: async () => { x.slept = (x.slept ?? 0) + 1; await x.onSleep?.(x.slept); } };
   x.start = async (args = {}) => text(await runSubagent({ description: 'd', prompt: 'build it', ...args }, x.deps)).match(/agent_id: ([0-9a-f]{8})/)[1];
   x.wait = async (id) => { await waitAgents({ agent_ids: [id], timeout_seconds: 60 }, x.deps); return x.deps.open.get(id); };
   x.go = async (args) => { const id = await x.start(args); const a = await x.wait(id); return { id, a, result: a.result.text }; };
@@ -214,6 +214,15 @@ test('an unconfirmed loss is unknown, not retried, and the given call starts a c
       assert.equal(await x.tip(id), tip);
     }
   }
+});
+
+test('a machine that is still listed while its provider deletes it is looked at again, then continued', async () => {
+  const x = await setup([{ run: PUSH('one'), lose: 'unreachable' }, { run: PUSH('two') }]);
+  x.onSleep = (n) => { if (n === 3) x.providers[0].machines.delete(x.boxes[0].id); };
+  const { a } = await x.go(CONTINUE);
+  assert.equal(x.creates.length, 2);
+  assert.equal(x.slept, 3);
+  assert.equal(a.result.error, false);
 });
 
 test('an unreachable machine that is still listed is unknown; one that is confirmed gone is continued', async () => {

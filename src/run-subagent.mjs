@@ -1448,7 +1448,7 @@ async function attempt(a, message, first, ctx, t, deadline) {
 async function settleLoss(a, message, first, ctx, t, r) {
   const halted = () => a.cancelled || a.stopPending || a.status === 'stopped' || t.cancelled || t.status !== 'working';
   const deadline = t.deadline ?? a.workUntil; // of the worker run that was lost; when none was running, as during the check, only a job cap limits it
-  const loss = await assessLoss(a, { provider: a.provider ?? ctx.provider, owner: ctx.owner, deadline });
+  const loss = await assessLoss(a, { provider: a.provider ?? ctx.provider, owner: ctx.owner, deadline, sleep: ctx.sleep, halted });
   if (halted()) return { ...r, cancelled: true };
   if (loss.gone && a.onLoss !== 'continue') return r;
   const report = () => lossText(a, loss, first ? undefined : message);
