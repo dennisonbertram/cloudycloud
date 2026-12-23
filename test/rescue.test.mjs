@@ -6,6 +6,7 @@ import { buildServer } from '../src/mcp.mjs';
 import { createJobs } from '../src/jobs.mjs';
 import { saveWork } from '../src/rescue.mjs';
 import { main as branches } from '../src/branches.mjs';
+import { stopAgents } from '../src/run-subagent.mjs';
 import { fixture, text, tick, until, sh, COMMIT } from './worker-fixture.mjs';
 
 const isSave = (cmd) => cmd.includes('RESCUE_SAVED');
@@ -203,4 +204,19 @@ test('the saved note survives between tool calls of a real server', async () => 
   const id = (await call('cloud_agent', { prompt: 'echo edited > a.txt', description: 'd' })).structuredContent.agent_id;
   assert.ok(await until(async () => (await rescueOf(x)).length && !x.deps.open.has(id)));
   assert.match(text(await call('cloud_agent_list', {})), /-rescue-/);
+});
+
+test('a tag fetched from origin does not block the stop after a run; a tag that exists only on the machine does', async () => {
+  for (const [prompt, stopped] of [
+    ['git push -q origin HEAD:refs/tags/v1 && git fetch -q origin refs/tags/v1:refs/tags/v1', true],
+    ['git tag local-only', false],
+  ]) {
+    const x = await fixture();
+    const id = await x.start({ prompt });
+    await x.wait(id);
+    const turn = x.deps.open.get(id).turn.id;
+    const r = await stopAgents({ agent_ids: [id], expected_turn_id: turn, expected_status: 'idle' }, x.deps);
+    assert.equal(x.provider.machines.size, stopped ? 0 : 1, text(r));
+    if (!stopped) assert.match(JSON.stringify(r.structuredContent), /local ref refs\/tags\/local-only/);
+  }
 });

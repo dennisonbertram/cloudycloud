@@ -88,6 +88,7 @@
 <li><strong>Several providers.</strong> <code>cloudycloud providers</code>, <code>providers add NAME</code> and <code>providers rm NAME</code> manage the ordered list and refuse pairs that handle keys differently. <code>CLOUDY_CLOUD_ROUTE=cheapest</code> tries the lowest known hourly price first. Results have a <code>route</code> field that says where a job ran, what was skipped or tried, and why.</li>
 <li><strong>E2B with keys at its proxy (experimental).</strong> With <code>CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes</code>, E2B sandboxes hold placeholders and E2B's network proxy adds each key to requests for its own host, so E2B can be listed after Instabox.</li>
 <li>A "not found" answer from a command no longer deletes a worker's machine by itself. The provider's listing and a new connection must confirm that the machine is gone.</li>
+<li>A run whose worker ran <code>git fetch</code> no longer ends as failed with its machine left running: tags that origin also has do not count as unsaved work.</li>
 </ul>
 
 <h2 id="v0-7-5">0.7.5 — 2026-12-22</h2>

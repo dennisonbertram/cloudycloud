@@ -2262,10 +2262,20 @@ async function recheckWorkspace(a, ctx) {
     if (ignAt < 0) return { safe: false, detail: 'the workspace probe did not finish (its ignored-file listing is missing)', check };
     const ignored = out.slice(ignAt).split('\n').filter((l) => l.startsWith('!! ')).map((l) => l.slice(3)).filter((p) => !a.checkMade?.has(p)); // ignored output the check made is not work
     const worktrees = out.slice(0, markerAt).split('\n').filter((l) => l.startsWith('worktree ')).length;
+    let refs = out.slice(markerAt + '\n--CC-REFS--\n'.length, ignAt).split('\n').filter((l) => l && !l.startsWith('refs/remotes/') && l !== `refs/heads/${a.branch}`);
+    if (refs.some((l) => l.startsWith('refs/tags/'))) {
+      // A plain `git fetch` brings origin's tags along. A tag that origin has on the same object is not local work.
+      const tags = String((await a.sandbox.commands.run(
+        `git for-each-ref --format='%(objectname)%09%(refname)' refs/tags && printf '\\n--CC-ORIGIN--\\n' && git ls-remote --tags --refs origin`,
+        { cwd: `${a.home}/repo`, timeoutMs: SETUP_MS },
+      )).stdout ?? '').split('\n--CC-ORIGIN--\n').map((x) => new Set(x.split('\n').filter(Boolean)));
+      const same = new Set([...tags[0]].filter((l) => tags[1]?.has(l)).map((l) => l.split('\t')[1]));
+      refs = refs.filter((l) => !same.has(l));
+    }
     extra = [
       ...(worktrees !== 1 ? [worktrees > 1 ? 'a linked worktree' : 'an unreadable worktree list'] : []),
       ...(ignored.length ? [`Git-ignored files ${ignored.slice(0, 20).join(', ')}`] : []),
-      ...out.slice(markerAt + '\n--CC-REFS--\n'.length, ignAt).split('\n').filter((l) => l && !l.startsWith('refs/remotes/') && l !== `refs/heads/${a.branch}`).map((l) => `local ref ${l}`),
+      ...refs.map((l) => `local ref ${l}`),
     ];
   } catch (e) {
     return { safe: false, detail: `the workspace could not be fully inspected (${ctx.scrub(e?.message)})`, check };

@@ -13,7 +13,7 @@ Proven live on Instabox on 2026-12-23, checked by the lead agent:
 - **Time cap.** `--max-minutes 15` and `20` set the machine's deletion time to 15 and 20 minutes after its creation started. Reaching the cap was not run live.
 - **Job history.** `cloudycloud jobs` listed these jobs with provider, outcome, duration, starts and cost.
 
-The first live run of the lost-machine case failed safely: Instabox still lists a machine while it deletes it, so the loss was reported as unconfirmed. The loss is now checked for up to 2 minutes.
+The first live run of the lost-machine case failed safely: Instabox still lists a machine while it deletes it, so the loss was reported as unconfirmed. The loss is now checked for up to 2 minutes. In the second run the job passed, but `run` reported a failure and kept the machine, because the worker had fetched the repository's tags. Tags that origin also has are now ignored; a test covers this, and it was not run live again.
 
 Not run live: E2B with keys at its proxy, a move to a second provider, the model fallback during a job, the rescue branch, `request_id` and `CLOUDY_CLOUD_MAX_MACHINES`.
 
