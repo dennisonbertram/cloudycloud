@@ -157,8 +157,6 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
       };
       const note = () => {
         r.base_sha = SHA.test(a.sha ?? '') ? a.sha : r.base_sha;
-        const c = a.check;
-        if (c && ['passed', 'failed', 'not_run'].includes(c.status)) r.check = { status: c.status, sha: SHA.test(c.sha ?? '') ? c.sha : null, rounds: n(c.rounds) ? c.rounds : 0 };
         save(r);
       };
       const deleted = safe(() => { if (r.started !== null && r.deleted === null) { r.deleted = now(); note(); } });
@@ -195,6 +193,9 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
           r.reason = result.cancelled ? 'cancelled' : result.gone ? 'machine_gone' : result.error ? r.reason ?? 'turn_failed' : null;
           r.ended = now();
           if (SHA.test(result.checkpointSha ?? '')) r.pushed_sha = result.checkpointSha;
+          // Only the outcome: a.check and result.check.command hold the command, which is never written.
+          const c = result.check;
+          if (c && ['passed', 'failed', 'not_run'].includes(c.status)) r.check = { status: c.status, sha: SHA.test(c.sha ?? '') ? c.sha : null, rounds: n(c.rounds) ? c.rounds : 0 };
           if (result.gone) deleted();
           note();
         }),

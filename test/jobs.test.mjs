@@ -127,3 +127,27 @@ test('pruning keeps the newest records and never an open job', async () => {
   track(open, '44444444');
   assert.deepEqual(open.list().map((r) => r.id), ['44444444', '33333333', '11111111']);
 });
+
+test('the check outcome is recorded from the turn result, without the command or its output', async () => {
+  const f = await setup(), deps = f.server();
+  const id = f.idOf(await f.start(deps, { prompt: 'EDIT', check: 'echo SEED""OUTPUT; grep -q SEEDCHECK a.txt || test -f a.txt', check_rounds: 0 }));
+  await f.wait(deps, id);
+  const { check } = deps.open.get(id).result;
+  assert.equal(check.status, 'passed');
+  assert.deepEqual(deps.jobs.read(id).check, { status: 'passed', sha: check.sha, rounds: 0 });
+  await f.stop(deps, id);
+  for (const file of await files(f.dir)) {
+    const body = await readFile(file, 'utf8');
+    for (const seed of ['SEEDCHECK', 'SEEDOUTPUT', 'SEED""OUTPUT', 'a.txt']) assert.ok(!body.includes(seed), `${seed} in ${file}`);
+  }
+  assert.match(text(await resultAgent({ agent_id: id }, f.server('owner2'))), new RegExp(`check: passed at ${check.sha}, 0 rounds`));
+});
+
+test('a failed check is recorded as failed', async () => {
+  const f = await setup(), deps = f.server();
+  const id = f.idOf(await f.start(deps, { prompt: 'EDIT', check: 'exit 1', check_rounds: 0 }));
+  await f.wait(deps, id);
+  const { check } = deps.open.get(id).result;
+  assert.deepEqual(deps.jobs.read(id).check, { status: 'failed', sha: check.sha, rounds: 0 });
+  await f.stop(deps, id);
+});
