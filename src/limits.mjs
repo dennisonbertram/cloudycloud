@@ -107,7 +107,7 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
     waiting.push({ a, grant, reject, t0: now() }); if (pumping) wake?.(); pump();
   });
   const nap = (a, ms) => new Promise((resolve, reject) => {
-    sleeping.set(a, () => reject(new Error('cancelled')));
+    sleeping.set(a, (e) => reject(e ?? new Error('cancelled')));
     sleep(ms).then(resolve, reject);
   }).finally(() => sleeping.delete(a));
   // Agents ahead of a in line; undefined when a is not waiting for a slot (it is retrying later or running).
@@ -118,6 +118,12 @@ export function createStartQueue({ perMin = 25, now = Date.now, sleep = realSlee
     const i = waiting.findIndex((e) => e.a === a);
     if (i >= 0) { waiting.splice(i, 1)[0].reject(new Error('cancelled')); reasons.delete(a); wake?.(); }
     sleeping.get(a)?.();
+  };
+  // Ends a wait without cancelling the agent. A create that is already running is left alone.
+  q.expire = (a, error) => {
+    const i = waiting.findIndex((e) => e.a === a);
+    if (i >= 0) { waiting.splice(i, 1)[0].reject(error); reasons.delete(a); delete a.queueNote; wake?.(); }
+    sleeping.get(a)?.(error);
   };
   q.create = async (a, fn) => {
     let tries = 0, quotaSince;

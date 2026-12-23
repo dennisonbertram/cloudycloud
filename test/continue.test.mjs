@@ -12,7 +12,7 @@ import { createFakeProvider, setGithub } from './fake-provider.mjs';
 import { createStartQueue } from '../src/limits.mjs';
 import { createJobs } from '../src/jobs.mjs';
 import { readCheckpoint, recoverFromCheckpoint, saveCheckpoint } from '../src/recovery.mjs';
-import { cancelTask, listAgents, messageAgent, resultAgent, runSubagent, stopAgents, waitAgents } from '../src/run-subagent.mjs';
+import { cancelTask, listAgents, messageAgent, recoverAgent, resultAgent, runSubagent, stopAgents, waitAgents } from '../src/run-subagent.mjs';
 
 const exec = promisify(execFile);
 const sh = (cwd, cmd) => exec('sh', ['-c', cmd], { cwd }).then((r) => r.stdout.trim());
@@ -138,6 +138,39 @@ test('max_minutes keeps counting over a continuation: the time of the lost machi
     assert.equal(a.capShort, false, 'the end is the cap, not a short machine lifetime');
     await stopAgents({ agent_ids: [a.id] }, x.deps);
   } finally { Date.now = real; }
+});
+
+test('a recovery after the job was closed keeps the time cap and on_loss, and says that no check runs', async () => {
+  const real = Date.now;
+  let offset = 0;
+  Date.now = () => real() + offset;
+  try {
+    const x = await setup([{ run: PUSH('one') }, { run: PUSH('two') }], { names: ['a', 'b'] });
+    const { id } = await x.go({ ...CONTINUE, max_minutes: 60, check: 'true' });
+    offset = 20 * 60_000;
+    await stopAgents({ agent_ids: [id] }, x.deps);
+    assert.equal(x.deps.open.has(id), false);
+    assert.match(text(await recoverAgent({ agent_id: id, provider: 'b', message: 'go on' }, x.deps)), /check command of the job was not saved/);
+    const a = await x.wait(id);
+    const ttl = x.creates[1].opts.ttlSeconds;
+    assert.ok(ttl <= 40 * 60 && ttl > 39 * 60, `40 minutes were left: ${ttl}`);
+    assert.equal(a.maxMinutes, 60);
+    assert.equal(a.onLoss, 'continue');
+    await stopAgents({ agent_ids: [id] }, x.deps);
+    offset = 55 * 60_000;
+    const late = await recoverAgent({ agent_id: id, provider: 'a', message: 'go on' }, x.deps);
+    assert.equal(late.isError, true);
+    assert.match(text(late), /used up its 60-minute cap/);
+  } finally { Date.now = real; }
+});
+
+test('without on_loss, a machine that is unreachable and then confirmed gone is reported lost, not retained', async () => {
+  const x = await setup([{ before: (box) => x.providers[0].machines.delete(box.id), lose: 'unreachable' }]);
+  const { id, a, result } = await x.go();
+  assert.equal(a.status, 'failed');
+  assert.match(result, /confirmed gone: a no longer lists it/);
+  assert.equal(x.deps.jobs.read(id).outcome, 'lost');
+  assert.equal(x.creates.length, 1);
 });
 
 test('the machine cost covers both machines', async () => {

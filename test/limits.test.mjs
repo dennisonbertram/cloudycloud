@@ -263,3 +263,15 @@ test('a refusal after the machine was created and deleted is not retried as a st
   await assert.rejects(q.create({}, async () => { n++; throw Object.assign(new Error('PATCH returned HTTP 429, code rate_limited'), { cleaned: true }); }), /HTTP 429/);
   assert.equal(n, 1);
 });
+
+test('expire ends a wait for a machine slot with its own error and does not cancel the agent', async () => {
+  const q = createStartQueue({ sessionMax: () => 1, sessionCount: () => 1 });
+  const a = {};
+  const waiting = q.create(a, async () => assert.fail('must not start'));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(q.ahead(a), 0);
+  q.expire(a, new Error('too late'));
+  await assert.rejects(waiting, /too late/);
+  assert.equal(a.cancelled, undefined);
+  assert.equal(q.ahead(a), undefined);
+});

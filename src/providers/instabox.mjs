@@ -34,10 +34,20 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
   // The fields errorScreen renders are our authored words only; transport and HTTP body text is diagnostic
   // detail — server text can carry a forged label line, so it never goes into short/reason/next (#185).
   const fields = (d, extra = {}) => ({ local: true, short: 'The GH_TOKEN Instabox secret could not be attached to the sandbox.', next: 'create it as described in https://github.com/dennisonbertram/cloudycloud/blob/HEAD/docs/RUNBOOK.md, step 2.4', ...extra, details: [d, ...extra.details ?? []] });
+  const deadline = Date.now() + timeoutMs;
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const call = async (method, body) => {
-    const res = await fetchFn(url, {
+    const send = () => fetchFn(url, {
       method, headers: { 'X-API-Key': apiKey, ...(body && { 'Content-Type': 'application/json' }) }, body,
     }).catch((e) => { const m = String(e?.message ?? '').replaceAll('\n', ' '); throw Object.assign(new Error(`${SECRET_HELP} (${method}: ${m})`), fields(`${method}: ${m}`)); });
+    let res = await send();
+    // The account's request limit, reached when many workers start together. The machine is fine, so wait instead of losing it.
+    for (let n = 1; res.status === 429 && Date.now() < deadline; n++) {
+      const after = Number(res.headers?.get?.('retry-after')) * 1000;
+      await nap(Math.min(after > 0 ? after : pollMs * 2 ** Math.min(n, 4), 30_000, Math.max(0, deadline - Date.now())));
+      signal?.throwIfAborted();
+      res = await send();
+    }
     if (!res.ok) {
       const t = await res.text().catch(() => '');
       let j = {};
@@ -55,7 +65,7 @@ export async function attachSecrets(id, apiKey, fetchFn, names = [], { pollMs = 
   };
   await call('PATCH', JSON.stringify({ secrets: [...(includeGithubToken ? ['GH_TOKEN'] : []), ...names] }));
   const applied = (x) => x?.appliedRevision >= x?.revision;
-  for (const deadline = Date.now() + timeoutMs; ; await new Promise((r) => setTimeout(r, pollMs))) {
+  for (; ; await nap(pollMs)) {
     signal?.throwIfAborted(); // a stopped worker must not hold its machine for the rest of the wait
     const d = await (await call('GET')).json().catch(() => ({}));
     if (applied(d.proxy) && applied(d.guest)) return;

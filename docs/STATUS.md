@@ -2,6 +2,21 @@
 
 This file combines historical live evidence with current release-candidate behavior. Each live result keeps its original date. It does not claim that the complete 0.7.0 integration has been run across all providers and agents. **"Proven live"** means a behavior was run against real infrastructure and its result was checked, not taken from an agent's reply.
 
+## 0.8.0: jobs that finish
+
+[ROUTER.md](ROUTER.md) lists the 23 stories and the rules they keep. All are built and covered by tests with fake providers.
+
+Proven live on Instabox on 2026-12-23, checked by the lead agent:
+
+- **Check and repair.** A worker pushed a commit that failed `--check`. The failure went back to the same worker, which pushed a fix, and the result said passed for that second commit after 1 round.
+- **Continue after a lost machine.** A worker pushed one commit, then its machine was deleted during the turn. The job continued on a new machine from that commit, finished, and passed its check on the same branch. The new machine kept the first one's deletion time.
+- **Time cap.** `--max-minutes 15` and `20` set the machine's deletion time to 15 and 20 minutes after its creation started. Reaching the cap was not run live.
+- **Job history.** `cloudycloud jobs` listed these jobs with provider, outcome, duration, starts and cost.
+
+The first live run of the lost-machine case failed safely: Instabox still lists a machine while it deletes it, so the loss was reported as unconfirmed. The loss is now checked for up to 2 minutes.
+
+Not run live: E2B with keys at its proxy, a move to a second provider, the model fallback during a job, the rescue branch, `request_id` and `CLOUDY_CLOUD_MAX_MACHINES`.
+
 ## 0.7.0 release-candidate additions
 
 - **Saved Claude sign-ins.** Each browser sign-in on a coordinator is saved on the laptop (`~/.config/cloudy-cloud/accounts`, files mode 600, only the `claudeAiOauth` sign-in) and leased to one coordinator at a time; new coordinators start already signed in. A second sign-in to the same Claude account is kept as `<email>-2`, `-3`, ..., so a user signs in once per coordinator running at the same time. Sign-ins of one account share its usage limit. `accounts ls|rm|sync` and `--account LABEL`; the newest credential is copied back on stop, ls, status, attach and by `accounts sync --watch`.

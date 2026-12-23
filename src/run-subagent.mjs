@@ -1002,6 +1002,9 @@ async function setup(a, ctx) {
       error.tried = allTried();
       throw error;
     };
+    // A replacement may wait for a free machine only as long as it may still start.
+    const wait = a.continueLimits ? a.continueLimits.startBy - Date.now() : Infinity;
+    const expiry = Number.isFinite(wait) ? setTimeout(() => ctx.queue.expire?.(a, tooLate()), Math.max(0, wait)) : undefined;
     try {
       a.onQueueGrant = (ms) => addStartupTiming(a, 'queue_wait', ms);
       a.sandbox = await ctx.queue.create(a, async () => {
@@ -1013,7 +1016,7 @@ async function setup(a, ctx) {
     } catch (error) {
       if (a.cancelled) throw new Error('cancelled');
       throw error;
-    } finally { delete a.onQueueGrant; }
+    } finally { clearTimeout(expiry); delete a.onQueueGrant; }
     if (a.cancelled) throw new Error('cancelled'); // stop owns deletion once this setup settles
     if (a.sandbox.deleteAt) a.deleteAt = a.sandbox.deleteAt; // the deadline the provider accepted beats the requested one
     startCap(a);
@@ -1387,7 +1390,8 @@ function autofix(a, ctx, t) {
 // The verified origin tip a recovery rebuilds from; written after every confirmed push, including the
 // conditional-stop recheck (which can push a commit the turn result did not know about).
 async function saveWorkerCheckpoint(a, ctx, checkpointSha) {
-  a.recoveryRecord = await saveCheckpoint(ctx.env, checkpointRecord({ id: a.id, branch: a.branch, workspace: a.root, workspaceRel: a.workspaceRel, turnSequence: a.turns, origin: a.origin, harness: harnessOf(a), profile: a.profile?.name, model: a.profile?.model ?? a.model ?? '', machineKind: a.kind?.label ?? 'linux', size: a.size?.label, egress: a.egressPolicy ?? [], checkpointSha, provider: (a.provider ?? ctx.provider).name, machine: a.sandbox?.id, owner: ctx.owner, keysOffMachine: a.keysOffMachine }));
+  a.recoveryRecord = await saveCheckpoint(ctx.env, checkpointRecord({ id: a.id, branch: a.branch, workspace: a.root, workspaceRel: a.workspaceRel, turnSequence: a.turns, origin: a.origin, harness: harnessOf(a), profile: a.profile?.name, model: a.profile?.model ?? a.model ?? '', machineKind: a.kind?.label ?? 'linux', size: a.size?.label, egress: a.egressPolicy ?? [], checkpointSha, provider: (a.provider ?? ctx.provider).name, machine: a.sandbox?.id, owner: ctx.owner, keysOffMachine: a.keysOffMachine,
+    ...(a.maxMinutes && { maxMinutes: a.maxMinutes, capStartedAt: (a.capFrom ?? Date.now()) - (a.capUsedMs ?? 0) }), onLoss: a.continued ? undefined : a.onLoss, checked: Boolean(a.check) }));
 }
 
 // The check of cloud_agent's `check` argument, run on the worker's machine (src/check.mjs).
@@ -1450,7 +1454,11 @@ async function settleLoss(a, message, first, ctx, t, r) {
   const deadline = t.deadline ?? a.workUntil; // of the worker run that was lost; when none was running, as during the check, only a job cap limits it
   const loss = await assessLoss(a, { provider: a.provider ?? ctx.provider, owner: ctx.owner, deadline, sleep: ctx.sleep, halted });
   if (halted()) return { ...r, cancelled: true };
-  if (loss.gone && a.onLoss !== 'continue') return r;
+  if (loss.gone && a.onLoss !== 'continue') {
+    if (r.gone) return r;
+    return { ...r, error: true, gone: true, unreachable: undefined, preserve_worker: false, workspace_dirty: null, pushOnly: false, retryableTransport: false, uncertainExecution: false,
+      text: `The machine of this job is confirmed gone: ${loss.provider} no longer lists it. Only work that was pushed to ${a.branch} is left.\n${r.text}` };
+  }
   const report = () => lossText(a, loss, first ? undefined : message);
   if (!loss.gone) {
     return { ...r, error: true, gone: false, unconfirmed: true, uncertainExecution: true, preserve_worker: true, workspace_dirty: null, push_status: 'unknown',
@@ -1507,8 +1515,10 @@ async function settleLoss(a, message, first, ctx, t, r) {
 }
 
 // A replacement gets only the time the lost machine and turn had left.
+const TOO_LATE = 'No replacement machine was ready before the time limit of the job, and a replacement does not extend it.';
+const tooLate = () => Object.assign(new Error(TOO_LATE), { guideText: TOO_LATE });
 function notTooLate(a) {
-  if (a.continueLimits && Date.now() > a.continueLimits.startBy) throw Object.assign(new Error('No replacement machine was ready before the time limit of the job, and a replacement does not extend it.'), { guideText: 'No replacement machine was ready before the time limit of the job, and a replacement does not extend it.' });
+  if (a.continueLimits && Date.now() > a.continueLimits.startBy) throw tooLate();
 }
 
 // Background job for one turn. Never throws; records the outcome and wakes waiters.
@@ -1936,7 +1946,7 @@ export async function runSubagent(args, deps) {
     allowList = egressHosts(profile, mcp, ctx.env, egress.list);
   }
   if (explainOnly) {
-    const problems = new Map(cands.map((p) => [p, credentialProblem(p, { profile, role }, ctx.env)]));
+    const problems = new Map(cands.map((p) => [p, credentialProblem(p, { profile, role, mcp }, ctx.env)]));
     if ((why = narrow((p) => !problems.get(p), (p) => problems.get(p)))) return fail(why, /Next step:/.test(why));
     if (!unknownChecks.some((check) => check.includes('provider plan'))) unknownChecks.push('provider capacity and machine creation acceptance');
     if (args.preflight !== false && profile && cands.some((p) => !p.caps?.localSecrets)) unknownChecks.push('model preflight outcome');
@@ -1954,7 +1964,7 @@ export async function runSubagent(args, deps) {
   if (ctx.open.has(id)) return fail(`Agent ${id} is already open in this session.`);
   if (count.started >= maxAgents) return fail(`This session has already started ${count.started} agents, the limit (CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION is ${maxAgents}). Stop idle agents or raise the limit.`);
   const carried = { maxMinutes: cap.minutes };
-  if (!carryCap(carried, deps.recoveryPreviousAgent)) return fail(`Agent ${id} has used up its ${carried.maxMinutes}-minute cap (max_minutes), so it was not started again.\nNext step: call cloud_agent with base "${recovery.branch}" and a new max_minutes.`, true);
+  if (!carryCap(carried, deps.recoveryPreviousAgent ?? (recovery?.recoveryRecord && { maxMinutes: recovery.recoveryRecord.maxMinutes, capFrom: recovery.recoveryRecord.capStartedAt }))) return fail(`Agent ${id} has used up its ${carried.maxMinutes}-minute cap (max_minutes), so it was not started again.\nNext step: call cloud_agent with base "${recovery.branch}" and a new max_minutes.`, true);
   // No await between this claim and the registration below: the claim is what makes a second call start nothing.
   let claim;
   if (requestId !== undefined) {
@@ -2023,7 +2033,7 @@ export async function recoverAgent(args, deps) {
     startRecovery: async (r, provider, control) => {
       if (control.previous) deps.open?.delete(r.id);
       const candidates = control.automatic ? provider : [provider];
-      const started = await runSubagent({ prompt: r.prompt, description: r.description, role: 'worker', profile: r.profile, model: r.model, base: r.base, machine: r.machine, size: r.size, workspace: r.workspace || undefined, fallback: [], ...control.previous?.checkArgs }, {
+      const started = await runSubagent({ prompt: r.prompt, description: r.description, role: 'worker', profile: r.profile, model: r.model, base: r.base, machine: r.machine, size: r.size, workspace: r.workspace || undefined, fallback: [], ...control.previous?.checkArgs, on_loss: r.recoveryRecord?.onLoss }, {
         ...deps,
         provider: candidates[0],
         providers: candidates,

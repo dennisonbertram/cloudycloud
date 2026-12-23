@@ -67,6 +67,9 @@ State is what the code did before this work: **built**, **part** or **gap**. All
 - **Spend caps in money.** Providers bill differently and model cost is not always known. D4 and D5 bound machine time.
 - **A fallback model with another key or agent mid-job.** Keys and allowed hosts are fixed when the machine is created.
 - **Hosted accounts and one bill.**
+- **Saving stashes, or commits on other local branches of the worker's machine,** before an idle or capped stop. Commits on the job's
+  branch are pushed, edits to tracked files go to a rescue branch, and untracked files are named in the result.
+- **Counting `cloud_exec` machines, or the workers of a cloud coordinator, toward `CLOUDY_CLOUD_MAX_MACHINES`.**
 
 ## Design
 

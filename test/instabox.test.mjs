@@ -236,6 +236,15 @@ test('the default secrets wait outlasts a slow proxy and gives up after 3 minute
   assert.ok(stuck.elapsed >= 180_000 && stuck.elapsed < 190_000, `gave up after ${stuck.elapsed} ms`);
 });
 
+test('a request limit while the secrets are attached is waited out on the same machine', async () => {
+  const seen = [];
+  const answers = [429, 200, 429, 429, 200];
+  const f = async (_url, init) => { seen.push(init.method); return answers.shift() === 429 ? new Response('{"code":"rate_limited"}', { status: 429 }) : Response.json(applied); };
+  await attachSecrets('m-123', KEY, f, [], { pollMs: 1, timeoutMs: 5000 });
+  assert.deepEqual(seen, ['PATCH', 'PATCH', 'GET', 'GET', 'GET']);
+  await assert.rejects(attachSecrets('m-123', KEY, async () => new Response('{}', { status: 429 }), [], { pollMs: 1, timeoutMs: 30 }), /HTTP 429/);
+});
+
 test('stopping during the secrets wait ends it at once and deletes the machine', async () => {
   const { sdk } = fakeSdk();
   const create = sdk.Sandbox.create;

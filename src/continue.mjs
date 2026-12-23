@@ -42,7 +42,7 @@ export async function assessLoss(a, { provider, owner, deadline, git = boundedGi
     await sleep(CONFIRM_WAIT_MS);
     if (!halted()) state = await confirmOriginalGone({ id: a.id, machine, owner }, provider);
   }
-  if (state.ok && a.onLoss !== 'continue') return { gone: true }; // reported as before, without asking origin
+  if (state.ok && a.onLoss !== 'continue') return { gone: true, provider: provider.name }; // reported as before, without asking origin
   const tip = await originTip(a, git);
   const loss = { gone: state.ok, reason: state.reason, tip, machine, provider: provider.name };
   if (!state.ok) return loss;
