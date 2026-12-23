@@ -317,6 +317,14 @@ test('failover never crosses secret models: a proxy provider does not move to a 
   assert.doesNotMatch(r, /Started on b|Providers tried/);
 });
 
+test('a job that started with keys off the machine skips a provider whose setting changed to keys on it', async () => {
+  const { a, b, start, wait } = await setup();
+  a.create = async () => { b.caps.hasProxySecrets = false; b.caps.hasConsentedSecrets = true; throw err('quota_exceeded', 'machine limit'); };
+  const r = await wait([await start()]);
+  assert.match(r, /status: failed/);
+  assert.equal(b.log.create.length, 0, 'no key went to a machine');
+});
+
 test('candidate filtering cannot switch a proxy-selected request to a consented on-box provider', async () => {
   const a = createFakeProvider({ FAKE_API_KEY: 'k' }, { name: 'a' });
   const b = createFakeProvider({ FAKE_API_KEY: 'k' }, { name: 'b', hasProxySecrets: false, hasConsentedSecrets: true });

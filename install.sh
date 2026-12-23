@@ -489,13 +489,17 @@ check_setup_provider() {
         *) warn "Could not check the E2B key" "no answer from the E2B API" ;;
       esac
     fi
-    if [ "$(eff CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" = yes ]; then
+    if [ "$(eff CLOUDY_CLOUD_E2B_KEYS_AT_PROXY)" = yes ]; then
+      ok "Keys stay off E2B sandboxes" "CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes: E2B's network proxy adds them"
+    elif [ "$(eff CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" = yes ]; then
       ok "Credential values may go into E2B sandboxes" "CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes"
     else
       bad "CLOUDY_CLOUD_E2B_TOKEN_ON_BOX is not yes, so no sandbox can be created"; fails=1; setupfix=1
       hint "This adapter writes worker credentials into each sandbox's"
       hint "own environment. Allow it with"
       hint "CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes in $(cfg)."
+      hint "Or keep keys off the sandbox: E2B's network proxy adds them with"
+      hint "CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes."
     fi
   else
     key=$(eff INSTABOX_API_KEY)
@@ -674,7 +678,9 @@ check_setup_provider() {
   elif [ "$provider" = e2b ]; then
     if [ -z "$(eff GH_TOKEN)" ]; then bad "GH_TOKEN is not saved, so subagents cannot push"; fails=1; setupfix=1
       hint "Add GH_TOKEN=<a token with write access> to $(cfg);"
-      hint "it is written into each sandbox you consented to."
+      if [ "$(eff CLOUDY_CLOUD_E2B_KEYS_AT_PROXY)" = yes ]; then hint "E2B's network proxy adds it to GitHub requests."
+      else hint "it is written into each sandbox you consented to."; fi
+    elif [ "$(eff CLOUDY_CLOUD_E2B_KEYS_AT_PROXY)" = yes ]; then ok "GH_TOKEN is saved" "sent to E2B's network proxy, not into the sandbox"
     elif [ "$(eff CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" != yes ]; then
       bad "GH_TOKEN is not allowed in an E2B sandbox"; fails=1; setupfix=1
       hint "Set CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes to allow it"
@@ -1237,7 +1243,12 @@ setup_github_boat() {
 
 # The E2B consent: this adapter writes credential VALUES into each sandbox's environment, which
 # needs an explicit yes. Saved as CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes; a no removes any saved yes.
+# With CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes no value goes into a sandbox, so there is nothing to ask.
 e2b_consent() {
+  if [ "$(get_saved CLOUDY_CLOUD_E2B_KEYS_AT_PROXY)" = yes ]; then
+    ok "Keys stay off E2B sandboxes" "CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes: E2B's network proxy adds them"
+    return 0
+  fi
   if [ "$(get_saved CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" = yes ]; then
     ok "Credential values may go into E2B sandboxes" "CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes"
     return 0
@@ -1660,7 +1671,7 @@ worker_usable() {
   local n
   # A boat or e2b worker writes credentials onto the sandbox, so without the consent nothing is usable.
   if [ "$PROVIDER" = boat ] && [ "$(get_saved CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX)" != yes ]; then return 1; fi
-  if [ "$PROVIDER" = e2b ] && [ "$(get_saved CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" != yes ]; then return 1; fi
+  if [ "$PROVIDER" = e2b ] && [ "$(get_saved CLOUDY_CLOUD_E2B_KEYS_AT_PROXY)" != yes ] && [ "$(get_saved CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" != yes ]; then return 1; fi
   # With claude among the agents, the Claude step above already handled the Claude credential (saved, or declined by you).
   if agents_has claude; then
     for n in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do { [ -n "$(get_saved $n)" ] || { [ "$PROVIDER" = instabox ] && is_proxied $n; }; } && return 0; done
@@ -1822,7 +1833,7 @@ main() {
   # A boat or e2b worker cannot push without GH_TOKEN — like Instabox it is required, not optional.
   case $PROVIDER in self-hosted) ;; *) case $STATUS_GH in OK*) ;; *) incomplete "the GitHub token is not confirmed" ;; esac ;; esac
   [ "$PROVIDER" != boat ] || [ "$(get_saved CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX)" = yes ] || incomplete "credentials are not allowed on boat sandboxes"
-  [ "$PROVIDER" != e2b ] || [ "$(get_saved CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" = yes ] || incomplete "credentials are not allowed on E2B sandboxes"
+  [ "$PROVIDER" != e2b ] || [ "$(get_saved CLOUDY_CLOUD_E2B_KEYS_AT_PROXY)" = yes ] || [ "$(get_saved CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" = yes ] || incomplete "credentials are not allowed on E2B sandboxes"
   if [ "$more" = 1 ]; then
     case $PROVIDER in self-hosted|boat|e2b) ;; *) setup_alerts ;; esac
     # The OpenAI key is offered when codex is chosen or installed, even if claude was chosen too.

@@ -208,7 +208,7 @@ Set <code>CLOUDY_CLOUD_CODEX_AUTH</code> to use another path. The file must have
 <li>Or edit <code>~/.config/cloudy-cloud/env</code> directly. Keep the file private. To remove all saved keys, delete it.</li>
 <li>Worker and profile keys in <code>~/.config/cloudy-cloud/env</code> reload before each new worker. Replacing the provider API key (such as <code>INSTABOX_API_KEY</code>) requires restarting <code>cloudycloud</code>.</li>
 </ul>
-<div class="warn"><p>On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, e2b), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.</p></div>
+<div class="warn"><p>On Instabox and microsandbox, provider keys stay behind proxy/host-side substitution so workers see only placeholders. On providers without proxy secrets (self-hosted, boat, and e2b unless <code>CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes</code>), the key is stored on each worker machine that uses that profile, where a prompt-injected worker could read it. Use keys you can revoke.</p></div>
     </article>
     <nav class="pn" aria-label="Previous and next page">
 <a class="prev" href="how-it-works.html"><small>Previous</small><span>How it works</span></a>

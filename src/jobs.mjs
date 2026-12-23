@@ -28,6 +28,7 @@ const alivePid = (pid) => { try { process.kill(pid, 0); return true; } catch (e)
 
 // USD an hour for one machine, or null when there is no known price (never 0). The one place a price comes from.
 export function pricePerHour({ provider, machine, size }) {
+  if (provider === 'self-hosted' || provider === 'microsandbox') return 0; // the user's own machine
   if (provider !== 'instabox') return null;
   if (machine === 'linux') return Number(hourly(size ?? '4x8'));
   const gpu = /^gpu(?::l4(?::([1-4]))?)?$/.exec(machine ?? '');

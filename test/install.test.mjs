@@ -1840,6 +1840,14 @@ test('check-only on e2b needs the key and the token-on-box consent; a full confi
   assert.doesNotMatch(ok.stdout, new RegExp(E2B_KEY), 'the key never appears in output');
 });
 
+test('check-only on e2b passes with keys at the proxy and no token-on-box consent', () => {
+  const r = e2bCheck(e2bKeys.replace('E2B_TOKEN_ON_BOX', 'E2B_KEYS_AT_PROXY'));
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /Keys stay off E2B sandboxes/);
+  assert.match(r.stdout, /GH_TOKEN is saved[^\n]*network proxy/);
+  assert.doesNotMatch(r.stdout, /into each sandbox|on this computer/);
+});
+
 test('check-only on e2b accepts a plain Claude token and GH_TOKEN, like self-hosted', () => {
   const r = e2bCheck(e2bKeys);
   assert.match(r.stdout, /A Claude credential is saved/);
