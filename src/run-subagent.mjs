@@ -27,6 +27,7 @@ import { writeSecretFile } from './providers/index.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
 import { createSnapshotManager } from './snapshot.mjs';
+import { checkArgs, checkText, runCheck } from './check.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
 import { classifyCreateFailure, reconcileCreate } from './create-routing.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
@@ -225,7 +226,7 @@ const addStartupTiming = (a, phase, durationMs, status = 'complete') => {
 const finishStartupTimings = (a) => {
   for (const phase of STARTUP_PHASES) if (!a.startupTimings?.[phase]) endStartupTiming(a, phase, 'unavailable', null);
 };
-const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...extra });
+const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...(a.result?.check && { check: a.result.check }), ...extra });
 const remoteWorkspace = (a) => `${a.home}/repo${a.workspaceRel ? `/${a.workspaceRel.split(/[\\/]/).join('/')}` : ''}`;
 const harnessOf = (a) => a.profile?.harness ?? 'claude'; // 'claude' | 'pi' | 'omp' | 'codex' | 'opencode'
 const PROGRESS = { claude: createProgress, pi: createPiProgress, omp: createOmpProgress, codex: createCodexProgress, opencode: createOpencodeProgress };
@@ -1060,6 +1061,8 @@ const GH_MS = 60_000, AUTOFIX_MARGIN_MS = 10 * 60_000, PR_FIELDS = 'number,url,s
 const BASE_REF = /^(?!-)[A-Za-z0-9._/-]{1,100}$/;
 const PREVIEW_URL = /^https:\/\/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$/; // no quotes, no spaces: safe in a single-quoted gh body
 const REF = /^[A-Za-z0-9._/-]{1,100}$/, SHA = /^[0-9a-f]{40}$/, RUN = /\/actions\/runs\/(\d+)/, LINK = /^https:\/\/github\.com\/[A-Za-z0-9._/-]+$/, LOGIN = /^[A-Za-z0-9-]{1,39}(\[bot\])?$/, WRITE = new Set(['admin', 'maintain', 'write']);
+// Too little machine time for one more fix turn and the margin after it.
+const tooSoonToFix = (a, ctx) => (a.deleteAt ? a.deleteAt - Date.now() : Infinity) <= (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000 + AUTOFIX_MARGIN_MS;
 const nap = (ms, t, zzz) => { let id, off; return Promise.race([zzz ? zzz(ms) : new Promise((r) => { id = setTimeout(r, ms); }), t.done, new Promise((r) => { t.abort.signal.addEventListener('abort', r, { once: true }); off = () => t.abort.signal.removeEventListener('abort', r); })]).finally(() => { clearTimeout(id); off(); }); };
 function autofix(a, ctx, t) {
   const { scrub } = ctx, branch = a.branch, cwd = `${a.home}/repo`;
@@ -1228,7 +1231,7 @@ function autofix(a, ctx, t) {
       const list = problems.map((p) => `- ${p}`).join('\n');
       const next = `Next step: send cloud_agent_message to agent ${a.id} saying what to fix, or fix it by hand (git fetch origin ${branch}).`;
       if (fixes >= cap) return done(`Autofix: pull request ${pr.url} is NOT clean after ${fixes} fix round${fixes === 1 ? '' : 's'} (the cap, CLOUDY_CLOUD_AUTOFIX_ROUNDS=${cap}). Still failing:\n${list}${why}\n${next}`, { state: 'not clean', round: fixes, cap });
-      if (left() <= (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000 + AUTOFIX_MARGIN_MS) return done(`Autofix stopped: the machine is deleted at ${new Date(a.deleteAt).toISOString()}, too soon for another fix round. Still failing on ${pr.url}:\n${list}${why}\n${next}`);
+      if (tooSoonToFix(a, ctx)) return done(`Autofix stopped: the machine is deleted at ${new Date(a.deleteAt).toISOString()}, too soon for another fix round. Still failing on ${pr.url}:\n${list}${why}\n${next}`);
       fixes++;
       say('worker is fixing');
       t.note = '';
@@ -1260,6 +1263,15 @@ async function saveWorkerCheckpoint(a, ctx, checkpointSha) {
   a.recoveryRecord = await saveCheckpoint(ctx.env, checkpointRecord({ id: a.id, branch: a.branch, workspace: a.root, workspaceRel: a.workspaceRel, turnSequence: a.turns, origin: a.origin, harness: harnessOf(a), profile: a.profile?.name, model: a.profile?.model ?? a.model ?? '', machineKind: a.kind?.label ?? 'linux', size: a.size?.label, egress: a.egressPolicy ?? [], checkpointSha, provider: (a.provider ?? ctx.provider).name, machine: a.sandbox?.id, owner: ctx.owner }));
 }
 
+// The check of cloud_agent's `check` argument, run on the worker's machine (src/check.mjs).
+function checked(a, r, first, maxRounds, ctx, t) {
+  const fix = async (prompt) => {
+    t.progress = PROGRESS[harnessOf(a)]();
+    return turn(a, ctx.scrub(prompt), ctx, t);
+  };
+  return runCheck({ a, ctx, t, r, first, maxRounds, fix, tooSoon: () => tooSoonToFix(a, ctx) });
+}
+
 // Background job for one turn. Never throws; records the outcome and wakes waiters.
 async function work(a, message, first, ctx, t) {
   let r;
@@ -1277,6 +1289,7 @@ async function work(a, message, first, ctx, t) {
     if (first && a.providerNote) r = { ...r, text: `${a.providerNote}\n${r.text}` };
     if (first && a.notice) r = { ...r, text: r.error ? `${r.text}\n\n${a.notice}` : `${a.notice}\n\n${r.text}` }; // before the reply, so the totals stay last
     if (first && !r.error && !a.sessionId) r = { error: true, text: `${r.text}\n\nNo valid session_id came back, so the agent cannot be resumed.` };
+    if (a.check && a.status !== 'stopped') r = await checked(a, r, first, a.check.rounds, ctx, t);
     // preview_port: publish the app's port once per agent, after a turn that pushed, before autofix. The link is private: it shows only in the result, never in the PR body.
     if (a.previewPort && !r.error && !r.cancelled && !r.gone && r.pushed && a.status !== 'stopped' && !t.cancelled) {
       if (!a.previewUrl) {
@@ -1290,13 +1303,18 @@ async function work(a, message, first, ctx, t) {
       }
       if (a.previewUrl) r = { ...r, text: `${r.text}\n\nPreview: ${a.previewUrl}\nAnyone with this link can open the app until the machine is deleted.` };
     }
-    if (a.autofix && !r.error && !r.cancelled && !r.gone && r.pushed && a.status !== 'stopped' && !t.cancelled) {
+    if (a.autofix && !r.error && !r.cancelled && !r.gone && r.pushed && r.check?.status !== 'failed' && a.status !== 'stopped' && !t.cancelled) {
       const f = await autofix(a, ctx, t).catch((e) => ({ text: `Autofix stopped on an unexpected error: ${ctx.scrub(e?.message)}`, af: { state: 'stopped', ...(a.prUrl && { pr: a.prUrl }) } }));
       // The dashboard trusts only this typed field, never the reply text. A run that ends cancelled or lost carries
       // no af of its own, so emit the terminal "stopped" here — it must never stay displayed as "running".
       a.emit?.({ type: 'autofix', af: f.af ?? { state: 'stopped', ...(a.prUrl && { pr: a.prUrl }) } });
       t.prefix = t.note = '';
       r = { ...withLatestCheckpoint(r, f), text: f.cancelled ? `${r.text}\n\nAutofix cancelled. The agent is still open.` : `${r.text}\n\n${f.text}`, ...(f.gone && { error: true, gone: true }), ...(f.cancelled && { cancelled: true }) };
+      // Autofix pushed newer commits: the result must be about the final one, so test it once more.
+      if (r.check && f.checkpointSha && f.checkpointSha !== r.check.sha) {
+        if (f.cancelled || f.gone) r = { ...r, check: { status: 'not_run', command: r.check.command, rounds: r.check.rounds, reason: `autofix pushed ${f.checkpointSha.slice(0, 7)} after the check and did not finish` }, checkOutput: undefined };
+        else r = await checked(a, r, true, 0, ctx, t);
+      }
     }
   } catch (e) {
     if (!a.recoveryCreateAttempted) await releaseRecoveryLock(a).catch(() => {});
@@ -1319,9 +1337,11 @@ async function work(a, message, first, ctx, t) {
   const dead = first ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
   if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(dead ? 'agent_failed' : first ? 'turn_failed_open' : 'worker_error', { id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
+  if (a.check && first && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
+  if (r.check) r = { ...r, text: `${checkText(a, r)}\n\n${r.text}` }; // the outcome is the first line
   finishStartupTimings(a);
   a.job?.turn(r);
-  a.result = { text: ctx.scrub(r.text), error: r.error, reported: false, startup_timings: { ...a.startupTimings }, ...pushLifecycle(r) };
+  a.result = { text: ctx.scrub(r.text), error: r.error, reported: false, startup_timings: { ...a.startupTimings }, ...pushLifecycle(r), ...(r.check && { check: r.check }) };
   a.status = dead ? 'failed' : 'idle';
   // The private preview link goes only to the caller in the result; the logged reply says a link was returned.
   a.emit?.({ type: 'reply', text: a.previewUrl ? a.result.text.split(a.previewUrl).join('a private preview link was returned to the caller') : a.result.text, error: r.error });
@@ -1471,6 +1491,8 @@ export async function runSubagent(args, deps) {
   if (typeof autofixOn !== 'boolean') return fail('invalid autofix: must be true or false');
   if (autofixOn && role === 'coordinator') return fail('autofix works for workers only, because a coordinator does not own a branch with a pull request. Call cloud_agent again with role "worker" and autofix, or start the coordinator without autofix and start a worker with autofix for the code change.');
   if (issue !== undefined && role === 'coordinator') return fail('issue works for workers only, because a coordinator does not own a branch with a pull request. Call cloud_agent again with role "worker" and issue.');
+  const chk = checkArgs(args, role);
+  if (chk.error) return fail(chk.error);
   let previewPort;
   if (preview_port !== undefined) {
     const p = typeof preview_port === 'number' ? preview_port : typeof preview_port === 'string' && /^\d+$/.test(preview_port) ? Number(preview_port) : NaN;
@@ -1693,6 +1715,7 @@ export async function runSubagent(args, deps) {
   const branch = recovery?.branch ?? (issueNum ? `cloudy-cloud/issue-${issueNum}-${id}` : `cloudy-cloud/${id}`);
   const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
     serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', providers: cands, skipped };
+  if (chk.check) Object.assign(a, { check: { command: chk.check, rounds: chk.check_rounds, minutes: chk.check_timeout_minutes }, checkArgs: chk });
   ctx.open.set(id, a);
   a.job = ctx.jobs?.track(a, claim?.key);
   if (mcp) a.mcp = mcp;
@@ -1745,7 +1768,7 @@ export async function recoverAgent(args, deps) {
     startRecovery: async (r, provider, control) => {
       if (control.previous) deps.open?.delete(r.id);
       const candidates = control.automatic ? provider : [provider];
-      const started = await runSubagent({ prompt: r.prompt, description: r.description, role: 'worker', profile: r.profile, model: r.model, base: r.base, machine: r.machine, size: r.size, workspace: r.workspace || undefined, fallback: [] }, {
+      const started = await runSubagent({ prompt: r.prompt, description: r.description, role: 'worker', profile: r.profile, model: r.model, base: r.base, machine: r.machine, size: r.size, workspace: r.workspace || undefined, fallback: [], ...control.previous?.checkArgs }, {
         ...deps,
         provider: candidates[0],
         providers: candidates,
@@ -1950,7 +1973,7 @@ async function recheckWorkspace(a, ctx) {
     if (markerAt < 0) return { safe: false, detail: 'the workspace probe did not finish (its ref listing is missing)', check };
     const ignAt = out.indexOf('\n--CC-IGN--\n');
     if (ignAt < 0) return { safe: false, detail: 'the workspace probe did not finish (its ignored-file listing is missing)', check };
-    const ignored = out.slice(ignAt).split('\n').filter((l) => l.startsWith('!! ')).map((l) => l.slice(3));
+    const ignored = out.slice(ignAt).split('\n').filter((l) => l.startsWith('!! ')).map((l) => l.slice(3)).filter((p) => !a.checkMade?.has(p)); // ignored output the check made is not work
     const worktrees = out.slice(0, markerAt).split('\n').filter((l) => l.startsWith('worktree ')).length;
     extra = [
       ...(worktrees !== 1 ? [worktrees > 1 ? 'a linked worktree' : 'an unreadable worktree list'] : []),
