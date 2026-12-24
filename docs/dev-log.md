@@ -1,5 +1,14 @@
 # Development log
 
+## 2026-12-24 — 0.9.0: sandboxes on your own computers
+
+Branch: `feat/hosts`. A host service wraps the microsandbox provider behind HTTP; one `host` provider on the client covers all registered hosts.
+
+- Registered hosts are one settings line, `CLOUDY_CLOUD_HOSTS`, so every place that checks a provider's key works unchanged.
+- A command has an ID chosen by the client and its output is numbered, so a dropped connection is resumed without running the command twice.
+- `src/providers/microsandbox.mjs`: slots are reserved inside the process. Before, simultaneous starts each saw the others over the limit and all removed themselves.
+- `.github/workflows/worker-image.yml` publishes `ghcr.io/dennisonbertram/cloudy-cloud-worker:VERSION`, so a host does not need Docker.
+
 ## 2026-12-23 — 0.8.0: a router for agent jobs
 
 Branch: `router/all`. Stories, rules and design: `docs/ROUTER.md`. Live evidence: `docs/STATUS.md`.

@@ -18,8 +18,10 @@ export function qualifiedMachine(token, rows) {
   return matches[0];
 }
 
-export function assertProviderListed(rows, providerName, target) {
-  const errors = rows?.providerErrors ?? [];
+export function assertProviderListed(rows, providerName, target, id) {
+  // An error with `host` is one of your own computers being offline. A machine that was listed by its exact ID is on another one.
+  const exact = id !== undefined && (rows ?? []).some((m) => m.id === String(id).replace(/^host:/, ''));
+  const errors = (rows?.providerErrors ?? []).filter((e) => !(e.host && exact));
   const known = rows?.providerNames ?? [];
   const relevant = providerName && known.includes(providerName) ? errors.filter((e) => !e.provider || e.provider === providerName) : providerName ? [] : errors;
   if (!relevant.length) return;

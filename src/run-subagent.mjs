@@ -806,7 +806,7 @@ function credentialsFor(candidate, a, env) {
 }
 
 // For cloud_agent_explain: why this provider's credentials would be refused, or undefined. Names keys, never values.
-const HOSTED_KEYS = { INSTABOX_API_KEY: ['INSTABOX_API_KEY', 'CLOUDY_CLOUD_INSTABOX_API_KEY'], BOAT_API_KEY: ['BOAT_API_KEY'], E2B_API_KEY: ['E2B_API_KEY'] };
+const HOSTED_KEYS = { INSTABOX_API_KEY: ['INSTABOX_API_KEY', 'CLOUDY_CLOUD_INSTABOX_API_KEY'], BOAT_API_KEY: ['BOAT_API_KEY'], E2B_API_KEY: ['E2B_API_KEY'], CLOUDY_CLOUD_HOSTS: ['CLOUDY_CLOUD_HOSTS'] };
 function credentialProblem(p, a, env) {
   const missing = (name) => `${name} is not set, and provider ${p.name} needs it.\nNext step: run cloudy-cloud setup, or add ${name}=... to ~/.config/cloudy-cloud/env, then call cloud_agent_explain again.`;
   if (HOSTED_KEYS[p.keyName]?.every((n) => !env[n])) return missing(p.keyName);

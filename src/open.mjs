@@ -43,7 +43,7 @@ export function resolveTarget(id, { machines, events, alive }) {
   const check = (m, label) => (m.status === 'running' ? m : fail(`${label} is not running (state: ${m.state}). Its machine was stopped or deleted; start a new agent or coordinator.`));
   const scopedName = id.includes(':') ? id.slice(0, id.indexOf(':')) : undefined;
   const agentTarget = agents.find((a) => a.id === id);
-  assertProviderListed(machines, agentTarget?.provider ?? scopedName, `target "${id}"`);
+  assertProviderListed(machines, agentTarget?.provider ?? scopedName, `target "${id}"`, agentTarget?.machine ?? id);
   const qualified = qualifiedMachine(id, machines);
   if (qualified) return check(qualified, `Machine ${id}`);
   const agent = agentTarget;

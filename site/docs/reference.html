@@ -141,7 +141,7 @@ cloudycloud providers rm NAME</code></pre>
 <table>
 <thead><tr><th>Command</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>add NAME</code></td><td>Add <code>instabox</code>, <code>self-hosted</code>, <code>microsandbox</code>, <code>boat</code> or <code>e2b</code> to the end of the list, keeping the providers you have. It changes nothing if <code>NAME</code> handles keys differently from the first provider, or if its key is missing; the message gives the next step.</td></tr>
+<tr><td><code>add NAME</code></td><td>Add <code>instabox</code>, <code>self-hosted</code>, <code>microsandbox</code>, <code>host</code>, <code>boat</code> or <code>e2b</code> to the end of the list, keeping the providers you have. It changes nothing if <code>NAME</code> handles keys differently from the first provider, or if its key is missing; the message gives the next step.</td></tr>
 <tr><td><code>--first</code></td><td>Put the added provider first.</td></tr>
 <tr><td><code>rm NAME</code></td><td>Take a provider off the list. Its saved key stays. The last provider cannot be removed.</td></tr>
 </tbody>
@@ -150,6 +150,32 @@ cloudycloud providers rm NAME</code></pre>
 <p>Example:</p>
 <pre><code>cloudycloud providers add microsandbox</code></pre>
 
+<h3 id="host">cloudycloud host</h3>
+<pre><code>cloudycloud host start [--slots N]
+cloudycloud host add NAME CODE
+cloudycloud host add --local
+cloudycloud host list [--json]
+cloudycloud host keys
+cloudycloud host rm NAME
+cloudycloud host code|status|stop|serve
+cloudycloud host revoke COMPUTER</code></pre>
+<p>Runs sandboxes on your own computers instead of a sandbox service. <code>host start</code> prepares a Mac with Apple silicon (or a Linux computer with KVM) and prints a one-time command. Run that command on the computer you work on. A new job then goes to the reachable host with the most free slots.</p>
+<table>
+<thead><tr><th>Command</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>start</code></td><td>On the host: install microsandbox if it is missing, get the worker image, start a test sandbox and the background service, and print the registration command. <code>--slots N</code> sets how many sandboxes run at once.</td></tr>
+<tr><td><code>add NAME CODE</code></td><td>On the computer you work on: register a host. A code works once, for 10 minutes.</td></tr>
+<tr><td><code>add --local</code></td><td>Use this same computer as a host.</td></tr>
+<tr><td><code>list</code></td><td>Each host, whether it is online, and how full it is.</td></tr>
+<tr><td><code>keys</code></td><td>Save the GitHub and Claude tokens that jobs on your hosts use.</td></tr>
+<tr><td><code>rm NAME</code></td><td>Stop using a host.</td></tr>
+<tr><td><code>code</code></td><td>On the host: print a new registration command.</td></tr>
+<tr><td><code>status</code></td><td>On the host: whether the service runs, and the registered computers.</td></tr>
+<tr><td><code>revoke COMPUTER</code></td><td>On the host: stop a computer from using it.</td></tr>
+<tr><td><code>stop</code></td><td>On the host: stop the background service.</td></tr>
+<tr><td><code>serve</code></td><td>On the host: run the service in the terminal, for example on Linux.</td></tr>
+</tbody>
+</table>
 <h3 id="cli-doctor">cloudycloud doctor</h3>
 <pre><code>cloudycloud doctor</code></pre>
 <p>Checks the machine that subagents run on when <code>CLOUDY_CLOUD_PROVIDER</code> is <code>self-hosted</code>: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints <code>ok</code>, <code>warn</code> or <code>fail</code> per check with a fix, and exits 1 if any check fails. With another provider it prints a one-line note. See <a href="self-hosted.html#doctor">Run on your own machine</a>.</p>
@@ -513,8 +539,8 @@ cloudycloud mcp rm NAME</code></pre>
 <tr><td><code>CLOUDY_CLOUD_CONFIG</code></td><td><code>~/.config/cloudy-cloud/env</code></td><td>Path of the config file.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_ALLOW_MACHINE_KINDS</code></td><td>none</td><td>Comma-separated machine kinds you allow although they cost much more: <code>gpu</code>, <code>macos</code>. Without it, <code>cloud_agent</code> refuses those kinds and starts nothing.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_PROVIDERS</code></td><td>unset</td><td>Ordered comma- or space-separated provider names to try. Lists must use compatible credential handling: <code>instabox,microsandbox</code> keeps model values out of the worker guest through provider proxying or host-side substitution, while <code>boat,e2b,self-hosted</code> delivers credentials to the machine only with provider-specific consent. With <code>CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes</code>, <code>e2b</code> belongs to the first group instead. Mixing these groups is refused because failover cannot change the credential model. Cloudy Cloud skips providers that cannot meet the requested machine, feature and credential requirements and advances after eligible definite creation failures such as missing key, capacity, quota or rate limit, or a provider that could not be reached at all (name lookup failed or connection refused). If an Instabox machine starts but its secrets are never applied, Cloudy Cloud confirms its deletion and tries one replacement per job: the next provider, or the same one if it is the only one. A transient or uncertain create response triggers reconciliation using the stable agent label: Cloudy Cloud adopts a match only when exactly one machine is found and connects successfully, and only after its secrets are confirmed on it; otherwise it deletes that machine and uses the one replacement. If no match, multiple matches, listing errors or connection failure prevent confirmation, it refuses to start another machine. Errors after a sandbox is returned do not trigger provider failover. If unset or empty, the legacy single-provider setting is used.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_PROVIDER</code></td><td><code>instabox</code></td><td>Legacy single-provider setting used when <code>CLOUDY_CLOUD_PROVIDERS</code> is unset or empty. Providers currently include <code>instabox</code>, <code>boat</code>, <code>e2b</code>, <code>self-hosted</code> and <code>microsandbox</code>.</td></tr>
-<tr><td><code>CLOUDY_CLOUD_ROUTE</code></td><td><code>order</code></td><td>How to order the providers that can run a job. <code>order</code> keeps your order. <code>cheapest</code> tries the lowest known hourly price for the requested size first. <code>self-hosted</code> and <code>microsandbox</code> count as $0 because they run on your own machine. Providers with no recorded price (currently <code>boat</code> and <code>e2b</code>) come after the priced ones, in your order. The first provider in your list still fixes how keys are handled, so price never moves a job to a provider that handles keys differently. Any other value is refused.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_PROVIDER</code></td><td><code>instabox</code></td><td>Legacy single-provider setting used when <code>CLOUDY_CLOUD_PROVIDERS</code> is unset or empty. Providers currently include <code>instabox</code>, <code>boat</code>, <code>e2b</code>, <code>self-hosted</code>, <code>microsandbox</code> and <code>host</code>.</td></tr>
+<tr><td><code>CLOUDY_CLOUD_ROUTE</code></td><td><code>order</code></td><td>How to order the providers that can run a job. <code>order</code> keeps your order. <code>cheapest</code> tries the lowest known hourly price for the requested size first. <code>self-hosted</code>, <code>microsandbox</code> and <code>host</code> count as $0 because they run on your own machine. Providers with no recorded price (currently <code>boat</code> and <code>e2b</code>) come after the priced ones, in your order. The first provider in your list still fixes how keys are handled, so price never moves a job to a provider that handles keys differently. Any other value is refused.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_MAX_MACHINES</code></td><td>unset</td><td>The most machines <code>cloud_agent</code> workers and coordinators of one session may have at once, replacements included. More jobs wait in the queue until a machine is deleted. Must be a whole number of 1 or more. Machines started by <code>cloud_exec</code> or by a child coordinator are not counted.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_MSB_BIN</code></td><td><code>~/.local/bin/msb</code>, then <code>msb</code> on PATH</td><td>Microsandbox: path of the <code>msb</code> program.</td></tr>
 <tr><td><code>CLOUDY_CLOUD_MSB_SLOTS</code></td><td>2</td><td>Microsandbox: how many microVMs run at once.</td></tr>

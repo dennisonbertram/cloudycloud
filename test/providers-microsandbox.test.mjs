@@ -421,7 +421,7 @@ test('forwardPort bridges a local connection through msb exec --stream into the 
 test('loadProvider picks microsandbox; the unknown-provider message lists every provider', async () => {
   const p = await loadProvider({ CLOUDY_CLOUD_PROVIDER: 'microsandbox', CLOUDY_CLOUD_MSB_BIN: BIN });
   assert.equal(p.name, 'microsandbox');
-  await assert.rejects(loadProvider({ CLOUDY_CLOUD_PROVIDER: 'nope' }), { message: 'Unknown CLOUDY_CLOUD_PROVIDER "nope". Known: instabox, self-hosted, microsandbox, boat, e2b.' });
+  await assert.rejects(loadProvider({ CLOUDY_CLOUD_PROVIDER: 'nope' }), { message: 'Unknown CLOUDY_CLOUD_PROVIDER "nope". Known: instabox, self-hosted, microsandbox, host, boat, e2b.' });
 });
 
 test('missingSetup: the msb binary counts, from env or unset', () => {
@@ -514,11 +514,29 @@ test('malformed ls output propagates instead of looking like free capacity', asy
 
 test('a racing create over the slot limit is removed after creation', async () => {
   const box = fakeMsb({
-    onCreate: (t) => t.set('cc-racer', { name: 'cc-racer', status: 'Running', created_at: 'x', image: IMAGE, labels: { 'cloudy-cloud.purpose': 'cloudy-cloud' }, env: {} }),
+    onCreate: (t) => t.set('cc-racer', { name: 'cc-racer', status: 'Running', created_at: '2020-01-01T00:00:00Z', image: IMAGE, labels: { 'cloudy-cloud.purpose': 'cloudy-cloud' }, env: {} }),
   });
   const p = createProvider({ ...ENV, CLOUDY_CLOUD_MSB_SLOTS: '1' }, { spawn: box.spawn });
   await assert.rejects(mk(p), (e) => e.code === 'quota_exceeded');
   assert.deepEqual([...box.table.keys()], ['cc-racer'], 'the loser was not removed');
+});
+
+test('with discard, streamed output is not collected as well', async () => {
+  const { provider } = make();
+  const s = await mk(provider);
+  let got = '';
+  const r = await s.commands.run('printf hello', { discard: true, onStdout: (d) => { got += d; } });
+  assert.equal(r.stdout, '');
+  assert.equal(got, 'hello');
+});
+
+test('parallel creates fill the slots exactly: the extra ones are refused and none that fit is lost', async () => {
+  const box = fakeMsb();
+  const make1 = () => createProvider({ ...ENV, CLOUDY_CLOUD_MSB_SLOTS: '2' }, { spawn: box.spawn }); // one provider per request, as in the host service
+  const r = await Promise.allSettled(Array.from({ length: 5 }, () => mk(make1())));
+  assert.equal(r.filter((x) => x.status === 'fulfilled').length, 2);
+  assert.ok(r.filter((x) => x.status === 'rejected').every((x) => x.reason.code === 'quota_exceeded'));
+  assert.equal(box.table.size, 2);
 });
 
 test('deleteAt is enforced: expired handles refuse and are removed; list clears expired sandboxes', async () => {

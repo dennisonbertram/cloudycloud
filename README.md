@@ -135,7 +135,7 @@ Many subagents at once are paced for Instabox's limits. A subagent waiting for a
 
 ## Providers
 
-Use `cloudycloud setup --provider NAME` to configure providers. At runtime, `CLOUDY_CLOUD_PROVIDERS` tries eligible providers in order; if it is unset or empty, the legacy `CLOUDY_CLOUD_PROVIDER` setting is used (default `instabox`). Provider lists must use compatible credential handling. For example, `instabox,microsandbox` keeps model credentials out of the worker guest through provider-side proxying or host-side substitution; `boat,e2b,self-hosted` uses credentials stored on the machine only with each provider’s consent. With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, `e2b` keeps keys off the machine too and can join the first group, for example `instabox,e2b`. Mixing these groups is refused because failover cannot change how credentials are delivered. Cloudy Cloud advances after eligible definite create failures such as missing key, capacity, quota or rate limit. For an uncertain create response, it lists machines by the stable agent label and continues only if exactly one machine is found and successfully connected; otherwise it refuses another create. Errors after a sandbox is returned do not trigger provider failover. Provider availability and feature limits differ; see [docs/STATUS.md](docs/STATUS.md) and the provider guides.
+Use `cloudycloud setup --provider NAME` to configure providers. At runtime, `CLOUDY_CLOUD_PROVIDERS` tries eligible providers in order; if it is unset or empty, the legacy `CLOUDY_CLOUD_PROVIDER` setting is used (default `instabox`). Provider lists must use compatible credential handling. For example, `host,instabox` or `instabox,microsandbox` keeps model credentials out of the worker guest through provider-side proxying or host-side substitution; `boat,e2b,self-hosted` uses credentials stored on the machine only with each provider’s consent. With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, `e2b` keeps keys off the machine too and can join the first group, for example `instabox,e2b`. Mixing these groups is refused because failover cannot change how credentials are delivered. Cloudy Cloud advances after eligible definite create failures such as missing key, capacity, quota or rate limit. For an uncertain create response, it lists machines by the stable agent label and continues only if exactly one machine is found and successfully connected; otherwise it refuses another create. Errors after a sandbox is returned do not trigger provider failover. Provider availability and feature limits differ; see [docs/STATUS.md](docs/STATUS.md) and the provider guides.
 
 Machine commands use the recorded provider. When machine IDs or names collide, pass `provider:id` or `provider:name`.
 
@@ -190,6 +190,33 @@ Setup asks for the SSH address (`user@host`), an optional SSH key, how many suba
 - **Not supported:** `cloudycloud open --share`, `cloudycloud display` and machine kinds other than `linux`.
 
 Details are in [docs/RUNBOOK.md](docs/RUNBOOK.md#9-your-own-machine) and [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html).
+
+### Run on your own computers
+
+Install Cloudy Cloud on a Mac with Apple silicon, register it, and your jobs run in microVMs there. You need no sandbox service and no Docker, and you do not turn on Remote Login.
+
+On the computer that will run the sandboxes:
+
+```sh
+npm install -g cloudycloud
+cloudycloud host start
+```
+
+This installs [microsandbox](https://microsandbox.dev) if it is missing, downloads the worker image, starts a test sandbox, installs a background service and prints the command that registers it. On the computer you work on, run that command within 10 minutes:
+
+```sh
+cloudycloud host add studio CODE
+```
+
+It registers the host, runs a test sandbox, puts your hosts first in the provider list and asks for the GitHub and Claude tokens if they are not saved yet. To run sandboxes on the computer you work on, run `cloudycloud host start` and then `cloudycloud host add --local`.
+
+- **Several hosts:** add as many as you like. A new job goes to the reachable host with the most free slots. If no host has room, the next provider in your list gets the job, or the job waits. `cloudycloud host list` shows which hosts are online and how full they are.
+- **How many at once:** half the CPUs or one per 4 GB of memory, whichever is lower. Change it with `cloudycloud host start --slots NUMBER`.
+- **Keys:** your tokens stay on the computer you work on and are sent to a host when it starts a sandbox. The host does not save them in its settings. The sandbox gets a placeholder, and microsandbox puts the real value only into requests to that key's own sites.
+- **Network:** the service listens on `127.0.0.1` and the computer's Tailscale address, port 7717, and answers only registered computers. A code works once. `cloudycloud host status` lists the registered computers and `cloudycloud host revoke NAME` removes one. Every registered computer can use all sandboxes on the host.
+- **Sleep:** a host stays awake while its service runs. The computer you work on must stay awake until its jobs finish.
+- **Linux:** needs KVM. `cloudycloud host start` prepares it and tells you to keep `cloudycloud host serve` running.
+- **Limits:** no coordinators, desktop display, snapshots, published links, `cloudycloud mcp add` tokens or `CLOUDY_CLOUD_APT_PACKAGES` on hosts.
 
 ### Run on this computer with microsandbox (experimental)
 

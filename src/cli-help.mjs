@@ -56,10 +56,24 @@ const cmds = {
   ], note: 'Run it in a terminal: it asks for your keys.' },
   providers: { desc: 'List, add or remove the sandbox providers that run your subagents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'rm', '<name>']], rows: [
     ['(no command)', 'Each provider: key present or missing, where your keys go, and what would stop it'],
-    ['add <name>', 'Add instabox, self-hosted, microsandbox, boat or e2b and keep the others'],
+    ['add <name>', 'Add instabox, self-hosted, microsandbox, host, boat or e2b and keep the others'],
     ['--first', 'Try the added provider before the others'],
     ['rm <name>', 'Take a provider off the list; its key stays saved'],
   ], note: 'All providers in one list must handle your keys the same way. No key value is printed.' },
+  host: { desc: 'Run sandboxes on your own computers instead of a sandbox service.', usages: [['host', 'start', '[--slots N]'], ['host', 'add', '<name>', '<code>'], ['host', 'add', '--local'], ['host', 'list', '[--json]'], ['host', 'keys'], ['host', 'rm', '<name>'], ['host', 'code|status|stop'], ['host', 'revoke', '<computer>']], rows: [
+    ['start', 'On the computer that runs sandboxes: set it up, start its background service and print the command that registers it'],
+    ['--slots N', 'How many sandboxes may run there at once'],
+    ['add <name> <code>', 'On the computer you work on: register a host'],
+    ['add --local', 'Use this same computer as a host'],
+    ['list', 'Your hosts, whether they are online, and how full they are'],
+    ['keys', 'Save the GitHub and Claude tokens that jobs on your hosts use'],
+    ['rm <name>', 'Stop using a host'],
+    ['code', 'On the host: print a new registration command'],
+    ['status', 'On the host: is the service running, and which computers may use it'],
+    ['revoke <computer>', 'On the host: stop a computer from using it'],
+    ['stop', 'On the host: stop the background service'],
+    ['serve', 'On the host: run the service in this terminal'],
+  ], note: 'A Mac needs Apple silicon. Other computers reach a host over Tailscale.' },
   shell: { desc: 'Open a shell on a cloud machine, or run one command there.', usages: [['shell', ID, '[-- command [args...]]']], rows: [
     ['(no command)', 'Interactive login shell on the machine'],
     ['-- command', 'Run the command, stream its output and exit with its exit code'],
@@ -245,7 +259,7 @@ const hosts = {
 // `node cli-help.mjs <command> [subcommand]` (from bin/cloudy-cloud for `help <command>` and `<command> --help`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [name, sub, ...extra] = process.argv.slice(2).filter((a) => a !== '--help' && a !== '-h');
-  const subs = { providers: ['add', 'rm'], mcp: ['add', 'ls', 'rm'], machines: ['ls', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
+  const subs = { providers: ['add', 'rm'], mcp: ['add', 'ls', 'rm'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
   // Options after a known command do not change which help is shown (e.g. `machines stop --all --help`).
   const opts = extra.every((a) => a.startsWith('-'));
   const ok = (name === 'coordinator' && (sub === undefined || Object.hasOwn(guides, sub)) && opts)

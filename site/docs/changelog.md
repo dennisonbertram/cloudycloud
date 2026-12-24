@@ -1,10 +1,16 @@
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.8.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.9.0.
 
 Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.9.0 — 2026-12-24
+
+- **Run sandboxes on your own computers.** `cloudycloud host start` turns a Mac with Apple silicon into a host, and `cloudycloud host add NAME CODE` registers it from the computer you work on. Jobs go to the host with the most free slots, then to the next provider in your list. No sandbox service, Docker or Remote Login is needed.
+- The worker image is published, so microsandbox downloads it instead of asking you to build it.
+- Fixed simultaneous starts on microsandbox cancelling each other when the last slots filled up.
 
 ## 0.8.0 — 2026-12-23
 
@@ -32,7 +38,7 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 
 ## 0.7.4 — 2026-11-30
 
-- Fixed saved Claude sign-ins staying marked "needs sign-in" after you sign in by typing the code straight into a coordinator's Claude screen. When the coordinator copies the working sign-in back, the mark is now cleared, so new coordinators can use it again (`src/accounts.mjs`).
+- Fixed saved Claude sign-ins staying marked “needs sign-in” after you sign in by typing the code straight into a coordinator’s Claude screen. When the coordinator copies the working sign-in back, the mark is now cleared, so new coordinators can use it again (`src/accounts.mjs`).
 
 ## 0.7.3 — 2026-11-30
 

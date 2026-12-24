@@ -71,6 +71,7 @@ const REGISTRY = {
   instabox: () => import('./instabox.mjs'),
   'self-hosted': () => import('./self-hosted.mjs'),
   microsandbox: () => import('./microsandbox.mjs'),
+  host: () => import('./host.mjs'),
   boat: () => import('./boat.mjs'),
   e2b: () => import('./e2b.mjs'),
 };
@@ -115,6 +116,8 @@ export function combine(providers) {
       if (machineOrId.provider) return providers.find((p) => p.name === machineOrId.provider);
       machineOrId = machineOrId.id;
     }
+    const named = providers.find((p) => p.owns?.(machineOrId));
+    if (named) return named;
     if (listIncomplete) throw Object.assign(new Error('Machine ownership is unknown because one or more configured providers could not be listed.'), { code: 'provider_ownership_unavailable' });
     if (duplicate.has(machineOrId)) throw Object.assign(new Error(`Machine ID ${machineOrId} appears on more than one provider.`), { code: 'ambiguous' });
     return owners.get(machineOrId);
@@ -159,11 +162,11 @@ export function combine(providers) {
       }
     });
     listIncomplete = errors.length > 0;
-    if (providers.every((_, i) => results[i].status === 'rejected' || reported[i].length > 0)) throw errors[0];
+    if (providers.every((_, i) => results[i].status === 'rejected' || (reported[i].length > 0 && !(opts.onError && reported[i].every(({ tagged }) => tagged.host))))) throw errors[0];
     return rows;
   };
   const route = async (id) => {
-    let p = listIncomplete ? undefined : forMachine(id);
+    let p = listIncomplete && !providers.some((x) => x.owns?.(id)) ? undefined : forMachine(id);
     if (!p) {
       const errors = [];
       await list({ purpose: 'cloudy-cloud' }, { onError: (e) => errors.push(e) });

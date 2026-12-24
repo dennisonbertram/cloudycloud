@@ -475,6 +475,9 @@ check_setup_provider() {
       hint "onto the sandbox. To allow that, add"
       hint "CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX=yes to $(cfg)."
     else ok "Credential values are allowed on boat sandboxes"; fi
+  elif [ "$provider" = host ]; then
+    if [ -n "$(eff CLOUDY_CLOUD_HOSTS)" ]; then ok "Your hosts are registered" "see if they are online: cloudycloud host list"
+    else bad "No host is registered"; fails=1; hint "On the computer that runs the sandboxes: cloudycloud host start"; fi
   elif [ "$provider" = self-hosted ]; then
     host=$(eff CLOUDY_CLOUD_SSH_HOST)
     if [ -n "$host" ]; then ok "Your own machine is set to $host"; else bad "No SSH host is saved for your own machine"; fails=1; setupfix=1; fi
@@ -522,7 +525,7 @@ check_setup_provider() {
   fi
   step 3 "Claude token"
   local n name="" lit="" cname="" any=""
-  if [ "$provider" = microsandbox ]; then
+  if [ "$provider" = microsandbox ] || [ "$provider" = host ]; then
     # Every credential is a local value: microsandbox swaps it into matching requests itself, so no proxy secrets.
     for n in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do [ -z "$cname" ] && [ -n "$(eff $n)" ] && cname=$n; done
     for n in OPENAI_API_KEY PARTICLE_API_KEY OPENROUTER_API_KEY; do [ -n "$(eff $n)" ] && any=1; done
@@ -530,7 +533,7 @@ check_setup_provider() {
       if [ -n "$cname" ]; then ok "A Claude credential is saved" "the value stays on this computer"
       else bad "No Claude token is saved, so subagents cannot sign in"; fails=1
         hint "Add CLAUDE_CODE_OAUTH_TOKEN=<your Claude token> to $(cfg);"
-        hint "microsandbox puts it only into requests to api.anthropic.com."
+        hint "it is put only into requests to api.anthropic.com."
       fi
     elif [ -n "$cname" ] || [ -n "$any" ]; then ok "A worker credential is saved" "the value stays on this computer"
     elif [ -f "$(codex_auth_file)" ]; then ok "A Codex sign-in is saved" "it is copied onto each machine"
@@ -605,11 +608,11 @@ check_setup_provider() {
   else ok "A Claude credential is saved"; fi
   fi
   step 4 "GitHub token, secrets and coordinators"
-  if [ "$provider" = microsandbox ]; then
+  if [ "$provider" = microsandbox ] || [ "$provider" = host ]; then
     if [ -z "$(eff GH_TOKEN)" ]; then
       bad "GH_TOKEN is not saved, so subagents cannot push"; fails=1
       hint "Add GH_TOKEN=<a token with write access> to $(cfg);"
-      hint "microsandbox puts it only into requests to github.com."
+      hint "it is put only into requests to github.com."
     else ok "GH_TOKEN is saved" "the value stays on this computer"; fi
     if [ -n "$(eff CLOUDY_CLOUD_EGRESS_ALLOW)" ] || grep -q '^CLOUDY_CLOUD_EGRESS_ALLOW=' "$(cfg)" 2>/dev/null; then
       # off|none (any case, optionally quoted) means no policy on purpose — the same opt-out the parser has.
@@ -722,7 +725,7 @@ check_setup() {
   if [ -z "$configured" ]; then check_setup_provider "$(eff CLOUDY_CLOUD_PROVIDER)"; return $?; fi
   configured=${configured//,/ }
   for name in $configured; do
-    case $name in instabox|self-hosted|microsandbox|boat|e2b) ;; *) bad "Unknown provider \"$name\"" "remove it from CLOUDY_CLOUD_PROVIDERS"; rc=1; continue ;; esac
+    case $name in instabox|self-hosted|microsandbox|host|boat|e2b) ;; *) bad "Unknown provider \"$name\"" "remove it from CLOUDY_CLOUD_PROVIDERS"; rc=1; continue ;; esac
     case $seen in *" $name "*) continue ;; esac
     seen="$seen$name "
     check_setup_provider "$name" || rc=1
@@ -932,7 +935,7 @@ more_key() { case $1 in PARTICLE_API_KEY|OPENROUTER_API_KEY|OPENAI_API_KEY|CLOUD
 # coordinators_offered: false where a local coordinator image cannot run here: self-hosted has its own
 # coordinator flow, microsandbox has no coordinator support, and local coordinators use docker, not podman.
 coordinators_offered() {
-  case ${PROVIDER:-$(eff CLOUDY_CLOUD_PROVIDER)} in self-hosted|microsandbox|boat|e2b) return 1 ;; esac
+  case ${PROVIDER:-$(eff CLOUDY_CLOUD_PROVIDER)} in self-hosted|microsandbox|host|boat|e2b) return 1 ;; esac
   [ "$(eff CLOUDY_CLOUD_CONTAINER_RUNTIME)" != podman ] || return 1
   command -v docker >/dev/null 2>&1 || ! command -v podman >/dev/null 2>&1
 }
@@ -1731,7 +1734,7 @@ main() {
     esac
   done
   provider_arg=${provider_arg:-${CLOUDY_CLOUD_PROVIDER:-}} # an exported name resolves like the flag, so the launcher's setup offer follows the shell's provider
-  case $provider_arg in ""|instabox|self-hosted|microsandbox|boat|e2b) ;; *) bad "Unknown provider \"$provider_arg\"" "use --provider instabox, self-hosted, microsandbox, boat or e2b" >&2; exit 2 ;; esac
+  case $provider_arg in ""|instabox|self-hosted|microsandbox|host|boat|e2b) ;; *) bad "Unknown provider \"$provider_arg\"" "use --provider instabox, self-hosted, microsandbox, boat or e2b" >&2; exit 2 ;; esac
   if [ -n "$default_profile_arg" ]; then
     if [ "$default_profile_arg" != claude ] && ! [[ $default_profile_arg =~ ^[A-Za-z][A-Za-z0-9_-]{0,31}$ ]]; then bad "Invalid default profile name" "use claude or a profile name from profiles.json" >&2; exit 2; fi
   fi
@@ -1744,6 +1747,15 @@ main() {
   saved_provider=$(get_saved CLOUDY_CLOUD_PROVIDER)
   # microsandbox keeps every credential on this computer in the env file, so setup has nothing to ask or save.
   # --provider beats an exported CLOUDY_CLOUD_PROVIDER, which beats the saved line.
+  if [ "$check_only" = 0 ] && [ "${provider_arg:-${CLOUDY_CLOUD_PROVIDER:-$saved_provider}}" = host ]; then
+    if [ -n "$default_profile_arg" ]; then
+      write_env CLOUDY_CLOUD_DEFAULT_PROFILE "$default_profile_arg" || { bad "Could not update $(cfg)." >&2; exit 1; }
+    fi
+    ok "Your jobs run on your own hosts" "they have their own commands"
+    hint "On the computer that runs the sandboxes: cloudycloud host start"
+    hint "Here: cloudycloud host list, cloudycloud host keys"
+    exit 0
+  fi
   if [ "$check_only" = 0 ] && [ "${provider_arg:-${CLOUDY_CLOUD_PROVIDER:-$saved_provider}}" = microsandbox ]; then
     if [ -n "$default_profile_arg" ]; then
       write_env CLOUDY_CLOUD_DEFAULT_PROFILE "$default_profile_arg" || { bad "Could not update $(cfg)." >&2; exit 1; }

@@ -199,7 +199,7 @@ export async function runDoctor({ env = loadEnv(), out = process.stdout } = {}) 
 }
 
 // ---- setup ----
-function makeInput(input, out) {
+export function makeInput(input, out) {
   let muted = false;
   const mute = new Writable({ write(c, _e, cb) { if (!muted) out.write(c); cb(); } });
   const rl = createInterface({ input, output: input.isTTY ? mute : undefined, terminal: !!input.isTTY });
