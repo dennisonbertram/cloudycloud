@@ -212,8 +212,10 @@ test('host add leaves nothing behind when the test fails, and one computer keeps
   assert.equal(readState(h.env).clients.length, n);
   h.breakRuns = false;
   assert.equal(await main(['add', 'mac', code()], ctx), 0);
-  assert.equal(await main(['add', 'studio', code()], ctx), 0);
-  assert.deepEqual(parseHosts({ CLOUDY_CLOUD_HOSTS: /^CLOUDY_CLOUD_HOSTS=(.*)$/m.exec(readFileSync(cfg, 'utf8'))[1] }).map((x) => x.name), ['studio']);
+  assert.equal(await main(['add', 'studio', code()], ctx), 1);
+  assert.match(err.at(-1), /already registered as mac/);
+  assert.equal(await main(['add', 'mac', code()], ctx), 0);
+  assert.deepEqual(parseHosts({ CLOUDY_CLOUD_HOSTS: /^CLOUDY_CLOUD_HOSTS=(.*)$/m.exec(readFileSync(cfg, 'utf8'))[1] }).map((x) => x.name), ['mac']);
   assert.equal(readState(h.env).clients.length, n + 1);
 });
 

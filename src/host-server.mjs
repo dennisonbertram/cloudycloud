@@ -228,8 +228,8 @@ export function createHostServer(env = process.env, deps = {}) {
   });
 
   // Sandboxes past their deadline are removed by a listing, and nobody else may ask for one.
-  const sweep = setInterval(() => { base().list().catch((e) => log(`sweep failed: ${e.message}`)); }, SWEEP_MS);
-  sweep.unref();
+  let sweep; // only once it listens: a server that could not get its port must leave no timer behind
+  server.on('listening', () => { sweep = setInterval(() => { base().list().catch((e) => log(`sweep failed: ${e.message}`)); }, SWEEP_MS).unref(); });
   server.on('close', () => clearInterval(sweep));
   return server;
 }

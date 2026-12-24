@@ -180,6 +180,9 @@ async function add(ctx, args) {
   const ok = /^127\.0\.0\.1$/.test(at.address) || (/^100\./.test(at.address) && at.address.split('.')[1] >= 64 && at.address.split('.')[1] < 128);
   if (!ok) stop('That is not a registration code.', 'run cloudycloud host code on the computer that runs the sandboxes, then use the command it prints');
   const host = { name, address: at.address, port: at.port };
+  // One computer has one name: a second one would list its machines twice, and a rename would orphan the running ones.
+  const before = parseHosts(savedEnv(ctx.env)), same = before.find((h) => h.name !== name && h.address === at.address && h.port === at.port);
+  if (same) stop(`That computer is already registered as ${same.name}.`, `cloudycloud host list; to rename it, first run cloudycloud host rm ${same.name}`);
   let r;
   try { r = await call(host, 'POST', '/v1/register', { json: { secret: at.secret, client: hostname().split('.')[0] } }); } catch (e) {
     if (e.code === 'bad_code') stop('The host refused that code: it is wrong, already used or older than 10 minutes.', `run cloudycloud host code on ${name}, then use the command it prints`);
@@ -203,10 +206,8 @@ async function add(ctx, args) {
     await forget(entry);
     stop(`The test of ${name} failed, so it was not registered: ${e.message}`, `fix that, then run cloudycloud host code on ${name} and use the new command it prints`);
   }
-  // One computer has one entry: a second name for it would list every machine twice.
-  const before = parseHosts(savedEnv(ctx.env)), replaced = (h) => h.name === name || (h.address === entry.address && h.port === entry.port);
-  saveHosts(ctx, [...before.filter((h) => !replaced(h)), entry]);
-  await Promise.all(before.filter(replaced).map(forget));
+  saveHosts(ctx, [...before.filter((h) => h.name !== name), entry]);
+  await Promise.all(before.filter((h) => h.name === name).map(forget)); // the replaced key
   ctx.out(`Registered ${name}: ${up[0].slots} sandboxes at once, ${up[0].used} in use.${up[0].free > 0 ? '\nA test sandbox started, ran a command and was deleted.' : ''}`);
   await useHosts(ctx);
   return keys(ctx, { again: false });
