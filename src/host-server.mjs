@@ -11,8 +11,9 @@ import { API, PORT, readState, redeemCode, sameHash, sha, tailscaleAddress, upda
 import { slotsFor } from './self-hosted-setup.mjs';
 import { createProvider as microsandbox, portBridge } from './providers/microsandbox.mjs';
 
-const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const JSON_MAX = 16 * 2 ** 20, FILE_MAX = 200 * 2 ** 20;
+const KEEPALIVE_MS = 10_000;
 const KEEP_BYTES = 64 * 2 ** 20; // output of one command kept for a client that reconnects
 const KEEP_DONE_MS = 10 * 60_000; // how long a finished command's result waits for its client
 const KEEP_ALL_BYTES = 512 * 2 ** 20; // over this, the results of finished commands are dropped, oldest first
@@ -90,7 +91,7 @@ export function createHostServer(env = process.env, deps = {}) {
   }
 
   // Sends a command's output from event `after` on. The connection may drop and come back; the command keeps running.
-  async function follow(job, after, res) {
+  async function follow(job, after, res, req) {
     if (after < job.first) throw httpError(410, 'output_lost', 'The output produced while disconnected was too large to keep.');
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
     res.flushHeaders(); // a silent command must still tell its client that it started
@@ -98,7 +99,7 @@ export function createHostServer(env = process.env, deps = {}) {
     const poke = () => wake?.();
     res.on('close', () => { gone = true; poke(); });
     job.wake.add(poke);
-    const beat = setInterval(() => res.write('{"t":"ping"}\n'), 10_000);
+    const beat = setInterval(() => { if (clientOf(req)) res.write('{"t":"ping"}\n'); else res.destroy(); }, KEEPALIVE_MS); // a revoked computer is cut off
     try {
       for (;;) {
         while (!gone && n < job.first + job.events.length) {
@@ -178,7 +179,7 @@ export function createHostServer(env = process.env, deps = {}) {
         job = startJob(o.id, m[1], client.hash, o);
       }
       if (job.client !== client.hash || job.sandbox !== m[1]) throw httpError(404, 'command_lost', 'The host service does not know this command.');
-      return follow(job, Number(o.after) || 0, res);
+      return follow(job, Number(o.after) || 0, res, req);
     }
     if ((m = is('DELETE', '/v1/commands/([0-9a-f-]{36})'))) {
       const job = jobs.get(m[1]);
@@ -213,7 +214,8 @@ export function createHostServer(env = process.env, deps = {}) {
         : ['env', ...Object.entries(SHELL_ENV).map(([k, v]) => `${k}=${v}`), 'script', '-qfc', `stty rows ${num('rows', 500)} cols ${num('cols', 1000)}; exec bash -l`, '/dev/null'];
       const child = provider.openStream(m[1], argv);
       socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: cloudycloud\r\n\r\n');
-      const end = () => { socket.destroy(); child.kill(); };
+      const check = setInterval(() => { if (!clientOf(req)) end(); }, KEEPALIVE_MS);
+      const end = () => { clearInterval(check); socket.destroy(); child.kill(); };
       child.on('error', end);
       child.stdin.on('error', end);
       socket.on('error', end);
@@ -234,6 +236,7 @@ export function createHostServer(env = process.env, deps = {}) {
 
 export async function serve(env = process.env, { log = (s) => console.log(s) } = {}) {
   const port = readState(env).port || PORT;
+  updateState(env, (s) => { s.running = VERSION; });
   const listening = new Map(), shared = { jobs: new Map(), creating: new Set() };
   const listen = (address) => new Promise((resolve, reject) => {
     const s = createHostServer(env, shared);

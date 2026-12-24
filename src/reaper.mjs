@@ -49,14 +49,15 @@ export const isAlive = (pid) => {
 
 // Deletes the machines owned by `owner`. Returns the number deleted. provider.delete retries and treats 404 as deleted.
 async function reapAttempt({ owner, provider, log = () => {} }) {
-  let failed = false;
+  let failed = false, partial = false;
   let machines;
-  const listFailed = (e) => { failed = true; log(`list failed${e.provider ? ` on ${e.provider}` : ''}: ${e.message}`); };
+  const listFailed = (e) => { failed = true; partial ||= !e.host; log(`list failed${e.provider ? ` on ${e.provider}` : ''}: ${e.message}`); };
   try { machines = await provider.list({ owner }, { onError: listFailed }); }
   catch (e) { if (!failed) listFailed(e); return { deleted: 0, failed: true }; }
   // Do not act on a partial inventory: a provider may still hold owned machines that the
-  // reaper cannot see. The watcher retries after a failed attempt.
-  if (failed) return { deleted: 0, failed: true };
+  // reaper cannot see. The watcher retries after a failed attempt. When only some of your own computers
+  // are offline, the rows of the others are complete and safe to act on; the retry covers the rest.
+  if (partial) return { deleted: 0, failed: true };
   let deleted = 0;
   for (const m of machines) {
     if (m?.labels?.owner !== owner || !m.id) continue;

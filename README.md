@@ -213,7 +213,7 @@ It registers the host, runs a test sandbox, puts your hosts first in the provide
 - **Several hosts:** add as many as you like. A new job goes to the reachable host with the most free slots. If no host has room, the next provider in your list gets the job, or the job waits. `cloudycloud host list` shows which hosts are online and how full they are.
 - **How many at once:** half the CPUs or one per 4 GB of memory, whichever is lower. Change it with `cloudycloud host start --slots NUMBER`.
 - **Keys:** your tokens stay on the computer you work on and are sent to a host when it starts a sandbox. The host does not save them in its settings. The sandbox gets a placeholder, and microsandbox puts the real value only into requests to that key's own sites.
-- **Network:** the service listens on `127.0.0.1` and the computer's Tailscale address, port 7717, and answers only registered computers. A code works once. `cloudycloud host status` lists the registered computers and `cloudycloud host revoke NAME` removes one.
+- **Network:** the service listens on `127.0.0.1` and the computer's Tailscale address, port 7717, and answers only registered computers. A code works once. `cloudycloud host status` lists the registered computers and `cloudycloud host revoke NAME` removes one. Every registered computer can use all sandboxes on the host.
 - **Sleep:** a host stays awake while its service runs. The computer you work on must stay awake until its jobs finish.
 - **Linux:** needs KVM. `cloudycloud host start` prepares it and tells you to keep `cloudycloud host serve` running.
 - **Limits:** no coordinators, desktop display, snapshots, published links, `cloudycloud mcp add` tokens or `CLOUDY_CLOUD_APT_PACKAGES` on hosts.

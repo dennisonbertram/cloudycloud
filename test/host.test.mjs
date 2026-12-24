@@ -11,7 +11,10 @@ import { contractSuite } from './provider-contract.mjs';
 import { createHostServer } from '../src/host-server.mjs';
 import { main } from '../src/host-cli.mjs';
 import { formatHosts, newCode, parseHosts, readCode, readState, tailscaleAddress } from '../src/hosts.mjs';
+import { assertProviderListed } from '../src/provider-lookup.mjs';
 import { call, createProvider } from '../src/providers/host.mjs';
+import { combine } from '../src/providers/index.mjs';
+import { reap } from '../src/reaper.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'cc-host-'));
 const cleanup = [];
@@ -141,11 +144,11 @@ test('commands stream output and keep exit codes; files are binary safe', async 
 // A TCP relay that can cut every connection, like a laptop changing networks.
 async function relay(port) {
   const socks = new Set();
-  let accept = true;
-  const server = tcpServer((a) => { if (!accept) return a.destroy(); const b = tcp(port, '127.0.0.1'); for (const s of [a, b]) { socks.add(s); s.on('error', () => {}); s.on('close', () => { a.destroy(); b.destroy(); }); } a.pipe(b); b.pipe(a); });
+  let accept = true, target = port;
+  const server = tcpServer((a) => { if (!accept) return a.destroy(); const b = tcp(target, '127.0.0.1'); for (const s of [a, b]) { socks.add(s); s.on('error', () => {}); s.on('close', () => { a.destroy(); b.destroy(); }); } a.pipe(b); b.pipe(a); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   cleanup.push(() => new Promise((r) => { for (const s of socks) s.destroy(); server.close(r); }));
-  return { port: server.address().port, cut: () => { for (const s of socks) s.destroy(); }, down: (v) => { accept = !v; } };
+  return { port: server.address().port, cut: () => { for (const s of socks) s.destroy(); }, down: (v) => { accept = !v; }, to: (p) => { target = p; } };
 }
 
 test('a dropped connection does not stop, repeat or lose output of a command', async () => {
@@ -212,6 +215,31 @@ test('host add leaves nothing behind when the test fails, and one computer keeps
   assert.equal(await main(['add', 'studio', code()], ctx), 0);
   assert.deepEqual(parseHosts({ CLOUDY_CLOUD_HOSTS: /^CLOUDY_CLOUD_HOSTS=(.*)$/m.exec(readFileSync(cfg, 'utf8'))[1] }).map((x) => x.name), ['studio']);
   assert.equal(readState(h.env).clients.length, n + 1);
+});
+
+test('an offline host does not block a machine that another host listed', async () => {
+  const a = await host('a'), b = await host('b'), all = combine([client([a.entry, b.entry])]), s = await client([a.entry]).create({ labels: { owner: 'o' } });
+  await b.close();
+  const errors = [], rows = await all.list({}, { onError: (e) => errors.push(e) });
+  Object.defineProperties(rows, { providerErrors: { value: errors }, providerNames: { value: ['host'] } });
+  assertProviderListed(rows, undefined, 'x', s.id);
+  assertProviderListed(rows, 'host', 'x', `host:${s.id}`);
+  assert.throws(() => assertProviderListed(rows, undefined, 'x', 'a-name'), (e) => e.code === 'provider_list_incomplete');
+  assert.throws(() => assertProviderListed(rows, undefined, 'stop --all'));
+  assert.equal((await all.connect(s.id)).id, s.id);
+  await assert.rejects(all.list({}));
+  assert.equal(await reap({ owner: 'o', provider: all }), 1);
+  assert.equal(a.boxes.size, 0);
+});
+
+test('a host that accepts a command but never answers is retried, not waited for', async () => {
+  const h = await host(), s0 = await client([h.entry]).create({});
+  const mute = tcpServer((s) => { s.on('error', () => {}); s.resume(); });
+  await new Promise((r) => mute.listen(0, '127.0.0.1', r));
+  cleanup.push(() => new Promise((r) => mute.close(r)));
+  const link = await relay(h.port), s = await client([{ ...h.entry, port: link.port }], {}, { silenceMs: 60, reconnectMs: 100 }).connect(s0.id);
+  link.to(mute.address().port);
+  await assert.rejects(s.commands.run('echo'), (e) => e.code === 'transient');
 });
 
 test('abort stops the command on the host', async () => {

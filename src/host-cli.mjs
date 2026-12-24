@@ -2,13 +2,13 @@
 // `cloudycloud host ...`: run sandboxes on your own computers. On the computer that runs them: start, code, status, revoke, stop.
 // On the computer you work on: add, list, keys, rm.
 import { execFile } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { helpText } from './cli-help.mjs';
 import { loadEnv, savedEnv } from './config.mjs';
-import { serve, defaultSlots } from './host-server.mjs';
+import { serve, defaultSlots, VERSION } from './host-server.mjs';
 import { formatHosts, HOST_NAME, newCode, parseHosts, PORT, readCode, readState, stateFile, tailscaleAddress, updateState } from './hosts.mjs';
 import { providerNames } from './providers/index.mjs';
 import { call, createProvider } from './providers/host.mjs';
@@ -49,10 +49,16 @@ async function unload() { for (const d of domains()) await run('launchctl', ['bo
 
 async function installService(env, port) {
   const log = join(dirname(stateFile(env)), 'host.log');
+  const text = plist({ node: process.execPath, server: SERVER, log, env: { HOME: homedir(), PATH: `${dirname(process.execPath)}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, CLOUDY_CLOUD_CONFIG: env.CLOUDY_CLOUD_CONFIG, CLOUDY_CLOUD_MSB_BIN: env.CLOUDY_CLOUD_MSB_BIN } });
+  // A restart ends the commands that are running, so a service that is already right (a new slot count, for example) stays up.
+  let saved;
+  try { saved = readFileSync(plistFile(), 'utf8'); } catch { /* first start */ }
+  if (saved === text && readState(env).running === VERSION && await running(port)) return;
   await unload();
   mkdirSync(dirname(plistFile()), { recursive: true });
   closeSync(openSync(log, 'a', 0o600));
-  writeFileSync(plistFile(), plist({ node: process.execPath, server: SERVER, log, env: { HOME: homedir(), PATH: `${dirname(process.execPath)}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`, CLOUDY_CLOUD_CONFIG: env.CLOUDY_CLOUD_CONFIG, CLOUDY_CLOUD_MSB_BIN: env.CLOUDY_CLOUD_MSB_BIN } }));
+  writeFileSync(plistFile(), text);
+
   let last;
   for (let i = 0; i < 8; i++) { // a service that was just stopped can take a moment to go
     for (const d of domains()) { last = await run('launchctl', ['bootstrap', d, plistFile()]); if (last.code === 0) break; }
@@ -256,7 +262,7 @@ export async function main(argv, ctx = {}) {
     if (cmd === 'code') { const port = readState(ctx.env).port || PORT; if (!(await running(port))) stop('The host service is not running.', 'cloudycloud host start'); printCode(ctx, port); return 0; }
     if (cmd === 'status') return await status({ ...ctx, env: { ...loadEnv(ctx.env) } });
     if (cmd === 'revoke') return revoke(ctx, args);
-    if (cmd === 'stop') { if (process.platform === 'darwin') { await unload(); rmSync(plistFile(), { force: true }); } ctx.out('The host service is stopped and will not start again by itself. Running sandboxes stay until their deadline.'); return 0; }
+    if (cmd === 'stop' && !args.length) { if (process.platform !== 'darwin') stop('Cloudy Cloud did not start the host service on this computer, so it cannot stop it.', 'end the program that runs cloudycloud host serve'); { await unload(); rmSync(plistFile(), { force: true }); } ctx.out('The host service is stopped and will not start again by itself. Running sandboxes stay until their deadline.'); return 0; }
     if (cmd === 'add') return await add(ctx, args);
     if (cmd === 'list' || cmd === 'ls') return await list(ctx, args);
     if (cmd === 'keys') return await keys(ctx);

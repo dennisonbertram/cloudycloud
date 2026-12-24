@@ -167,7 +167,7 @@ const lookupScope = (token, rows, placement) => {
 function resolve(token, rows, events) {
   const placement = placementFor(token, events);
   const scope = lookupScope(token, rows, placement);
-  assertProviderListed(rows, scope, `machine target "${one(token)}"`);
+  assertProviderListed(rows, scope, `machine target "${one(token)}"`, placement?.machine ?? token);
   const qualified = qualifiedMachine(token, rows);
   if (qualified) return qualified;
   const unique = (found, kind) => {
@@ -221,7 +221,7 @@ async function stop(c, { all, yes, pos }) {
     reportOtherProviderErrors(c, rows, scope, reported);
     // List again right before deleting: the resolved row may have changed or gone since it was read.
     const refreshed = await c.list({ reportErrors: false });
-    assertProviderListed(refreshed, scope, `machine target "${one(pos[0])}"`);
+    assertProviderListed(refreshed, scope, `machine target "${one(pos[0])}"`, m.id);
     reportOtherProviderErrors(c, refreshed, scope, reported);
     const still = refreshed.find((x) => machineKey(x) === machineKey(m));
     if (!still) return c.out(`${m.name} (${one(m.id)}) is already gone; nothing to delete.`);

@@ -45,7 +45,7 @@ export async function listMachines(env, provider) {
   const listed = await provider.list({ purpose: 'cloudy-cloud' }, { sdk: true, onError: (e) => {
     let message = redact(String(e.message ?? 'Provider list failed.'));
     for (const value of values) message = message.split(value).join('[redacted]');
-    providerErrors.push({ provider: e.provider, code: e.code ?? 'api', message });
+    providerErrors.push({ provider: e.provider, code: e.code ?? 'api', message, ...(e.host && { host: e.host }) });
   } });
   const rows = listed.map((m) => ({
     id: m.id, provider: m.provider ?? provider.name, name: m.name, role: m.labels?.role, owner: m.labels?.owner, labels: cleanLabels(m.labels), state: m.state, status: m.status,

@@ -22,7 +22,7 @@ const nap = (ms, signal) => new Promise((r) => { const t = setTimeout(done, ms);
 
 // One request. Resolves the response once its headers arrive. An error has `reached`: whether a connection was made, so
 // `reached: false` proves that the host never got the request.
-export function open(host, method, path, { data, type, signal, timeoutMs = REQUEST_MS, connectMs = CONNECT_MS, headers } = {}) {
+export function open(host, method, path, { data, type, signal, timeoutMs = REQUEST_MS, connectMs = CONNECT_MS, headersMs = timeoutMs, headers } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(aborted());
     let reached = false;
@@ -30,12 +30,13 @@ export function open(host, method, path, { data, type, signal, timeoutMs = REQUE
     const lost = (why) => req.destroy(fail('transient', `The host ${host.name} (${host.address}) ${why}.`));
     const connect = setTimeout(() => lost('did not answer'), connectMs);
     const total = setTimeout(() => lost(`did not finish the request in ${Math.round(timeoutMs / 1000)} s`), timeoutMs);
+    const first = setTimeout(() => lost('accepted the request but did not answer'), headersMs);
     const stop = () => req.destroy(aborted());
-    const clear = () => { clearTimeout(connect); clearTimeout(total); signal?.removeEventListener('abort', stop); };
+    const clear = () => { clearTimeout(connect); clearTimeout(first); clearTimeout(total); signal?.removeEventListener('abort', stop); };
     signal?.addEventListener('abort', stop, { once: true });
     req.on('socket', (s) => s.once('connect', () => { reached = true; clearTimeout(connect); s.setKeepAlive(true, 15_000); }));
     req.on('error', (e) => { clear(); reject(e.name === 'AbortError' ? e : Object.assign(fail('transient', e.code === 'transient' ? e.message : `The connection to the host ${host.name} (${host.address}) failed: ${e.code ?? e.message}.`, { cause: e }), { reached })); });
-    req.on('response', (res) => { res.on('close', clear); resolve(res); });
+    req.on('response', (res) => { clearTimeout(first); res.on('close', clear); resolve(res); });
     req.on('upgrade', (res, socket, head) => { clear(); resolve(Object.assign(res, { socket, head })); });
     req.end(data);
   });
@@ -81,7 +82,7 @@ export function createProvider(env = process.env, deps = {}) {
       sent = true;
       try {
         const res = await check(host, await open(host, 'POST', `${path}/commands`, {
-          data: JSON.stringify({ id, after, ...(started ? { attach: true } : { cmd, cwd, timeoutMs }) }), signal, connectMs: timing.connectMs, timeoutMs: 2 ** 31 - 1,
+          data: JSON.stringify({ id, after, ...(started ? { attach: true } : { cmd, cwd, timeoutMs }) }), signal, connectMs: timing.connectMs, headersMs: timing.silenceMs, timeoutMs: 2 ** 31 - 1,
         }));
         started = true;
         lostAt = undefined;
@@ -155,6 +156,7 @@ export function createProvider(env = process.env, deps = {}) {
   const api = {
     name: 'host',
     keyName: 'CLOUDY_CLOUD_HOSTS',
+    owns: (id) => /^.+_cc-[0-9a-f]{12}$/.test(String(id)), // an ID names its host, so no listing is needed to route it
     survey,
     caps: {
       hasServerTTL: true, hasProxySecrets: true, localSecrets: true, hasSudo: false, hasEgressPolicy: true, hasSnapshots: false, hasPortForward: true,
@@ -205,10 +207,10 @@ export function createProvider(env = process.env, deps = {}) {
         try {
           const r = await req(host, 'GET', `/v1/sandboxes?${new URLSearchParams(labels)}`);
           for (const s of r.sandboxes) { const id = `${host.name}_${s.id}`; rows.push({ ...s, id, machineName: id, name: s.name === s.id ? id : s.name }); }
-        } catch (e) { errors.push(e); }
+        } catch (e) { errors.push(Object.assign(e, { host: host.name })); }
       }));
-      if (errors.length && !onError) throw errors[0];
-      for (const e of errors) onError(e);
+      if (errors.length && (!onError || errors.length === hosts().length)) throw errors[0];
+      for (const e of errors) onError(e); // `host` marks a partial failure: the rows of the other hosts are complete
       return rows;
     },
 
