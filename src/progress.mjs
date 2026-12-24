@@ -3,7 +3,7 @@
 // Lines that are not JSON (stderr mixed into a Instabox background log) are ignored.
 
 const ARG_KEYS = ['file_path', 'path', 'notebook_path', 'command', 'pattern', 'url', 'query', 'description'];
-const TOKEN_LIKE = /\b(?:sk-|ghp_|gho_|github_pat_|ibk_)[A-Za-z0-9_-]+/g;
+const TOKEN_LIKE = /\b(?:sk-|ghp_|gho_|github_pat_|ibk_|cch_)[A-Za-z0-9_-]+/g;
 const STEP_MAX = 60;
 export const STATUS_MAX = 200;
 export const LOCAL_ALIAS = 'worker';

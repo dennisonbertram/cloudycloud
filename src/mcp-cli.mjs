@@ -125,8 +125,8 @@ async function add(name, ctx, allowLiteral = false) {
     const provider = loadEnv(env).CLOUDY_CLOUD_PROVIDER || 'instabox';
     const h = hosts.map((x) => `--host ${shq(x)}`).join(' ');
     out('This server sends a secret. Cloud machines run agents with permission checks off, so the value is not copied.');
-    if (provider === 'microsandbox') {
-      out(`It is written as ${uniq.map((r) => `\${${r}}`).join(', ')}, but MCP server tokens do not reach workers on the microsandbox provider yet, so a cloud_agent call that uses ${name} is refused until then.`);
+    if (provider === 'microsandbox' || provider === 'host') {
+      out(`It is written as ${uniq.map((r) => `\${${r}}`).join(', ')}, but MCP server tokens do not reach workers on the ${provider} provider yet, so a cloud_agent call that uses ${name} is refused until then.`);
       // --allow-literal only rewrites a literal value found in the entry; when it already holds ${...} references the hint must say where the value goes first.
       if (literals) out(`  To run it anyway, keep the real token on each machine: cloudy-cloud mcp add ${shq(name)} --allow-literal`);
       else out(`  To run it anyway, put the real token in the ${name} entry in your Claude Code config, then rerun: cloudy-cloud mcp add ${shq(name)} --allow-literal`);

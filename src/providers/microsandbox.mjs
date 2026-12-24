@@ -27,6 +27,7 @@ const PREFIX = 'cloudy-cloud.';
 const HOME = '/home/worker';
 const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 const IMAGE = `cloudy-cloud-worker:${VERSION}`;
+const PUBLISHED_IMAGE = `ghcr.io/dennisonbertram/cloudy-cloud-worker:${VERSION}`;
 const DOCKERFILE = fileURLToPath(new URL('../../docker/worker.Dockerfile', import.meta.url));
 const GONE = /not found|no such|does not exist|unknown (sandbox|image)/i; // unverified: msb's exact "gone" text
 const ALIVE = new Set(['Running', 'Starting', 'Created', 'Paused', 'Draining']); // msb ls statuses still holding a slot
@@ -45,6 +46,9 @@ export const egressOk = (h) => {
     && !NUM_LABEL.test(parts[parts.length - 1])
     && parts.every((l) => DNS_LABEL.test(l));
 };
+// Every create in this process: an ID is reserved before its microVM exists, so parallel starts cannot pass the slot check together.
+const starting = new Set();
+let admission = Promise.resolve();
 const fail = (code, message, extra) => Object.assign(new Error(message), { code }, extra);
 const cleanupUnconfirmed = (id) => fail('cleanup_unconfirmed', `microsandbox ${id} failed setup and cleanup could not be confirmed; refusing to use it or start another provider.`, { provider: 'microsandbox', machineId: id, allocated: true });
 const q = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`; // POSIX single-quote, for commands inside the guest
@@ -63,6 +67,9 @@ export function resolveMsbBin(env = process.env) {
   }
   return '';
 }
+
+// The program that joins its stdin and stdout to a port inside the guest.
+export const portBridge = (port) => ['node', '-e', `const s=require('net').connect(${Number(port)},'127.0.0.1');process.stdin.pipe(s).pipe(process.stdout);s.on('error',(e)=>{console.error(e.message);process.exit(1)})`];
 
 export function createProvider(env = process.env, deps = {}) {
   const spawn = deps.spawn ?? nodeSpawn;
@@ -169,7 +176,33 @@ export function createProvider(env = process.env, deps = {}) {
       : ['Stopped', 'Paused', 'Draining'].includes(state) ? 'stopped' : state === 'Crashed' ? 'failed' : state.toLowerCase() || 'stopped';
     return { id: r.name, name: l.name ?? r.name, machineName: r.name, labels: l, state, status, startedAt: Date.parse(l.startedAt) || Date.parse(r.created_at) || 0, deleteAt: l.deleteAt };
   })).then((a) => a.filter(Boolean));
-  const aliveCount = async () => (await lsRows()).filter((r) => ALIVE.has(String(r.status))).length; // counted from ls status rows: no inspects
+  const alive = async () => (await lsRows()).filter((r) => ALIVE.has(String(r.status))); // from ls status rows: no inspects
+  // Take a slot, one caller at a time. An ID counts while its create runs and once it is listed. `before` covers a create that
+  // finishes between the listing and the count.
+  const reserve = (id) => {
+    const turn = admission.then(async () => {
+      const before = [...starting];
+      const used = new Set([...(await alive()).map((r) => r.name), ...before, ...starting]);
+      if (used.size >= slots) throw slotsFull();
+      starting.add(id);
+    });
+    admission = turn.catch(() => {});
+    return turn;
+  };
+  // The worker image: one loaded by hand, else the published one, pulled on first use.
+  let imageRef;
+  const ensureImage = async () => {
+    if (imageRef) return imageRef;
+    for (const ref of [IMAGE, PUBLISHED_IMAGE]) {
+      const found = await msb(['image', 'inspect', ref]).then(() => true, (e) => {
+        if (e.code === 'no_key' || !GONE.test(`${e.stderr ?? ''}${e.message}`)) throw e; // keep the real cause: a backend error is not "missing image"
+        return false;
+      });
+      if (found) return (imageRef = ref);
+    }
+    await msb(['pull', '-q', PUBLISHED_IMAGE]).catch((e) => { throw e.code === 'no_key' ? e : missingImage(); });
+    return (imageRef = PUBLISHED_IMAGE);
+  };
   const expired = (deleteAt) => deleteAt && Date.parse(deleteAt) <= now();
 
   // Our own error texts carry trusted guidance fields (local, short, next) so a terminal renders them as
@@ -278,12 +311,7 @@ export function createProvider(env = process.env, deps = {}) {
         // deny-all, then DNS plus each allowed host; --tls-intercept lets the host rules see HTTPS targets (docs example)
         net.push('--net-default', 'deny', ...['dns', ...egress.allow].flatMap((h) => ['--net-rule', `allow@${h}`]), '--tls-intercept');
       }
-      await msb(['image', 'inspect', IMAGE]).catch((e) => {
-        if (e.code === 'no_key') throw e;
-        throw GONE.test(`${e.stderr ?? ''}${e.message}`) ? missingImage() : e; // keep the real cause: a backend error is not "missing image"
-      });
-      // ponytail: the count is read before create, so two creators can both pass; the post-create re-check below removes the loser.
-      if (await aliveCount() >= slots) throw slotsFull();
+      const image = await ensureImage();
       const id = `cc-${randomBytes(6).toString('hex')}`;
       // nothing an error echoes may contain a value the create child saw (spawn errors can quote env values)
       const scrub = (e) => {
@@ -291,15 +319,21 @@ export function createProvider(env = process.env, deps = {}) {
           for (const v of Object.values(cenv)) if (typeof v === 'string' && v.length >= 4) e[f] = e[f].split(v).join('<redacted>');
         return e;
       };
-      await msb(['create', IMAGE, '--name', id, '-c', '2', '-m', '4G', '--max-duration', `${ttl}s`, ...label, ...enva, ...sargs, ...net], { env: cenv })
+      await reserve(id);
+      try {
+      await msb(['create', image, '--name', id, '-c', '2', '-m', '4G', '--max-duration', `${ttl}s`, ...label, ...enva, ...sargs, ...net], { env: cenv })
         .catch(async (e) => {
           try { await api.delete(id); } catch { throw cleanupUnconfirmed(id); }
           throw scrub(e);
         }); // a half-created VM must not leak
-      if (await aliveCount() > slots) { // a parallel create may have won the last slot while ours spawned
+      // Another process on this computer may have taken the last slot meanwhile: the newest over the limit gives way, so exactly
+      // the extra ones are removed and never all of them.
+      const order = (await alive()).sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)) || String(x.name).localeCompare(String(y.name)));
+      if (order.findIndex((r) => r.name === id) >= slots) {
         try { await api.delete(id); } catch { throw cleanupUnconfirmed(id); }
         throw slotsFull();
       }
+      } finally { starting.delete(id); }
       return sandbox(id, name ?? id, all.deleteAt);
     },
 
@@ -343,14 +377,14 @@ export function createProvider(env = process.env, deps = {}) {
       try { // an abort before or during connect resolves the forward rather than hanging it
         await Promise.race([api.connect(id), new Promise((_, rej) => signal?.addEventListener('abort', () => rej(aborted()), { once: true }))]);
       } catch (e) { if (e?.name === 'AbortError') return 0; throw e; }
-      const bridge = `const s=require('net').connect(${remote},'127.0.0.1');process.stdin.pipe(s).pipe(process.stdout);s.on('error',(e)=>{console.error(e.message);process.exit(1)})`;
+      const bridge = portBridge(remote);
       return new Promise((resolve, reject) => {
         if (signal?.aborted) return resolve(0); // connect won the race while the abort was already queued
         const socks = new Set(), kids = new Set();
         const server = createServer({ allowHalfOpen: true }, (sock) => { // a client may send its request, then half-close
           if (signal?.aborted) return sock.destroy(); // a connection racing the abort gets no bridge child
           socks.add(sock); sock.on('close', () => socks.delete(sock));
-          const child = spawn(bin, ['exec', '--stream', id, '--', 'node', '-e', bridge], { stdio: ['pipe', 'pipe', 'ignore'], env: childEnv() });
+          const child = api.openStream(id, bridge);
           kids.add(child); child.on('close', () => kids.delete(child));
           sock.pipe(child.stdin);
           child.stdout.pipe(sock);
@@ -371,6 +405,11 @@ export function createProvider(env = process.env, deps = {}) {
         }, { once: true });
       });
     },
+    ensureImage,
+    // For the host service: how many microVMs may run here, and how many do.
+    async usage() { return { slots, used: new Set([...(await alive()).map((r) => r.name), ...starting]).size }; },
+    // A raw two-way stream to a program in the guest (a port bridge or a shell), as a child process.
+    openStream: (id, argv) => spawn(bin, ['exec', '--stream', id, '--', ...argv], { stdio: ['pipe', 'pipe', 'ignore'], env: childEnv() }),
     async publishPort() { throw new Error('microsandbox does not publish links'); },
     async unpublishPort() { return 1; },
 

@@ -13,7 +13,7 @@ const MAX_READ = 16 * 1024 * 1024; // only the newest 16 MB are read; older hist
 // Known key shapes, "Authorization: Bearer ...", and NAME=value for names that end in KEY, TOKEN, SECRET or PASSWORD.
 const SECRET_RES = [
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}/g,
-  /\b(?:ghp|gho|ghu|ghs|ghr|github_pat|ibk|xox[abp])[_-][A-Za-z0-9_-]{8,}/g,
+  /\b(?:ghp|gho|ghu|ghs|ghr|github_pat|ibk|cch|xox[abp])[_-][A-Za-z0-9_-]{8,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\brt_[A-Za-z0-9._-]{20,}/g, // a ChatGPT (Codex) refresh token
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g,

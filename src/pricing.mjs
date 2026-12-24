@@ -7,6 +7,7 @@ export const PRICES = {
   instabox: { usd: (size) => Number(hourly(size)), source: 'https://instabox.sh/docs/account/pricing.md', read: '2026-11-09' },
   'self-hosted': { usd: () => 0 }, // runs on the user's own machine
   microsandbox: { usd: () => 0 },
+  host: { usd: () => 0 },
 };
 
 export function routeMode(env = {}) {

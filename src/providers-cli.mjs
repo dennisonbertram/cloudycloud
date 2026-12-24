@@ -8,16 +8,16 @@ import { helpText } from './cli-help.mjs';
 import { egressAllow, envLine, loadEnv, proxySecrets, savedEnv } from './config.mjs';
 import { loadProviders, providerNames } from './providers/index.mjs';
 
-const KNOWN = ['instabox', 'self-hosted', 'microsandbox', 'boat', 'e2b'];
+const KNOWN = ['instabox', 'self-hosted', 'microsandbox', 'host', 'boat', 'e2b'];
 // The setting that lets a provider keep keys off its machines. It is only suggested when loading the adapter
 // with it set really reports hasProxySecrets.
 const OPT_IN = { e2b: 'CLOUDY_CLOUD_E2B_KEYS_AT_PROXY' };
 const CLAUDE_KEYS = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'];
 
 const configFile = (env) => env.CLOUDY_CLOUD_CONFIG || join(homedir(), '.config/cloudy-cloud/env');
-const listSet = (e) => !!(e.CLOUDY_CLOUD_PROVIDERS || e.CLOUDY_CLOUD_PROVIDER);
-const loadOne = async (name, env) => (await loadProviders({ ...env, CLOUDY_CLOUD_PROVIDERS: name }, { baseEnv: env }))[0];
-const keepsKeysOff = (p) => Boolean(p.caps.hasProxySecrets);
+export const listSet = (e) => !!(e.CLOUDY_CLOUD_PROVIDERS || e.CLOUDY_CLOUD_PROVIDER);
+export const loadOne = async (name, env) => (await loadProviders({ ...env, CLOUDY_CLOUD_PROVIDERS: name }, { baseEnv: env }))[0];
+export const keepsKeysOff = (p) => Boolean(p.caps.hasProxySecrets);
 const handling = (off) => (off ? 'keeps your keys off its machines' : 'puts your keys on its machines');
 
 function hasKey(p, env) {
@@ -29,7 +29,7 @@ function hasKey(p, env) {
   return !!env[p.keyName];
 }
 
-const setupStep = (name) => (name === 'microsandbox' ? 'curl -fsSL https://install.microsandbox.dev | sh' : `cloudycloud setup --provider ${name}`);
+const setupStep = (name) => (name === 'host' ? 'cloudycloud host start on the computer that will run sandboxes, then the command it prints here' : name === 'microsandbox' ? 'curl -fsSL https://install.microsandbox.dev | sh' : `cloudycloud setup --provider ${name}`);
 
 // Things that would stop this provider running a job, as far as this computer can tell.
 function problems(p, env) {
@@ -49,7 +49,7 @@ function problems(p, env) {
 }
 
 // Replaces or removes NAME=value lines and keeps every other byte. Atomic, mode 600.
-function writeSettings(env, settings) {
+export function writeSettings(env, settings) {
   let file = configFile(env);
   try { file = realpathSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; } // keep a symlinked env file a symlink
   let text = '';
@@ -72,7 +72,7 @@ function writeSettings(env, settings) {
 }
 
 // One provider is saved as the single setting, so `setup --provider` can still switch it.
-const save = (env, names) => writeSettings(env, names.length === 1
+export const saveProviders = (env, names) => writeSettings(env, names.length === 1
   ? { CLOUDY_CLOUD_PROVIDERS: null, CLOUDY_CLOUD_PROVIDER: names[0] }
   : { CLOUDY_CLOUD_PROVIDERS: names.join(',') });
 
@@ -147,7 +147,7 @@ async function change(cmd, name, atFront, ctx) {
     if (names.length === 1) { ctx.err(`Not removed: ${name} is your only provider.\nNext step: add another one first: cloudycloud providers add <name>`); return 1; }
     const { keyName } = await ctx.load(name, env);
     const rest = names.filter((n) => n !== name);
-    save(ctx.env, rest);
+    saveProviders(ctx.env, rest);
     ctx.out(`Removed ${name}. Providers, in the order tried: ${rest.join(', ')}.\n${keyName} was not changed: what you saved stays in ${file}.`);
   } else {
     if (names.includes(name)) { ctx.out(`${name} is already in your provider list (${names.join(', ')}). Nothing changed.`); return 0; }
@@ -157,14 +157,14 @@ async function change(cmd, name, atFront, ctx) {
     if (!hasKey(added, env)) {
       let next = `Next step: run ${setupStep(name)}\nThen run: cloudycloud providers add ${name}${atFront ? ' --first' : ''}`;
       // Without a saved list, setup makes NAME the only provider, so the follow-up puts the current one back.
-      if (name !== 'microsandbox' && !saved.CLOUDY_CLOUD_PROVIDERS && names.length === 1) {
+      if (!['microsandbox', 'host'].includes(name) && !saved.CLOUDY_CLOUD_PROVIDERS && names.length === 1) {
         next = `Next step: run ${setupStep(name)}\nSetup makes ${name} your only provider, so then run: cloudycloud providers add ${names[0]}${atFront ? '' : ' --first'}`;
       }
       ctx.err(`Not added: ${added.keyName} is not set.\n${next}`);
       return 1;
     }
     const list = atFront ? [name, ...names] : [...names, name];
-    save(ctx.env, list);
+    saveProviders(ctx.env, list);
     ctx.out(`Added ${name}. Providers, in the order tried: ${list.join(', ')}. Saved in ${file}.`);
     for (const p of problems(added, env)) ctx.out(`Before ${name} can run a job: ${p.problem}.\nNext step: ${p.nextStep}`);
   }

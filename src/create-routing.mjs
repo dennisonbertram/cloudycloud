@@ -13,7 +13,7 @@ export function classifyCreateFailure(error) {
   if (neverReached(error)) return 'next';
   // The Instabox SDK's codes for a lost connection and a timed-out request: the create may have arrived.
   if (['network_error', 'request_timeout'].includes(code)) return 'reconcile';
-  if (isRateLimited(error) || isQuotaExceeded(error) || ['no_key', 'machine_no_capacity',
+  if (isRateLimited(error) || isQuotaExceeded(error) || ['no_key', 'provider_unreachable', 'machine_no_capacity',
     'size_not_allowed', 'machine_not_on_plan', 'machine_gpu_limit'].includes(code)) return 'next';
   if (!code && classifyProviderError(error?.message)?.kind === 'connection') return 'reconcile';
   return undefined;
