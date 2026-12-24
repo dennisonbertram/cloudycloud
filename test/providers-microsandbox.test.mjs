@@ -521,6 +521,15 @@ test('a racing create over the slot limit is removed after creation', async () =
   assert.deepEqual([...box.table.keys()], ['cc-racer'], 'the loser was not removed');
 });
 
+test('with discard, streamed output is not collected as well', async () => {
+  const { provider } = make();
+  const s = await mk(provider);
+  let got = '';
+  const r = await s.commands.run('printf hello', { discard: true, onStdout: (d) => { got += d; } });
+  assert.equal(r.stdout, '');
+  assert.equal(got, 'hello');
+});
+
 test('parallel creates fill the slots exactly: the extra ones are refused and none that fit is lost', async () => {
   const box = fakeMsb();
   const make1 = () => createProvider({ ...ENV, CLOUDY_CLOUD_MSB_SLOTS: '2' }, { spawn: box.spawn }); // one provider per request, as in the host service

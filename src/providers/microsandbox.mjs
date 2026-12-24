@@ -25,6 +25,7 @@ import { mcpFile } from '../mcpsync.mjs';
 
 const PREFIX = 'cloudy-cloud.';
 const HOME = '/home/worker';
+const READ_MAX = 200 * 2 ** 20;
 const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 const IMAGE = `cloudy-cloud-worker:${VERSION}`;
 const PUBLISHED_IMAGE = `ghcr.io/dennisonbertram/cloudy-cloud-worker:${VERSION}`;
@@ -102,9 +103,10 @@ export function createProvider(env = process.env, deps = {}) {
   };
   const aborted = () => Object.assign(new Error('aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
 
+  // `discard`: the caller takes the output through onStdout/onStderr, so it is not collected here too.
   // One `msb` call: argv only (never a shell). opts.env holds *extra* child env vars — how secret and env
   // values reach `msb create` without appearing in argv.
-  const once = (args, { stdin, onStdout, onStderr, signal, env: extra, onSpawn } = {}) => new Promise((resolve, reject) => {
+  const once = (args, { discard, stdin, onStdout, onStderr, signal, env: extra, onSpawn } = {}) => new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(aborted());
     let child;
     try { child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'], env: childEnv(extra) }); }
@@ -116,8 +118,8 @@ export function createProvider(env = process.env, deps = {}) {
     signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.setEncoding?.('utf8');
     child.stderr.setEncoding?.('utf8');
-    child.stdout.on('data', (d) => { d = String(d); stdout += d; try { onStdout?.(d); } catch { /* a bad callback must not kill the call */ } });
-    child.stderr.on('data', (d) => { d = String(d); stderr += d; try { onStderr?.(d); } catch { /* a bad callback must not kill the call */ } });
+    child.stdout.on('data', (d) => { d = String(d); if (!discard) stdout += d; try { onStdout?.(d); } catch { /* a bad callback must not kill the call */ } });
+    child.stderr.on('data', (d) => { d = String(d); stderr = discard ? (stderr + d).slice(-4096) : stderr + d; try { onStderr?.(d); } catch { /* a bad callback must not kill the call */ } });
     child.on('error', (e) => finish(reject, e?.code === 'ENOENT' ? noMsb() : fail('transient', `cannot start ${bin}: ${e.message}`)));
     child.on('close', (code) => {
       if (code === null) return finish(reject, fail('transient', `${bin} was killed`));
@@ -151,7 +153,9 @@ export function createProvider(env = process.env, deps = {}) {
     // matches empty-valued labels — every cloudy-cloud sandbox carries purpose=cloudy-cloud
     const args = ['ls', '--format', 'json', '--label', `${PREFIX}purpose=cloudy-cloud`];
     for (const [k, v] of Object.entries(sel)) args.push('--label', `${PREFIX}${k}=${v}`);
-    const out = (await msb(args)).stdout;
+    const out = (await msb(args, { signal: AbortSignal.timeout(60_000) }).catch((e) => {
+      throw e?.name === 'AbortError' ? fail('transient', 'msb ls did not answer within 60 seconds.') : e; // a hung listing must not block every later create
+    })).stdout;
     try { const j = JSON.parse(out.trim() || '[]'); return Array.isArray(j) ? j : []; }
     catch (e) { throw fail('transient', `msb ls returned invalid JSON: ${e.message}`); }
   };
@@ -230,12 +234,14 @@ export function createProvider(env = process.env, deps = {}) {
         },
         async read(path) { // base64 keeps binary safe through the utf8 stdout pipe
           await guard();
-          const r = await exec(['--no-stdin'], ['sh', '-c', `base64 < ${q(path)}`]);
-          return Buffer.from(r.stdout.replace(/\s/g, ''), 'base64');
+          const r = await exec(['--no-stdin'], ['sh', '-c', `exec < ${q(path)} || exit 1; head -c ${READ_MAX + 1} | base64`]);
+          const data = Buffer.from(r.stdout.replace(/\s/g, ''), 'base64');
+          if (data.length > READ_MAX) throw fail('too_large', `${path} is larger than ${READ_MAX / 2 ** 20} MB, the most that can be read.`);
+          return data;
         },
       },
       commands: {
-        async run(cmd, { cwd, timeoutMs, signal, onStdout, onStderr } = {}) {
+        async run(cmd, { cwd, timeoutMs, signal, onStdout, onStderr, discard } = {}) {
           await guard();
           const marker = randomBytes(8).toString('hex');
           const secs = timeoutMs > 0 ? Math.ceil(timeoutMs / 1000) : 0;
@@ -243,7 +249,7 @@ export function createProvider(env = process.env, deps = {}) {
           const inner = `CC_RUN=${marker} exec ${secs ? `timeout -k 5 ${secs} ` : ''}sh -c ${q(cmd)}`;
           let spawned = false; // a queued call that never reached msb has nothing to clean up
           try {
-            return await exec(['--no-stdin', ...(onStdout || onStderr ? ['--stream'] : []), '-w', cwd || HOME], ['sh', '-c', inner], { signal, onStdout, onStderr, onSpawn: () => { spawned = true; } });
+            return await exec(['--no-stdin', ...(onStdout || onStderr ? ['--stream'] : []), '-w', cwd || HOME], ['sh', '-c', inner], { signal, onStdout, onStderr, discard, onSpawn: () => { spawned = true; } });
           } catch (e) {
             if (e?.name === 'AbortError') { // the local msb died; end the command inside the guest (same marker scan as self-hosted)
               if (spawned) {
@@ -328,7 +334,11 @@ export function createProvider(env = process.env, deps = {}) {
         }); // a half-created VM must not leak
       // Another process on this computer may have taken the last slot meanwhile: the newest over the limit gives way, so exactly
       // the extra ones are removed and never all of them.
-      const order = (await alive()).sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)) || String(x.name).localeCompare(String(y.name)));
+      const left = await alive().catch(async (e) => {
+        try { await api.delete(id); } catch { throw cleanupUnconfirmed(id); }
+        throw e;
+      });
+      const order = left.sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)) || String(x.name).localeCompare(String(y.name)));
       if (order.findIndex((r) => r.name === id) >= slots) {
         try { await api.delete(id); } catch { throw cleanupUnconfirmed(id); }
         throw slotsFull();

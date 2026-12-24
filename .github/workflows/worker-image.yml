@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,7 +31,16 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: v
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      # A published version is never replaced: hosts that already have it would not get the change.
+      - id: tag
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/cloudy-cloud-worker:${{ steps.v.outputs.version }}
+        run: |
+          if out=$(docker buildx imagetools inspect "$IMAGE" 2>&1); then echo "$IMAGE is already published"; echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif grep -qiE 'not found|manifest unknown|name unknown|denied' <<<"$out"; then echo "exists=false" >> "$GITHUB_OUTPUT"
+          else echo "$out"; exit 1; fi
+      - if: steps.tag.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
         with:
           file: docker/worker.Dockerfile
           context: docker

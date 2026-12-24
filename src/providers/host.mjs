@@ -14,6 +14,8 @@ const CREATE_MS = 10 * 60_000; // the first create on a host may download the wo
 const SILENCE_MS = 35_000; // the service sends a ping every 10 s while a command runs
 const RECONNECT_MS = 10 * 60_000;
 const SHELL = fileURLToPath(new URL('../host-shell.mjs', import.meta.url));
+const KEEP = 64 * 2 ** 20; // the most output returned at the end; callbacks get all of it
+const keep = (s) => (s.length > 2 * KEEP ? s.slice(-KEEP) : s);
 const fail = (code, message, extra) => Object.assign(new Error(message), { code }, extra);
 const aborted = () => Object.assign(new Error('aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
 const nap = (ms, signal) => new Promise((r) => { const t = setTimeout(done, ms); function done() { clearTimeout(t); signal?.removeEventListener('abort', done); r(); } if (signal?.aborted) done(); else signal?.addEventListener('abort', done); });
@@ -59,11 +61,12 @@ export function createProvider(env = process.env, deps = {}) {
   const timing = { connectMs: CONNECT_MS, silenceMs: SILENCE_MS, reconnectMs: RECONNECT_MS, retryMs: 1000, ...deps.timing };
   const req = (h, m, p, o) => call(h, m, p, { connectMs: timing.connectMs, ...o });
   const need = () => { const list = hosts(); if (!list.length) throw fail('no_key', api.text.noKeyFix, { local: true }); return list; };
-  // '' hosts are never guessed: an ID that names no registered host is not ours.
   const locate = (id) => {
     const at = String(id).lastIndexOf('_'), name = String(id).slice(0, at), box = String(id).slice(at + 1);
-    const host = at > 0 && /^cc-[0-9a-f]{12}$/.test(box) && need().find((h) => h.name === name);
-    if (!host) throw fail('not_found', `No machine ${id} on your registered hosts.`);
+    if (at < 1 || !/^cc-[0-9a-f]{12}$/.test(box)) throw fail('not_found', `No machine ${id} on your registered hosts.`);
+    const host = need().find((h) => h.name === name);
+    // The machine may well be running: `foreign` keeps callers from reading this as proof that it is gone.
+    if (!host) throw fail('not_found', `The machine ${id} is on the host ${name}, which is not registered here.\nNext step: run cloudycloud host code on ${name}, then here: cloudycloud host add ${name} CODE`, { foreign: true, local: true });
     return { host, path: `/v1/sandboxes/${box}` };
   };
 
@@ -94,8 +97,8 @@ export function createProvider(env = process.env, deps = {}) {
             for (const line of lines) {
               const ev = JSON.parse(line);
               if (ev.n) after = ev.n;
-              if (ev.t === 'o') { stdout += ev.d; cb(onStdout, ev.d); }
-              else if (ev.t === 'e') { stderr += ev.d; cb(onStderr, ev.d); }
+              if (ev.t === 'o') { stdout = keep(stdout + ev.d); cb(onStdout, ev.d); }
+              else if (ev.t === 'e') { stderr = keep(stderr + ev.d); cb(onStderr, ev.d); }
               else if (ev.t === 'exit' || ev.t === 'error') end = ev;
             }
           }
@@ -104,7 +107,7 @@ export function createProvider(env = process.env, deps = {}) {
       } catch (e) {
         if (end) break;
         if (signal?.aborted) continue;
-        if (e.answered || e.code === 'no_key') throw Object.assign(e, { code: ['command_lost', 'output_lost'].includes(e.code) ? 'transient' : e.code, stdout, stderr });
+        if (e.answered || e.code === 'no_key') throw Object.assign(e, { code: ['command_lost', 'output_lost'].includes(e.code) ? 'transient' : e.code, status: undefined, stdout, stderr });
         if (e.reached !== false) started = true; // the host may have the command, so it is never sent twice
         lostAt ??= Date.now();
         if (Date.now() - lostAt >= timing.reconnectMs) throw fail('transient', `The connection to the host ${host.name} was lost and did not come back.`, { stdout, stderr, cause: e });
@@ -211,7 +214,7 @@ export function createProvider(env = process.env, deps = {}) {
 
     async delete(id, { retries = 2, log } = {}) {
       let at;
-      try { at = locate(id); } catch (e) { if (e.code === 'not_found') return; throw e; }
+      try { at = locate(id); } catch (e) { if (e.code === 'not_found' && !e.foreign) return; throw e; }
       for (let n = 0; ; n++) {
         try { return void await req(at.host, 'DELETE', at.path); } catch (e) {
           if (e.code === 'not_found') return;

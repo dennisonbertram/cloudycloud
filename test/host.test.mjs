@@ -30,6 +30,7 @@ function backend(slots = 3) {
       async create(o) {
         if (boxes.size >= slots) throw fail('quota_exceeded', 'full');
         seen.push({ env, o });
+        if (o.labels?.slow) await new Promise((r) => setTimeout(r, 200));
         const id = `cc-${String(++seq).padStart(12, '0')}`;
         boxes.set(id, { name: o.name, labels: o.labels ?? {} });
         return box(id);
@@ -48,19 +49,21 @@ function backend(slots = 3) {
     slow: async (cmd, o) => { runs.push(cmd); for (let i = 0; i < 8; i++) { o.onStdout(`${i};`); await new Promise((r) => setTimeout(r, 50)); } return { exitCode: 0 }; },
     hang: (cmd, o) => new Promise((_, rej) => { runs.push(cmd); o.signal.addEventListener('abort', () => { runs.push('stopped'); rej(Object.assign(new Error('aborted'), { name: 'AbortError' })); }); }),
   };
-  commands.git = commands.echo;
-  return { provider, boxes, seen, runs };
+  const b = { provider, boxes, seen, runs };
+  commands.git = (...a) => (b.breakRuns ? commands.fail(...a) : commands.echo(...a));
+  return b;
 }
 
 async function host(name = 'mac', slots = 3) {
   const b = backend(slots), env = { CLOUDY_CLOUD_CONFIG: join(mkdtempSync(join(dir, 'h-')), 'env') };
-  const server = createHostServer(env, { provider: b.provider, log() {} });
+  const shared = { jobs: new Map(), creating: new Set() };
+  const server = createHostServer(env, { provider: b.provider, log() {}, ...shared });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const close = () => new Promise((r) => { server.close(r); server.closeAllConnections(); });
   cleanup.push(close);
   const { port } = server.address(), at = { name, address: '127.0.0.1', port };
   const register = async () => ({ ...at, key: (await call(at, 'POST', '/v1/register', { json: { secret: readCode(newCode(env, '127.0.0.1', port)).secret, client: 'laptop' } })).key });
-  return { ...b, env, at, port, close, register, entry: await register() };
+  return Object.assign(b, { env, at, shared, port, close, register, entry: await register() });
 }
 const client = (entries, env = {}, timing = {}) => createProvider({ CLOUDY_CLOUD_HOSTS: formatHosts(entries), GH_TOKEN: 'ghp_realvalue', ...env }, { timing: { retryMs: 20, connectMs: 500, ...timing } });
 
@@ -160,6 +163,55 @@ test('a host that never comes back ends the command as transient', async () => {
   const s = await client([{ ...h.entry, port: link.port }], {}, { reconnectMs: 100 }).create({});
   setTimeout(() => { link.down(true); link.cut(); }, 80);
   await assert.rejects(s.commands.run('slow'), (e) => e.code === 'transient');
+});
+
+test('a command survives its listener being closed and opened again', async () => {
+  const h = await host(), s = await client([h.entry]).create({}), job = s.commands.run('slow');
+  await new Promise((r) => setTimeout(r, 120));
+  await h.close(); // Tailscale went away
+  const again = createHostServer(h.env, { provider: h.provider, log() {}, ...h.shared });
+  await new Promise((r) => again.listen(h.port, '127.0.0.1', r));
+  cleanup.push(() => new Promise((r) => { again.close(r); again.closeAllConnections(); }));
+  assert.equal((await job).stdout, '0;1;2;3;4;5;6;7;');
+  assert.deepEqual(h.runs, ['slow']);
+});
+
+test('a listing waits for a create whose client went away, so its machine is found', async () => {
+  const h = await host(), p = client([h.entry]), ac = new AbortController();
+  const create = p.create({ labels: { slow: '1' }, signal: ac.signal });
+  setTimeout(() => ac.abort(), 80);
+  await assert.rejects(create, (e) => e.name === 'AbortError');
+  assert.equal((await p.list({ slow: '1' })).length, 1);
+});
+
+test('a machine on a host that is no longer registered is never reported as gone', async () => {
+  const a = await host('a'), b = await host('b'), s = await client([a.entry]).create({}), p = client([b.entry]);
+  await assert.rejects(p.connect(s.id), (e) => e.code === 'not_found' && e.foreign === true);
+  await assert.rejects(p.delete(s.id), (e) => e.foreign === true);
+  assert.equal(a.boxes.size, 1);
+});
+
+test('a create cannot change the environment msb itself runs with', async () => {
+  const h = await host();
+  for (const k of ['HOME', 'MSB_HOME', 'DYLD_INSERT_LIBRARIES']) await assert.rejects(client([h.entry]).create({ envs: { [k]: 'x' } }), (e) => e.code === 'bad_request');
+  assert.equal(h.seen.length, 0);
+});
+
+test('host add leaves nothing behind when the test fails, and one computer keeps one entry', async () => {
+  const h = await host('x', 2), cfg = join(mkdtempSync(join(dir, 'f-')), 'env');
+  writeFileSync(cfg, 'CUSTOM=kept\n');
+  const err = [], ctx = { env: { CLOUDY_CLOUD_CONFIG: cfg }, out() {}, err: (s) => err.push(s), tty: false };
+  const code = () => newCode(h.env, '127.0.0.1', h.port), n = readState(h.env).clients.length;
+  h.breakRuns = true;
+  assert.equal(await main(['add', 'mac', code()], ctx), 1);
+  assert.match(err[0], /not registered[\s\S]*host code/);
+  assert.equal(readFileSync(cfg, 'utf8'), 'CUSTOM=kept\n');
+  assert.equal(readState(h.env).clients.length, n);
+  h.breakRuns = false;
+  assert.equal(await main(['add', 'mac', code()], ctx), 0);
+  assert.equal(await main(['add', 'studio', code()], ctx), 0);
+  assert.deepEqual(parseHosts({ CLOUDY_CLOUD_HOSTS: /^CLOUDY_CLOUD_HOSTS=(.*)$/m.exec(readFileSync(cfg, 'utf8'))[1] }).map((x) => x.name), ['studio']);
+  assert.equal(readState(h.env).clients.length, n + 1);
 });
 
 test('abort stops the command on the host', async () => {

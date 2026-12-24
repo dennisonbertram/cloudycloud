@@ -180,20 +180,28 @@ async function add(ctx, args) {
     if (e.code === 'transient') stop(`Could not reach the host at ${at.address}.`, 'check that both computers are connected to Tailscale, then run the same command again');
     throw e;
   }
-  const before = parseHosts(savedEnv(ctx.env)), old = before.find((h) => h.name === name);
   const entry = { ...host, key: r.key };
-  saveHosts(ctx, [...before.filter((h) => h.name !== name), entry]);
-  if (old) await call(old, 'DELETE', '/v1/clients/self', { timeoutMs: 10_000 }).catch(() => {}); // the replaced key
   const env = { ...loadEnv(ctx.env), CLOUDY_CLOUD_HOSTS: formatHosts([entry]) };
   const provider = createProvider(env);
-  const { up, down } = await provider.survey();
-  if (down.length) throw down[0].error;
-  ctx.out(`Registered ${name}: ${up[0].slots} sandboxes at once, ${up[0].used} in use.`);
-  if (up[0].free > 0) {
-    const box = await provider.create({ labels: { purpose: 'cloudy-cloud', role: 'host-test' }, ttlSeconds: 600, includeGithubToken: false });
-    try { await box.commands.run('git --version', { timeoutMs: 60_000 }); } finally { await box.kill(); }
-    ctx.out('A test sandbox started, ran a command and was deleted.');
+  const forget = (h) => call(h, 'DELETE', '/v1/clients/self', { timeoutMs: 10_000 }).catch(() => {});
+  let up;
+  try {
+    const s = await provider.survey();
+    if (s.down.length) throw s.down[0].error;
+    up = s.up;
+    if (up[0].free > 0) {
+      const box = await provider.create({ labels: { purpose: 'cloudy-cloud', role: 'host-test' }, ttlSeconds: 600, includeGithubToken: false });
+      try { await box.commands.run('git --version', { timeoutMs: 60_000 }); } finally { await box.kill(); }
+    }
+  } catch (e) {
+    await forget(entry);
+    stop(`The test of ${name} failed, so it was not registered: ${e.message}`, `fix that, then run cloudycloud host code on ${name} and use the new command it prints`);
   }
+  // One computer has one entry: a second name for it would list every machine twice.
+  const before = parseHosts(savedEnv(ctx.env)), replaced = (h) => h.name === name || (h.address === entry.address && h.port === entry.port);
+  saveHosts(ctx, [...before.filter((h) => !replaced(h)), entry]);
+  await Promise.all(before.filter(replaced).map(forget));
+  ctx.out(`Registered ${name}: ${up[0].slots} sandboxes at once, ${up[0].used} in use.${up[0].free > 0 ? '\nA test sandbox started, ran a command and was deleted.' : ''}`);
   await useHosts(ctx);
   return keys(ctx, { again: false });
 }
@@ -244,9 +252,9 @@ export async function main(argv, ctx = {}) {
   try {
     // The host side reads its settings from the same file.
     if (cmd === 'start') return await start({ ...ctx, env: { ...loadEnv(ctx.env) } }, args);
-    if (cmd === 'serve') { await serve(ctx.env); return undefined; }
+    if (cmd === 'serve') { await serve({ ...loadEnv(ctx.env) }); return undefined; }
     if (cmd === 'code') { const port = readState(ctx.env).port || PORT; if (!(await running(port))) stop('The host service is not running.', 'cloudycloud host start'); printCode(ctx, port); return 0; }
-    if (cmd === 'status') return await status(ctx);
+    if (cmd === 'status') return await status({ ...ctx, env: { ...loadEnv(ctx.env) } });
     if (cmd === 'revoke') return revoke(ctx, args);
     if (cmd === 'stop') { if (process.platform === 'darwin') { await unload(); rmSync(plistFile(), { force: true }); } ctx.out('The host service is stopped and will not start again by itself. Running sandboxes stay until their deadline.'); return 0; }
     if (cmd === 'add') return await add(ctx, args);

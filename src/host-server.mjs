@@ -15,6 +15,9 @@ const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 const JSON_MAX = 16 * 2 ** 20, FILE_MAX = 200 * 2 ** 20;
 const KEEP_BYTES = 64 * 2 ** 20; // output of one command kept for a client that reconnects
 const KEEP_DONE_MS = 10 * 60_000; // how long a finished command's result waits for its client
+const KEEP_ALL_BYTES = 512 * 2 ** 20; // over this, the results of finished commands are dropped, oldest first
+// Names that would change how `msb` itself runs on this computer instead of the sandbox.
+const HOST_ENV = /^(MSB_|DYLD_|LD_|(PATH|HOME|TMPDIR|USER)$)/;
 const SWEEP_MS = 10 * 60_000;
 const ID = '(cc-[0-9a-f]{12})', JOB = /^[0-9a-f-]{36}$/;
 const SHELL_ENV = { TERM: 'xterm-256color' };
@@ -39,14 +42,16 @@ const json = async (req) => {
   return j;
 };
 
-// deps: { provider(env), log, now }
+// deps: { provider(env), log, jobs, creating }. `jobs` and `creating` are shared by the listeners of one service, so a command
+// survives its address going away and coming back.
 export function createHostServer(env = process.env, deps = {}) {
   const makeProvider = deps.provider ?? ((e) => microsandbox(e));
   const log = deps.log ?? ((s) => console.log(`${new Date().toISOString()} ${s}`));
   const slots = () => readState(env).slots || defaultSlots();
   // The service has no keys of its own: a create gets exactly the values its client sent.
   const base = (values = {}) => makeProvider({ HOME: env.HOME, PATH: env.PATH, CLOUDY_CLOUD_CONFIG: env.CLOUDY_CLOUD_CONFIG, CLOUDY_CLOUD_MSB_BIN: env.CLOUDY_CLOUD_MSB_BIN, ...values, CLOUDY_CLOUD_MSB_SLOTS: String(slots()) });
-  const jobs = new Map(); // command id -> { sandbox, client, events, bytes, base, done, abort, wake }
+  const creating = deps.creating ?? new Set(); // creates still running: { labels, done }
+  const jobs = deps.jobs ?? new Map(); // command id -> { sandbox, client, events, bytes, base, done, abort, wake }
 
   const clientOf = (req) => {
     const key = /^Bearer (cch_[A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
@@ -62,13 +67,16 @@ export function createHostServer(env = process.env, deps = {}) {
       job.events.push(event);
       job.bytes += event.d?.length ?? 0;
       while (job.bytes > KEEP_BYTES && job.events.length > 1) { job.bytes -= job.events.shift().d?.length ?? 0; job.first++; }
+      let total = 0;
+      for (const j of jobs.values()) total += j.bytes;
+      if (total > KEEP_ALL_BYTES) for (const [k, j] of jobs) if (j.done && j !== job) { jobs.delete(k); if ((total -= j.bytes) <= KEEP_ALL_BYTES) break; }
       for (const w of [...job.wake]) w();
     };
     (async () => {
       let last;
       try {
         const sbx = await base().connect(sandboxId);
-        const r = await sbx.commands.run(cmd, { cwd, timeoutMs, signal: job.abort.signal, onStdout: (d) => push({ t: 'o', d }), onStderr: (d) => push({ t: 'e', d }) });
+        const r = await sbx.commands.run(cmd, { discard: true, cwd, timeoutMs, signal: job.abort.signal, onStdout: (d) => push({ t: 'o', d }), onStderr: (d) => push({ t: 'e', d }) });
         last = { t: 'exit', exitCode: r.exitCode };
       } catch (e) {
         const { stdout, stderr, ...error } = errorBody(e); // the output was already streamed
@@ -131,13 +139,21 @@ export function createHostServer(env = process.env, deps = {}) {
     if (is('POST', '/v1/sandboxes')) {
       const o = await json(req);
       const { values = {}, ...rest } = o;
-      for (const k of Object.keys(values)) if (!/^[A-Z][A-Z0-9_]{1,80}$/.test(k) || /^(CLOUDY_CLOUD_|MSB_|PATH$|HOME$)/.test(k) || typeof values[k] !== 'string') throw httpError(400, 'bad_request', 'A secret has an invalid name or value.');
+      for (const k of Object.keys(values)) if (!/^[A-Z][A-Z0-9_]{1,80}$/.test(k) || k.startsWith('CLOUDY_CLOUD_') || HOST_ENV.test(k) || typeof values[k] !== 'string') throw httpError(400, 'bad_request', 'A secret has an invalid name or value.');
       const pick = Object.fromEntries(['envs', 'labels', 'name', 'ttlSeconds', 'secrets', 'role', 'kind', 'egress', 'includeGithubToken'].filter((k) => rest[k] !== undefined).map((k) => [k, rest[k]]));
-      const sbx = await base(values).create(pick);
+      for (const k of Object.keys(pick.envs ?? {})) if (HOST_ENV.test(k)) throw httpError(400, 'bad_request', `The variable ${k} cannot be set on a host.`);
+      const create = base(values).create(pick), entry = { labels: pick.labels ?? {}, done: create.catch(() => {}) };
+      creating.add(entry);
+      const sbx = await create.finally(() => creating.delete(entry));
       log(`created ${sbx.id}`);
       return send(res, 200, { id: sbx.id, name: sbx.name, home: sbx.home });
     }
-    if (is('GET', '/v1/sandboxes')) return send(res, 200, { sandboxes: await base().list(Object.fromEntries(url.searchParams)) });
+    if (is('GET', '/v1/sandboxes')) {
+      // A client that lost its create asks here whether a machine exists, so a create that is still running must finish first.
+      const labels = Object.fromEntries(url.searchParams);
+      await Promise.all([...creating].filter((c) => Object.entries(labels).every(([k, v]) => c.labels[k] === v)).map((c) => c.done));
+      return send(res, 200, { sandboxes: await base().list(labels) });
+    }
     if ((m = is('GET', `/v1/sandboxes/${ID}`))) { const s = await base().connect(m[1]); return send(res, 200, { id: s.id, name: s.name, home: s.home }); }
     if ((m = is('DELETE', `/v1/sandboxes/${ID}`))) {
       for (const j of jobs.values()) if (j.sandbox === m[1]) j.abort.abort();
@@ -218,13 +234,20 @@ export function createHostServer(env = process.env, deps = {}) {
 
 export async function serve(env = process.env, { log = (s) => console.log(s) } = {}) {
   const port = readState(env).port || PORT;
-  const listening = new Map();
+  const listening = new Map(), shared = { jobs: new Map(), creating: new Set() };
   const listen = (address) => new Promise((resolve, reject) => {
-    const s = createHostServer(env);
+    const s = createHostServer(env, shared);
     s.once('error', reject);
     s.listen(port, address, () => { listening.set(address, s); log(`listening on ${address}:${port}`); resolve(s); });
   });
-  await listen('127.0.0.1');
+  // Another copy may hold the port, for example one started before anyone logged in. Wait for it instead of exiting.
+  for (let told = false; ; told = true) {
+    try { await listen('127.0.0.1'); break; } catch (e) {
+      if (e.code !== 'EADDRINUSE') throw e;
+      if (!told) log(`port ${port} is in use, probably by a host service that already runs; waiting for it to stop`);
+      await new Promise((r) => setTimeout(r, 15_000));
+    }
+  }
   // Tailscale may start after this service, or get another address.
   const follow = async () => {
     const now = tailscaleAddress();
