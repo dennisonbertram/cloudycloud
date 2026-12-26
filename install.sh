@@ -306,8 +306,10 @@ yn_strict() { # yn_strict QUESTION: default no; only exactly y or yes (any case,
   case $a in [yY]|[yY][eE][sS]) return 0 ;; *) return 1 ;; esac
 }
 
+EXPRESS=0 # 1 after a yes to the plan of a first setup: the steps it listed run without asking again
 yn_yes() { # yn_yes QUESTION: default yes
   local a
+  [ "$EXPRESS" = 0 ] || return 0
   drain_tty
   printf '  %s?%s %s%s%s %s[Y/n]%s ' "$C_ACC" "$C_X" "$C_B" "$1" "$C_X" "$C_DIM" "$C_X" >&2
   IFS= read -r a </dev/tty || a=""
@@ -357,11 +359,17 @@ ibx_npx() {
 
 # store_secret NAME VALUE: stores VALUE as an Instabox secret limited to NAME's hosts (the value goes on stdin, never argv),
 # records NAME in CLOUDY_CLOUD_PROXY_SECRETS and removes any NAME= line from the config. Needs your instabox login session.
+# ibx_signin: signs in to the Instabox CLI if needed, and checks only once per run.
+IBX_SIGNED_IN=0
+ibx_signin() {
+  [ "$IBX_SIGNED_IN" = 1 ] || ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty >&2 || return 1
+  IBX_SIGNED_IN=1
+}
 store_secret() {
   local name=$1 h cur args=()
   for h in $(secret_hosts "$name") ; do args+=(--host "$h"); done
   [ "${#args[@]}" -gt 0 ] || return 1
-  ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty || return 1
+  ibx_signin || return 1
   printf '%s' "$2" | ibx_npx secrets set "$name" "${args[@]}" >/dev/null || return 1
   # The runtime reads secrets in the org of INSTABOX_API_KEY; your login may point at another org or workspace
   # (instabox secrets set uses --org, else your default workspace). Keep the env line unless the API-key org shows the secret.
@@ -1107,7 +1115,7 @@ capture_token() {
 # create_ibk: signs in to Instabox in the browser when needed and prints a new API key (never on the screen: callers capture it).
 create_ibk() (
   unset INSTABOX_API_KEY # a key cannot create keys; this needs the sign-in
-  ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty >&2 || exit 1
+  ibx_signin || exit 1
   ibx_npx keys create --name cloudy-cloud --json \
     --scope machines:read,machines:write,machines:delete,images:read,images:write,images:delete 2>/dev/null \
     | grep -oE 'ibk_[a-z2-7]{52}' | head -n 1 | grep .
@@ -1127,9 +1135,12 @@ setup_instabox() {
       warn "Instabox key saved ($(mask ibk_ "$saved")) but the check failed" "HTTP $code"
     fi
   fi
-  ask "Instabox account" "Your cloud machines run there. Setup can sign you in with your browser" "and create the API key, or you can paste a key you already have."
+  [ "$EXPRESS" = 1 ] || ask "Instabox account" "Your cloud machines run there. Setup can sign you in with your browser" "and create the API key, or you can paste a key you already have."
   if yn_yes "Sign in and create the key?"; then
+    [ -z "$PREFETCH_PID" ] || { wait "$PREFETCH_PID" 2>/dev/null; PREFETCH_PID=""; }
+    hint "Sign in to Instabox if your browser opens; your cloud machines run there."
     if key=$(create_ibk) && valid_ibk "$key"; then
+      IBX_SIGNED_IN=1 # create_ibk ran in a subshell
       write_env INSTABOX_API_KEY "$key" || { bad "Could not write $(cfg)." >&2; exit 1; }
       STATUS_INSTABOX="OK ($(mask ibk_ "$key"))"
       ok "Created and saved an Instabox key" "$(mask ibk_ "$key")"
@@ -1386,13 +1397,14 @@ setup_claude() {
   fi
   while [ "$tries" -lt 3 ]; do
     drain_tty
-    if [ "$auto" = 1 ]; then
+    if [ "$EXPRESS" = 1 ] && [ "$auto" = 1 ]; then :
+    elif [ "$auto" = 1 ]; then
       ask "Claude token for subagents" "Press Enter to sign in now (a browser opens), or paste a token." "Subagents use the account you sign in with. Your own claude login is not changed."
       ask_line "Enter, or paste a token (nothing shows as you paste):"
     else
       ask_line "Paste the token (starts with sk-ant-oat01-; nothing shows as you paste${saved:+; Enter keeps the saved token}):"
     fi
-    read_secret key
+    if [ "$EXPRESS" = 1 ] && [ "$auto" = 1 ]; then key=""; else read_secret key; fi
     if [ -z "$key" ]; then
       if [ "$auto" = 1 ]; then
         auto=0
@@ -1543,7 +1555,7 @@ setup_alerts() {
   yn_strict "Turn them on now?" || { hint "Left as they are. Change them any time: $fix"; return 0; }
   [ "$pset" = yes ] || flags+=(--usage 80)
   [ "$ov" = on ] || flags+=(--overage on)
-  if ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty; then
+  if ibx_signin; then
     ibx_npx workspace alerts "$org" "${flags[@]}" </dev/tty || true
   fi
   spin_start "Confirming"
@@ -1553,13 +1565,20 @@ setup_alerts() {
   else warn "Could not change the alerts (your login may not be the workspace's owner or admin, or may point at another account)" "check with npx instabox@latest whoami, or set them at https://instabox.sh Billing, or: $fix"; fi
 }
 
+gh_signed_in() { command -v gh >/dev/null && gh auth token --hostname github.com >/dev/null 2>&1; }
+# GitHub fills in the token page from this link; only the repos are left to choose.
+GH_NEW="https://github.com/settings/personal-access-tokens/new"
+GH_FORM="$GH_NEW?name=cloudy-cloud&expires_in=366&contents=write&pull_requests=write&workflows=write&actions=read&statuses=read"
+open_url() { # opens a page when there is a browser; the caller has printed the address
+  if [ "$(uname)" = Darwin ]; then open "$1"; else xdg-open "$1"; fi >/dev/null 2>&1 </dev/null || true
+}
 # setup_github_gh: offers the GitHub CLI's own sign-in as GH_TOKEN. Succeeds only when Instabox confirms the secret.
 setup_github_gh() {
-  command -v gh >/dev/null && gh auth token --hostname github.com >/dev/null 2>&1 || return 1
-  ask "GitHub access" "Subagents push their branches with a GitHub token. Instabox stores it;" "subagent machines only see a placeholder." \
+  gh_signed_in || return 1
+  [ "$EXPRESS" = 1 ] || ask "GitHub access" "Subagents push their branches with a GitHub token. Instabox stores it;" "subagent machines only see a placeholder." \
     "You are signed in to the GitHub CLI (gh), so setup can use that sign-in now." "It lets subagents reach every repo you can. To limit them to chosen repos," "answer n and create a token for those repos instead."
-  yn "Use your gh sign-in?" || return 1
-  ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty || return 1
+  [ "$EXPRESS" = 1 ] || yn "Use your gh sign-in?" || return 1
+  ibx_signin || return 1
   gh auth token --hostname github.com | tr -d '\r\n' | ibx_npx secrets set GH_TOKEN --host github.com --host api.github.com >/dev/null || { warn "Could not store the gh sign-in, so create a token instead"; return 1; }
   [ "$(gh_secret_state)" = yes ] || { warn "GH_TOKEN is not visible to your Instabox API key, so create a token instead" "check the account with: npx --yes instabox@latest whoami"; return 1; }
   GH_RESULT="OK (GH_TOKEN stored in Instabox)"; ok "GitHub access is stored" "from your gh sign-in"
@@ -1580,12 +1599,12 @@ setup_github() {
   fi
   if setup_github_gh; then return; fi
   ask "GitHub token" "Subagents push their branches with it. Instabox stores it;" "subagent machines only see a placeholder." \
-    "Create a fine-grained token at https://github.com/settings/personal-access-tokens/new" \
-    "Repository access: only the repos you will use with cloudy-cloud." "Permissions: Contents, Pull requests and Workflows read and write; Actions read." \
-    "(Workflows lets a subagent push .github/workflows; Actions lets it see CI.)" \
-    "Next, the Instabox CLI signs you in (if needed) and asks for the token." "Nothing shows as you paste."
+    "GitHub's token page opens with the permissions filled in. Choose the repos" "you will use, click Generate token, then copy it and paste it below." \
+    "Nothing shows as you paste. If no page opens, use this link:"
+  printf '    %s\n' "$GH_FORM"
+  open_url "$GH_FORM"
   # The token goes from the terminal straight to the Instabox CLI; this script never sees it.
-  ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty
+  ibx_signin
   ibx_npx secrets set GH_TOKEN --host github.com --host api.github.com </dev/tty
   spin_start "Confirming GH_TOKEN"
   state=$(gh_secret_state)
@@ -1758,10 +1777,29 @@ ALWAYS_ON=0
 offer_always_on() {
   agents_has claude || return 0
   if node "$1/src/always-on.mjs" state; then ALWAYS_ON=1; return 0; fi
-  ask "Use cloud agents in every Claude Code session" "Plain claude then has them, with no separate command to remember." \
+  [ "$EXPRESS" = 1 ] || ask "Use cloud agents in every Claude Code session" "Plain claude then has them, with no separate command to remember." \
     "This adds one MCP server and permission for its tools to your Claude Code" "settings. Undo it any time with: cloudycloud off"
   yn_yes "Turn it on?" || return 0
   if node "$1/src/always-on.mjs" on >/dev/null; then ALWAYS_ON=1; ok "Cloud agents are on in every Claude Code session"; fi
+}
+# offer_express: a first setup with the defaults needs one yes. Anything already chosen or saved keeps the step-by-step flow.
+PREFETCH_PID=""
+offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER
+  [ "$MORE" = 0 ] && command -v claude >/dev/null || return 0
+  case ${1:-instabox},${2:-instabox} in instabox,instabox) ;; *) return 0 ;; esac
+  [ -z "$(get_saved INSTABOX_API_KEY)$(get_saved CLOUDY_CLOUD_AGENTS)" ] || return 0
+  # Fills npm's download cache while you read, so the first Instabox call does not wait for it.
+  ibx_npx --version >/dev/null 2>&1 </dev/null & PREFETCH_PID=$!
+  local gh="create a token on a page that opens filled in, then paste it here"
+  ! gh_signed_in || gh="use your gh sign-in, so subagents can reach every repo you can"
+  ask "Setup will do this now" \
+    "1. Install the cloudycloud command" \
+    "2. Instabox: sign in with your browser and save a key" \
+    "3. Claude: sign in with your browser to make a token for subagents" \
+    "4. GitHub: $gh" \
+    "5. Turn on cloud agents in every Claude Code session (undo: cloudycloud off)" \
+    "Answer n to choose each step yourself."
+  if yn_yes "Do all of this now?"; then EXPRESS=1; fi
 }
 main() {
   local provider_arg="" provider_explicit=0 default_profile_arg="" host acct more=0 check_only=0 saved_provider tools_out root
@@ -1827,6 +1865,7 @@ main() {
   step 1 Tools
   check_prereqs || exit 1
   ok "git, node, npm and curl are installed"
+  offer_express "$provider_arg" "$saved_provider"
 
   local branch sha log
   log=$(mktemp)
@@ -1912,6 +1951,7 @@ main() {
 
   branch=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null)
   sha=$(git -C "$root" rev-parse --short HEAD 2>/dev/null)
+  if [ "$EXPRESS" = 0 ] || [ -n "$INCOMPLETE" ]; then
   box_open Summary
   if [ "$PROVIDER" = self-hosted ]; then
     summary_row "Your machine" "$STATUS_SH"
@@ -1944,6 +1984,7 @@ main() {
   hint "To change a key later, run: $(rerun_cmd)$prov"
   hint "Restart any open cloudy-cloud session to use the new keys."
   list_hint "$PROVIDER"
+  fi
   if [ -n "$INCOMPLETE" ]; then
     echo
     printf '  %s\n' "Setup incomplete:"

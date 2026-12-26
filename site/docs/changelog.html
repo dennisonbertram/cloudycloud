@@ -78,7 +78,7 @@
 <h2 id="v0-10-0">0.10.0 — 2026-12-25</h2>
 <ul>
 <li><strong>Cloud agents in every Claude Code session.</strong> <code>cloudycloud on</code> adds the cloud agent tools to plain <code>claude</code>, with permission to use them, and <code>cloudycloud off</code> removes them. Setup offers it at the end.</li>
-<li><strong>Setup needs less copying.</strong> It signs you in to Instabox with your browser and creates the API key, and it can use your GitHub CLI sign-in as the GitHub token. Pasting your own key or a token limited to some repos still works.</li>
+<li><strong>Setup with one Enter.</strong> A first setup lists what it will do and asks once. It signs you in to Instabox with your browser and creates the API key, does the same for Claude, and uses your GitHub CLI sign-in as the GitHub token. Without <code>gh</code>, GitHub's token page opens with the permissions filled in. Answer <code>n</code> to choose each step, paste your own keys, or limit the token to some repos.</li>
 <li>The MCP server now tells the session when and how to use cloud agents, so it works without the launcher's prompt.</li>
 <li>The launcher also allows <code>cloud_exec</code>, <code>cloud_agent_explain</code> and <code>cloud_agent_activity</code>, so unattended sessions are not denied them.</li>
 <li><code>cloudycloud run</code> and <code>exec</code> use the repository you are in when <code>--repo</code> is left out.</li>

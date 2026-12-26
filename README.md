@@ -36,7 +36,7 @@ You need [Claude Code](https://code.claude.com) signed in (or [another main sess
 npx -y cloudycloud setup
 ```
 
-Setup signs you in to Instabox and Claude in your browser, can use your `gh` sign-in for GitHub, and then offers to turn on cloud agents in every Claude Code session. Answer yes and plain `claude` has them from then on.
+Setup shows what it will do. Press Enter once, then approve the Instabox and Claude sign-ins in your browser. It uses your `gh` sign-in for GitHub, which reaches every repo you can; without `gh`, GitHub's token page opens with the permissions filled in, and you choose the repos and paste the token. Plain `claude` has cloud agents from then on. Answer `n` to choose each step yourself.
 
 **2. Block direct pushes to your main branch,** because a subagent can push to any branch your GitHub token can reach. Run this in your repo:
 

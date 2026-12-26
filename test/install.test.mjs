@@ -347,10 +347,12 @@ function rig({ saved = '', claudeExtra = {}, githubState = 'yes', alwaysOn = tru
   const tdir = tmp();
   if (alwaysOn) writeFileSync(join(tdir, '.claude.json'), JSON.stringify({ mcpServers: { cloud: { command: 'cloudycloud', args: ['mcp-server'] } } })); // already on, so setup does not ask
   writeFileSync(join(cl, 'gh'), '#!/bin/sh\nexit 1\n'); chmodSync(join(cl, 'gh'), 0o755); // not signed in
+  for (const n of ['open', 'xdg-open']) { writeFileSync(join(cl, n), '#!/bin/sh\nexit 0\n'); chmodSync(join(cl, n), 0o755); } // never a real browser
   const env = { PATH: `${cl}:${process.env.PATH}`, HOME: tdir, TMPDIR: tdir, CLOUDY_CLOUD_CONFIG: cfg, TERM: 'xterm', NO_COLOR: '1' };
   const run = (steps) => pty({ cmd: ['/bin/bash', script], env, steps: [...steps] });
   return { cl, cfg, tdir, run, env };
 }
+const STEPWISE = ['Do all of this now\\?', 'n\n']; // a first setup with the defaults offers to do everything at once
 const PASTE_KEY = ['Sign in and create the key\\?', 'n\n']; // decline the browser sign-in, so setup asks for a pasted key
 const P_IB = ['Paste it', null]; // placeholders, built per test
 const tail = [['Replace it\\? \\[y/N\\]', 'n\n']];
@@ -359,7 +361,7 @@ const savedBoth = `INSTABOX_API_KEY=${KEY}\nCLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\n`;
 
 test('pty: a two-line paste gives the full token; live check runs; token is not in argv', () => {
   const g = rig();
-  const r = g.run([PASTE_KEY, ['Paste it', KEY + '\n'], ['Enter, or paste', TOKEN.slice(0, 60) + '\n' + TOKEN.slice(60) + '\n'], ...tail]);
+  const r = g.run([STEPWISE, PASTE_KEY, ['Paste it', KEY + '\n'], ['Enter, or paste', TOKEN.slice(0, 60) + '\n' + TOKEN.slice(60) + '\n'], ...tail]);
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /\[1\/4\] Tools/);
   assert.match(r.text, /Claude token works/);
@@ -379,7 +381,7 @@ test('pty: a two-line paste gives the full token; live check runs; token is not 
 
 test('pty: pasted export lines and quoted values work', () => {
   const g = rig();
-  const r = g.run([PASTE_KEY, ['Paste it', `"${KEY}"\n`], ['Enter, or paste', `export CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\n`], ...tail]);
+  const r = g.run([STEPWISE, PASTE_KEY, ['Paste it', `"${KEY}"\n`], ['Enter, or paste', `export CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\n`], ...tail]);
   assert.equal(r.code, 0, r.text);
   assert.match(readFileSync(g.cfg, 'utf8'), /CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n/);
   assert.match(readFileSync(g.cfg, 'utf8'), new RegExp(`INSTABOX_API_KEY=${KEY}\\n`));
@@ -387,7 +389,7 @@ test('pty: pasted export lines and quoted values work', () => {
 
 test('pty: a bracketed-paste-wrapped value works', () => {
   const g = rig();
-  const r = g.run([PASTE_KEY, ['Paste it', `${ESC}[200~${KEY}${ESC}[201~\n`], ['Enter, or paste', `${ESC}[200~${TOKEN}${ESC}[201~\n`], ...tail]);
+  const r = g.run([STEPWISE, PASTE_KEY, ['Paste it', `${ESC}[200~${KEY}${ESC}[201~\n`], ['Enter, or paste', `${ESC}[200~${TOKEN}${ESC}[201~\n`], ...tail]);
   assert.equal(r.code, 0, r.text);
   assert.match(readFileSync(g.cfg, 'utf8'), /CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n/);
 });
@@ -1951,7 +1953,7 @@ test('pty: setup_e2b saves a pasted key with hidden input and never echoes it', 
 test('pty: setup creates the Instabox key after a sign-in, without showing it, and turns on every Claude Code session', () => {
   const g = rig({ alwaysOn: false });
   writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\necho "$@" >> "${g.cl}/npx-argv"\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; esac\nexit 0\n`);
-  const r = g.run([['Sign in and create the key\\?', '\n'], ['Enter, or paste', TOKEN + '\n'], ...tail, ['Turn it on\\?', '\n']]);
+  const r = g.run([STEPWISE, ['Sign in and create the key\\?', '\n'], ['Enter, or paste', TOKEN + '\n'], ...tail, ['Turn it on\\?', '\n']]);
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /Created and saved an Instabox key/);
   assert.ok(!r.text.includes(KEY), 'the key is on the screen');
@@ -1964,7 +1966,7 @@ test('pty: setup creates the Instabox key after a sign-in, without showing it, a
 
 test('pty: when no key can be created, setup falls back to pasting one', () => {
   const g = rig(); // this npx prints no key
-  const r = g.run([['Sign in and create the key\\?', '\n'], ['Paste it', KEY + '\n'], ['Enter, or paste', TOKEN + '\n'], ...tail]);
+  const r = g.run([STEPWISE, ['Sign in and create the key\\?', '\n'], ['Paste it', KEY + '\n'], ['Enter, or paste', TOKEN + '\n'], ...tail]);
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /Could not create a key that way/);
 });
@@ -1982,4 +1984,25 @@ test('pty: the gh sign-in is stored as GH_TOKEN on stdin only, and only after a 
       assert.ok(!readFileSync(join(cl, 'argv'), 'utf8').includes('gho_from_gh_cli'));
     }
   }
+});
+
+test('pty: a first setup needs one Enter; the rest is browser sign-ins', () => {
+  const g = rig({ alwaysOn: false, githubState: 'no', claudeExtra: { 'setup-out': `${TOKEN}\n` } });
+  writeFileSync(join(g.cl, 'gh'), '#!/bin/sh\necho gho_from_gh_cli\n');
+  writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; *"secrets set GH_TOKEN"*) cat > "${g.cl}/gh-secret" ;; *"secrets set"*) cat >/dev/null ;; esac\nexit 0\n`);
+  writeFileSync(join(g.cl, 'curl'), `#!/bin/sh\ncat >/dev/null\nc='{"name":"CLAUDE_CODE_OAUTH_TOKEN","hosts":["api.anthropic.com"]}'\ncase "$*" in\n *"-w"*) printf 200 ;;\n *secrets*) if [ -f "${g.cl}/gh-secret" ]; then echo "[$c,{\\"name\\":\\"GH_TOKEN\\",\\"hosts\\":[\\"github.com\\",\\"api.github.com\\"]}]"; else echo "[$c]"; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
+  const r = g.run([['Do all of this now\\?', '\n']]);
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /every repo you can/); // the plan says what the gh sign-in reaches before the yes
+  assert.equal((r.text.match(/\[(Y\/n|y\/N)\]/g) ?? []).length, 1, r.text);
+  assert.equal(readFileSync(join(g.cl, 'gh-secret'), 'utf8'), 'gho_from_gh_cli');
+  assert.ok(readFileSync(g.cfg, 'utf8').includes(`INSTABOX_API_KEY=${KEY}\n`));
+  assert.ok(existsSync(join(g.tdir, '.claude/settings.json')));
+  assert.match(r.text, /Setup complete\./);
+  for (const secret of [KEY, TOKEN, 'gho_from_gh_cli']) assert.ok(!r.text.includes(secret));
+});
+
+test('the GitHub token link asks for exactly the documented permissions', () => {
+  const u = new URL(fn('printf %s "$GH_FORM"').stdout);
+  assert.deepEqual(Object.fromEntries(u.searchParams), { name: 'cloudy-cloud', expires_in: '366', contents: 'write', pull_requests: 'write', workflows: 'write', actions: 'read', statuses: 'read' });
 });

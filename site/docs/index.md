@@ -27,6 +27,8 @@ npx -y cloudycloud setup
 
 The `-y` skips npm's own "Ok to proceed?" question. Without it, npm asks that first; answer `y`.
 
+Setup shows what it will do. Press Enter once, then approve the Instabox and Claude sign-ins in your browser. If you are signed in to the GitHub CLI (`gh`), it uses that sign-in; otherwise GitHub's token page opens with the permissions filled in. Answer `n` to choose each step yourself.
+
 ### Or add the skill and ask Claude Code
 
 ```

@@ -91,6 +91,7 @@
 <h3 id="run-the-installer">Run the installer with npx</h3>
 <pre><code>npx -y cloudycloud setup</code></pre>
 <p>The <code>-y</code> skips npm's own "Ok to proceed?" question. Without it, npm asks that first; answer <code>y</code>.</p>
+<p>Setup shows what it will do. Press Enter once, then approve the Instabox and Claude sign-ins in your browser. If you are signed in to the GitHub CLI (<code>gh</code>), it uses that sign-in; otherwise GitHub's token page opens with the permissions filled in. Answer <code>n</code> to choose each step yourself.</p>
 <h3 id="install-with-the-skill">Or add the skill and ask Claude Code</h3>
 <pre><code>npx skills add dennisonbertram/cloudycloud</code></pre>
 <p>Then ask Claude to "set up Cloudy Cloud". Claude checks your tools and asks you to run <code>npx -y cloudycloud setup</code> yourself, because setup asks for secret keys that Claude should not see.</p>
