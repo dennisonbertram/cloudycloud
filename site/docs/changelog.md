@@ -1,10 +1,16 @@
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.10.1.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.11.0.
 
 Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.11.0 — 2026-12-26
+
+- **Skills for every coding agent.** `cloudycloud setup` and `cloudycloud on` now install the Cloudy Cloud skills for Codex, opencode, pi and OMP (`~/.agents/skills`) as well as Claude Code (`~/.claude/skills`).
+- **Skills stay current.** After an npm update, the installed skills update themselves the next time a session starts. A skill you edited is kept, and one you deleted stays deleted. `cloudycloud off` removes them.
+- The skills now cover all five agents, usage limits, `doctor --json`, `run` and `exec`.
 
 ## 0.10.1 — 2026-12-26
 

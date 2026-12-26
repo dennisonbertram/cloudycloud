@@ -585,31 +585,18 @@ test('mask_token hides the token, passes prompts straight through, and handles a
   assert.match(out, /done/);
 });
 
-test('link_skill links the fleet skill, and leaves an existing real folder alone', () => {
-  const home = mkdtempSync(join(tmpdir(), 'cc-home-'));
-  fn(`link_skill /tool/root`, [], { HOME: home });
-  assert.equal(readlinkSync(join(home, '.claude/skills/cloud-fleet')), '/tool/root/skills/cloud-fleet');
-  assert.equal(readlinkSync(join(home, '.claude/skills/cloudy-cloud-setup')), '/tool/root/skills/cloudy-cloud-setup');
-  assert.equal(readlinkSync(join(home, '.claude/skills/cloud-dev')), '/tool/root/skills/cloud-dev');
-  const home2 = mkdtempSync(join(tmpdir(), 'cc-home-'));
-  mkdirSync(join(home2, '.claude/skills/cloud-fleet'), { recursive: true });
-  fn(`link_skill /tool/root`, [], { HOME: home2 });
-  assert.ok(lstatSync(join(home2, '.claude/skills/cloud-fleet')).isDirectory());
-});
-
-test('link_skill copies both skills from an npm install, and skips identical copies', () => {
-  const home = mkdtempSync(join(tmpdir(), 'cc-home-'));
-  const root = join(tmp(), 'node_modules/cloudycloud');
-  for (const n of ['cloud-fleet', 'cloudy-cloud-setup', 'cloud-dev']) {
-    mkdirSync(join(root, 'skills', n), { recursive: true });
-    writeFileSync(join(root, 'skills', n, 'SKILL.md'), `---\nname: ${n}\n---\n`);
-  }
-  fn(`link_skill "${root}"`, [], { HOME: home });
-  for (const n of ['cloud-fleet', 'cloudy-cloud-setup', 'cloud-dev']) {
-    assert.ok(lstatSync(join(home, '.claude/skills', n)).isDirectory(), `${n} is a real folder`);
-    assert.match(readFileSync(join(home, '.claude/skills', n, 'SKILL.md'), 'utf8'), new RegExp(`name: ${n}`));
-  }
-  assert.match(fn(`link_skill "${root}"`, [], { HOME: home }).stdout + '', /up to date/);
+test('link_skill installs the skills for the agents on PATH and says which edited one it kept', () => {
+  const home = mkdtempSync(join(tmpdir(), 'cc-home-')), bin = join(home, 'bin');
+  mkdirSync(bin);
+  for (const a of ['claude', 'codex']) writeFileSync(join(bin, a), '#!/bin/sh\n', { mode: 0o755 });
+  symlinkSync(process.execPath, join(bin, 'node'));
+  mkdirSync(join(home, '.claude/skills/cloud-dev'), { recursive: true });
+  writeFileSync(join(home, '.claude/skills/cloud-dev/SKILL.md'), 'mine');
+  const r = fn(`link_skill "${process.cwd()}"`, [], { HOME: home, PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CONFIG_DIR: '' });
+  assert.match(r.stdout, /Skills installed in ~\/\.claude\/skills/);
+  assert.match(r.stdout, /Skills installed in ~\/\.agents\/skills/);
+  assert.match(r.stdout + r.stderr, /Kept your own version of ~\/\.claude\/skills\/cloud-dev/);
+  assert.equal(readlinkSync(join(home, '.agents/skills/cloud-fleet')), join(process.cwd(), 'skills/cloud-fleet'));
 });
 
 test('banner: the final frame has the wordmark, three cloud rows, and no line over 60 columns', (t) => {

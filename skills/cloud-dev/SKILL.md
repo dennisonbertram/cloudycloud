@@ -5,9 +5,9 @@ description: Move heavy development work (test suites, builds, Docker, many para
 
 # Develop on Cloudy Cloud
 
-Cloudy Cloud gives each agent its own Instabox cloud machine. This skill says when to move work there, which of three ways to use, and how to avoid the problems found in a real trial.
+Cloudy Cloud gives each agent its own cloud machine (Instabox by default). This skill works in Claude Code, Codex, opencode, pi and OMP. This skill says when to move work there, which of three ways to use, and how to avoid the problems found in a real trial.
 
-**Read every other `.md` file in this skill's folder first.** A repository may add its own limits there, and they override this file.
+The repository's own rules (for example `AGENTS.md` or `CLAUDE.md`) override this file.
 
 ## First, find what is slowing the machine
 
@@ -23,7 +23,7 @@ A 15-minute load average well above the core count suggests CPU is saturated (on
 ## Before the first cloud machine on a repo
 
 1. Do the cloud-fleet skill's "Before using a repo" checks: a github.com origin, a protected default branch, and the user confirming the repo is in the Cloudy Cloud GitHub token.
-2. **Check what a push can trigger.** Read the repo's CI and release workflows (for example `.github/workflows/`). A worker pushes its `cloudy-cloud/<id>` branch automatically once it has commits (on 0.2.0, every worker pushed at start, before it read its brief). If any workflow that publishes, deploys or releases runs on pushes to all branches or to `cloudy-cloud/*`, stop and ask the user; a brief cannot prevent the push.
+2. **Check what a push can trigger.** Read the repo's CI and release workflows (for example `.github/workflows/`). A worker pushes its `cloudy-cloud/<id>` branch automatically once it has commits. If any workflow that publishes, deploys or releases runs on pushes to all branches or to `cloudy-cloud/*`, stop and ask the user; a brief cannot prevent the push.
 3. **Starting a machine copies the git history reachable from the snapshot or `base` ref.** If that history holds personal data or secrets, ask the user before the first start, and keep asking each time until they give standing approval.
 4. **Each machine is billed until it stops.** Before starting machines, confirm the count, the time limit and that they are billed, unless the user already asked for exactly this.
 
@@ -101,7 +101,11 @@ Put these rules in every coordinator task file:
 
 ## Mode 1: cloud subagent from a local session
 
-A local session needs the cloud tools: run `cloudycloud on` once to add them to every `claude` session, or start it with `cloudycloud` instead of `claude`. The launcher already allows the cloud tools and turns off the built-in Agent and Workflow tools. To start one headless from another agent:
+A local session needs the cloud tools: run `cloudycloud on` once to add them to every session of Claude Code, Codex, opencode, pi and OMP (`cloudycloud on --status` shows which have them), or start one session with `cloudycloud`, `cloudycloud codex` and so on. With the tools, call `cloud_agent` for a task and `cloud_exec` for one command.
+
+From a shell or a script, `cloudycloud run -- PROMPT` gives one agent a task and waits for the result, and `cloudycloud exec -- COMMAND` runs one command; both take `--json`.
+
+To start a headless Claude Code session that manages several agents itself:
 
 ```sh
 cloudycloud -p --model sonnet \
@@ -146,17 +150,15 @@ Cloudy Cloud stores most keys as Instabox secrets tied to hosts. The machine see
 - Never ask for a key in chat, put one in a brief, or print one.
 - Most test suites need no real keys: they use stubs and their own local services. Prefer that to moving secrets.
 
-## Known problems (found on Cloudy Cloud 0.2.0; 0.3.0 fixes some)
+## When something fails
 
-Check the installed version with `cloudycloud --version` and the published one with `npm view cloudycloud version`; some of these may be fixed in yours.
-
-- **Empty worker branches.** On 0.2.0 every worker pushed `cloudy-cloud/<id>`, even with no commits. Fixed in 0.3.0: a worker pushes only if it has commits. To clean up old empty branches on 0.3.0, run `cloudycloud branches prune` inside the repo. It is a dry run that lists what it would delete; add `--yes` to delete. It considers only branches named `cloudy-cloud/<8 hex>` (or `cloudy-cloud/issue-<n>-<8 hex>`) and deletes only those already contained in the default branch of origin. That includes empty branches, because a branch whose head equals a commit on the default branch counts as merged. It keeps any branch with commits not in the default branch, and it deletes with a lease, so a branch that moved since the check is skipped. A base commit that is not yet in the default branch is not covered, so such an empty branch stays. On 0.2.0, after the worker is stopped, list branches with `git ls-remote --heads origin 'cloudy-cloud/*'`. Delete only branches from your own run whose SHA equals the base commit, with a lease so a later push is not lost:
-  `git push origin --force-with-lease=refs/heads/cloudy-cloud/<id>:<sha> --delete cloudy-cloud/<id>`. Deleting remote branches may need the user; give them that exact command.
-- **`setup --check-only` and plain-value keys.** On 0.2.0 it was reported to pass while keys were still plain values. Whatever the version, read `skippedKeys` in the `coordinator start` output: a key listed there was not sent to the machine.
-- **Installed per Node version (as of 0.2.0).** Under nvm, `cloudycloud` exists only for the Node version it was installed with.
-- **Machine image (as of 0.2.0).** Agents run as a non-root user, and `psql` is not installed. Tests that need either fail for environment reasons.
-- **Lockfiles (as of 0.2.0).** A plain package install can modify a tracked lockfile. Use the frozen-lockfile install the repo's CI uses, and treat a failure as a real problem rather than restoring the file.
-- **Pre-started services (as of 0.2.0).** If the test suite starts its own database container, do not start one first; the two collide.
+- Every error says what happened and has a `Next step:` line. Follow it, and pass on a `Tell the user:` line.
+- `cloudycloud doctor --json` checks the whole setup: `ok`, `checks`, `next_step`, and `agents_on` (which coding agents have cloud agents in every session).
+- **Usage limit.** If the account behind an agent has reached its limit, do not retry on it before the reset. Call `cloud_agent_capabilities` and start the work with a profile that uses another key (for example `deepseek` or `glm`). Commands need no model: `cloudycloud shell <agent-id> -- <command>` or `cloud_exec` still works.
+- **Two versions.** Under nvm, `cloudycloud` exists only for the Node version it was installed with. `cloudycloud --version` prints the version and its folder.
+- **Machine image.** Agents run as a non-root user. A test that needs root or a missing system package fails because of the machine, not the code.
+- **Lockfiles.** A plain package install can change a tracked lockfile. Use the frozen-lockfile install the repo's CI uses, and treat a failure as a real problem.
+- **Services.** If the test suite starts its own database container, do not start one first; the two collide.
 
 ## Clean up and report
 
@@ -164,5 +166,5 @@ After each run:
 
 1. Stop only machines this task started. Leave a coordinator you borrowed (for example for Mode 2) running unless the user says to stop it.
 2. `cloud_agent_list` with `all: true` shows no machines from this task.
-3. Handle empty `cloudy-cloud/*` branches as above.
+3. `cloudycloud branches prune`, run inside the repo, lists the empty and merged `cloudy-cloud/<id>` branches (a dry run); add `--yes` to delete them.
 4. Report: mode used, machine count and run time, the results you checked yourself, anything left running or undeleted, and the exact command for any step the user must run.

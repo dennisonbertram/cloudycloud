@@ -12,6 +12,7 @@ import { startReaper, providerKey } from './reaper.mjs';
 import { createEventLog } from './events.mjs';
 import { createJobs } from './jobs.mjs';
 import { canonicalRepoPath, SocketTransport, bridgeNamedSessionStdio, serveNamedSession } from './session-transport.mjs';
+import { refreshSkills } from './skills.mjs';
 import { parseServerArgs } from './session-args.mjs';
 
 async function createDeps({ owner, env, provider, providers }) {
@@ -98,4 +99,5 @@ if (options.owner) {
   } catch { /* finish fails closed if it cannot read a verified owner */ }
   installCleanup(deps);
   serveStdio(() => buildServer(deps));
+  setImmediate(refreshSkills); // after an update, the installed skills follow
 }

@@ -1093,23 +1093,15 @@ mask_token() {
     $b =~ s/$t/sk-ant-oat01-(hidden)/g; print $b;'
 }
 
-# Makes the bundled skills available in every project. A clone gets links (git pull updates them);
-# an npm copy gets real copies, because its folder is temporary. Leaves a different existing folder alone.
+# Installs the bundled skills for the coding agents on this computer (src/skills.mjs says where and what is kept).
 link_skill() {
-  local root=$1 name dest
-  mkdir -p "$HOME/.claude/skills" || return 0
-  for name in cloud-fleet cloudy-cloud-setup cloud-dev; do
-    dest="$HOME/.claude/skills/$name"
-    if from_npm "$root"; then
-      if [ -L "$dest" ]; then warn "Skill $name not copied: $dest is a link"; continue; fi
-      if [ -d "$dest" ] && diff -r "$root/skills/$name" "$dest" >/dev/null 2>&1; then ok "Skill $name is up to date"; continue; fi
-      if [ -e "$dest" ] && ! yn "Replace the skill at $dest with this version?"; then warn "Skill $name left as is"; continue; fi
-      rm -rf "$dest"; cp -R "$root/skills/$name" "$dest" && ok "Copied skill $name to $dest"
-    else
-      if [ -e "$dest" ] && [ ! -L "$dest" ]; then warn "Skill $name not linked: $dest already exists"; continue; fi
-      ln -sfn "$root/skills/$name" "$dest" && ok "Skill $name available in every project"
-    fi
+  local a agents="" line
+  for a in claude codex opencode pi omp; do ! command -v "$a" >/dev/null 2>&1 || agents="$agents $a"; done
+  # shellcheck disable=SC2086 # a list of agent names
+  node "$1/src/skills.mjs" ${agents:-claude} 2>/dev/null | while IFS= read -r line; do
+    case $line in Kept*) warn "$line" ;; *) ok "$line" ;; esac
   done
+  [ "${PIPESTATUS[0]}" = 0 ] || warn "The skills could not be installed" "check that you can write to your home folder, then run: cloudycloud on"
 }
 
 # capture_token: gets a token from claude setup-token without copying. Prints the token, or a reason on stderr and returns 1.
@@ -1889,7 +1881,7 @@ offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER ROOT
   local gh="create a token on a page that opens filled in, then paste it here"
   ! gh_signed_in || gh="use your gh sign-in, so cloud agents can reach every repo you can"
   ask "Setup will do this now" \
-    "1. Install the cloudycloud command and its Claude Code skills" \
+    "1. Install the cloudycloud command and its skills" \
     "2. Instabox: sign in with your browser and save a key" \
     "3. Claude: sign in with your browser to make a token for cloud agents" \
     "4. GitHub: $gh" \

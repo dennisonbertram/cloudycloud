@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Changelog — Cloudy Cloud Docs</title>
-<meta name="description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.10.1.">
+<meta name="description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.11.0.">
 <!--seo-->
 <link rel="canonical" href="https://cloudycloud.tech/docs/changelog.html">
 <link rel="alternate" type="text/markdown" href="https://cloudycloud.tech/docs/changelog.md">
 <meta property="og:site_name" content="Cloudy Cloud">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Changelog — Cloudy Cloud Docs">
-<meta property="og:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.10.1.">
+<meta property="og:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.11.0.">
 <meta property="og:url" content="https://cloudycloud.tech/docs/changelog.html">
 <meta property="og:image" content="https://cloudycloud.tech/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -20,8 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://cloudycloud.tech/og.jpg">
 <meta name="twitter:title" content="Changelog — Cloudy Cloud Docs">
-<meta name="twitter:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.10.1.">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.10.1.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-12-23","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
+<meta name="twitter:description" content="Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.11.0.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Changelog","description":"Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.11.0.","url":"https://cloudycloud.tech/docs/changelog.html","mainEntityOfPage":"https://cloudycloud.tech/docs/changelog.html","inLanguage":"en","dateModified":"2026-12-23","author":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"},"publisher":{"@type":"Organization","name":"Cloudy Cloud","url":"https://cloudycloud.tech/"}}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Cloudy Cloud","item":"https://cloudycloud.tech/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://cloudycloud.tech/docs/"},{"@type":"ListItem","position":3,"name":"Changelog","item":"https://cloudycloud.tech/docs/changelog.html"}]}</script>
 <!--/seo-->
 <meta name="color-scheme" content="light dark">
@@ -75,6 +75,12 @@
 <h1>Changelog</h1>
 <p class="lede">Every published release of <a href="https://www.npmjs.com/package/cloudycloud"><code>cloudycloud</code> on npm</a>. Upgrade anytime with <code>npm install -g cloudycloud@latest</code>.</p>
 
+<h2 id="v0-11-0">0.11.0 — 2026-12-26</h2>
+<ul>
+<li><strong>Skills for every coding agent.</strong> <code>cloudycloud setup</code> and <code>cloudycloud on</code> now install the Cloudy Cloud skills for Codex, opencode, pi and OMP (<code>~/.agents/skills</code>) as well as Claude Code (<code>~/.claude/skills</code>).</li>
+<li><strong>Skills stay current.</strong> After an npm update, the installed skills update themselves the next time a session starts. A skill you edited is kept, and one you deleted stays deleted. <code>cloudycloud off</code> removes them.</li>
+<li>The skills now cover all five agents, usage limits, <code>doctor --json</code>, <code>run</code> and <code>exec</code>.</li>
+</ul>
 <h2 id="v0-10-1">0.10.1 — 2026-12-26</h2>
 <ul>
 <li>Cloud agents and <code>cloud_exec</code> now start from a shallow clone (<code>git clone --depth 1</code>). Before, the machine refused the repository with “did not send all necessary objects”.</li>

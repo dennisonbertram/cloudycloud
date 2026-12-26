@@ -233,10 +233,10 @@ Delete leftover machines first (see above). If you installed with `npx cloudyclo
 ```
 cloudycloud off
 npm uninstall -g cloudycloud
-rm -rf ~/.config/cloudy-cloud ~/.claude/skills/cloud-fleet ~/.claude/skills/cloudy-cloud-setup ~/.claude/skills/cloud-dev
+rm -rf ~/.config/cloudy-cloud
 ```
 
-Remove a skill folder only if setup installed it (a copy it made); keep one you made yourself.
+`cloudycloud off` also removes the skills it installed from `~/.claude/skills` and `~/.agents/skills`. A skill you edited is kept.
 
 If you installed from a git clone, run `npm unlink -g cloudycloud` instead (also `npm unlink -g cloudy-cloud` for a clone from before the package was renamed), then delete the clone.
 
