@@ -1055,7 +1055,7 @@ async function setup(a, ctx) {
       await a.sandbox.commands.run(`${init} && git remote add origin '${a.origin}'`, { cwd: a.home, timeoutMs: SETUP_MS });
       await ghAuth();
       await a.sandbox.commands.run(
-        `git fetch -q origin ${prereqs.join(' ')}${data ? ` && git fetch -q ../in.bundle ${a.sha}` : ''} && git checkout -q --detach ${a.sha} && git checkout -q -b ${branch}`,
+        `git fetch -q origin ${prereqs.join(' ')}${markShallow(bundleSnapshot.shallow)}${data ? ` && git fetch -q ../in.bundle ${a.sha}` : ''} && git checkout -q --detach ${a.sha} && git checkout -q -b ${branch}`,
         repo,
       );
     }

@@ -29,6 +29,8 @@ export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), max
     let hasBundle = false;
     try {
       await git(root, 'update-ref', ref, sha);
+      // Read before packing: if the clone is deepened meanwhile, the earlier boundary still fits the bundle.
+      let shallow = await shallowCommits(git, root, sha);
       await git(root, 'bundle', 'create', path, ref);
       let size = (await stat(path)).size;
       hasBundle = true;
@@ -70,8 +72,10 @@ export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), max
           throw new Error(`The uncommitted/unpushed changes are too large to upload (${size} bytes, limit ${maxBytes}). Push the branch to GitHub first, then start the agent again.`);
         }
       }
-      // With prereqs the machine fetches the real history from GitHub first, so nothing is cut off there.
-      const shallow = prereqs.length ? [] : await shallowCommits(git, root, sha);
+      if (shallow.length && prereqs.length) { // what the prereqs reach comes from GitHub with its real parents
+        const sent = new Set((await git(root, 'rev-list', sha, '--not', ...prereqs)).split('\n'));
+        shallow = shallow.filter((c) => sent.has(c));
+      }
       return { dir, path, size, prereqs, shallow, hasBundle, sha, read: () => hasBundle ? readFile(path) : Promise.resolve(undefined) };
     } catch (e) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});

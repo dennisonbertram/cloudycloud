@@ -167,3 +167,23 @@ test('a shallow clone, with a local commit and an uncommitted edit, loads on a m
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a thin bundle names only the shallow commits it carries itself', async () => {
+  const origin = await repo(), dir = await mkdtemp(join(tmpdir(), 'cc-shallow-')), root = join(dir, 'clone'), machine = join(dir, 'machine');
+  try {
+    await sh(origin, 'echo 2 > tracked.txt && git commit -qam second && git checkout -q -b side HEAD~1 && head -c 60000 /dev/urandom | base64 > big && git add big && git commit -qm side1 && echo s > side && git add side && git commit -qm side2 && git checkout -q main && head -c 60000 /dev/urandom | base64 > big2 && git add big2 && git commit -qm third');
+    await sh(dir, `git clone -q --depth 1 --no-single-branch "file://${origin}" clone`);
+    await sh(root, 'git config user.name t && git config user.email t@t && git merge -q --allow-unrelated-histories -X ours -m merged origin/side && git update-ref -d refs/remotes/origin/side');
+    const head = await git(root, 'rev-parse', 'HEAD'), main = await git(root, 'rev-parse', 'origin/main'), side = await git(root, 'rev-parse', 'HEAD^2');
+    const manager = createSnapshotManager({ git, remoteRefs: async () => `${main}\trefs/heads/main\n` });
+    const snap = await manager.acquire(root, head, undefined, 100_000);
+    assert.deepEqual(snap.prereqs, [main]);
+    assert.deepEqual(snap.shallow, [side]);
+    await sh(dir, `git init -q machine && cd machine && git fetch -q "file://${origin}" main${markShallow(snap.shallow)} && git fetch -q "${snap.path}" ${snap.sha} && git checkout -q --detach ${snap.sha}`);
+    assert.equal(await git(machine, 'rev-parse', 'HEAD'), head);
+    await snap.release();
+  } finally {
+    await rm(origin, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
+  }
+});
