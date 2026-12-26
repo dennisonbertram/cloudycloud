@@ -141,11 +141,10 @@ test('run help documents required repo and does not migrate legacy config', asyn
   await writeFile(join(legacy, 'env'), original, { mode: 0o600 });
 
   const result = await exec(resolve(root, 'bin/cloudy-cloud'), ['run', '--help'], { env: f.env });
-  assert.match(result.stdout, /Required repository with a github\.com origin/);
+  assert.match(result.stdout, /Repository with a github\.com origin/);
   assert.equal(result.stderr, '');
   const topLevel = await exec(resolve(root, 'bin/cloudy-cloud'), ['--help'], { env: f.env });
-  assert.match(topLevel.stdout, /run --repo PATH/);
-  assert.doesNotMatch(topLevel.stdout, /run \[--repo PATH\]/);
+  assert.match(topLevel.stdout, /run \[--repo PATH\]/);
   await assert.rejects(access(join(f.home, '.config', 'cloudy-cloud')));
   assert.equal(await readFile(join(legacy, 'env'), 'utf8'), original);
 });

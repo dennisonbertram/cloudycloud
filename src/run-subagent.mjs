@@ -306,7 +306,7 @@ export async function resolveWorkspace(boundPath, workspace) {
   try { root = await realpath(await git(actual, 'rev-parse', '--show-toplevel')); }
   catch { throw new Error('workspace must be a directory inside the bound git repo'); }
   if (resolve(root) !== resolve(boundRoot)) throw new Error('workspace must resolve to the bound repo');
-  await git(root, 'rev-parse', '--verify', 'HEAD');
+  await git(root, 'rev-parse', '--verify', 'HEAD').catch(() => { throw new Error('This repository has no commits yet, so there is nothing to send to a cloud agent.\nNext step: commit your files (git add -A && git commit -m "First commit"), then retry.'); });
   return { root, cwd: actual, relative: actualRel };
 }
 

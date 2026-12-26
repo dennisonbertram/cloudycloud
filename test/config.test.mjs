@@ -220,6 +220,7 @@ test('defaultWorkerNote recommends only a profile that resolveProfile accepts un
   assert.match(defaultWorkerNote({ ...base, OPENAI_API_KEY: 'sk-real-value-123456', PARTICLE_API_KEY: 'pk-real-value-12345', CLOUDY_CLOUD_PROXY_SECRETS: 'PARTICLE_API_KEY' }), /profile: pi-glm/);
   assert.match(defaultWorkerNote({ ...base, CLOUDY_CLOUD_PROXY_SECRETS: 'OPENAI_API_KEY' }), /profile: codex\b/);
   assert.match(defaultWorkerNote({ ...base, OPENAI_API_KEY: 'sk-real-value-123456' }), /cloudy-cloud setup/, 'nothing usable: the exact next step is setup');
+  assert.match(defaultWorkerNote(base), /run: cloudy-cloud setup$/, 'nothing saved at all: plain setup, not --more');
   // self-hosted keeps real values on the machine, so the plain key is usable there
   assert.match(defaultWorkerNote({ ...base, CLOUDY_CLOUD_PROVIDER: 'self-hosted', OPENAI_API_KEY: 'sk-real-value-123456' }), /profile: codex\b/);
   // microsandbox substitutes local values into matching requests, so the plain key is usable there too

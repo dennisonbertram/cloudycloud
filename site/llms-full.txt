@@ -164,7 +164,7 @@ Your GitHub token never reaches the cloud machine. Subagents run with permission
 
 ### Does it change plain `claude`?
 
-Launching `cloudycloud` does not change ordinary `claude` sessions. Cloudy Cloud runs only in sessions where its MCP server is configured.
+Only if you turn it on. `cloudycloud on` (setup offers it) adds the cloud agent tools and permission to use them to your Claude Code settings, and `cloudycloud off` removes them. Launching `cloudycloud` does not change ordinary `claude` sessions.
 
 ### Is there a hosted version?
 
@@ -228,10 +228,10 @@ Run it in a terminal. It asks for keys, so it does not work from a pipe. It chec
 
 | Key | Where to get it |
 |---|---|
-| Instabox API key (`ibk_…`) | Create it at [dashboard.instabox.sh](https://dashboard.instabox.sh/dashboard/api-keys). The installer checks it with Instabox before saving. |
+| Instabox API key (`ibk_…`) | Setup signs you in with your browser and creates it. Or answer `n` and paste one from [dashboard.instabox.sh](https://dashboard.instabox.sh/dashboard/api-keys); setup checks it before saving. |
 | Claude token (`sk-ant-oat01-…`), only if you chose claude or want Claude workers | Run `claude setup-token` in another terminal, or press Enter at the Claude step and let the installer get it. Your own `claude` login is not changed. |
 | OpenAI key (`OPENAI_API_KEY`), for codex workers; optional | Create it at [platform.openai.com](https://platform.openai.com/api-keys), or use your ChatGPT login file instead (see below). It is stored in Instabox as a proxy secret. |
-| GitHub token | Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to the repos you will use, with Contents, Pull requests and Workflows set to read and write, and Actions and Commit statuses set to read. The Instabox command-line tool asks for it. |
+| GitHub token | If you are signed in to the GitHub CLI (`gh`), setup offers to use that sign-in, which reaches every repo you can. Or create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to the repos you will use, with Contents, Pull requests and Workflows set to read and write, and Actions and Commit statuses set to read. The Instabox command-line tool asks for it. |
 
 > Note: **No Claude token is needed unless you use Claude.** If you choose only Codex, opencode, pi or free-pi, setup does not ask for a Claude token and does not need the `claude` command. You do need one credential for the workers you will run (an OpenAI, Particle.ai or OpenRouter key, or the Codex login file); setup ends with "Setup incomplete" and exits 1 if none is saved. Workers run Claude Code unless `cloud_agent` gets a `profile`, so with no Claude token the host command prints the profile to pass, such as `codex`. You can also skip setup and save the keys by hand: add `INSTABOX_API_KEY=ibk_...` to `~/.config/cloudy-cloud/env`, store the GitHub token with `npx --yes instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, then run `cloudycloud setup --check-only`. The by-hand route has not been tested end to end.
 
@@ -259,14 +259,16 @@ Setup can save a worker default with `cloudycloud setup --default-profile NAME`.
 
 ## Start a session
 
-Run `cloudycloud` from inside your repo, instead of `claude`. The package installs the same command under two names, `cloudycloud` and `cloudy-cloud`; use either. If you skipped the global install, run `npx cloudycloud` instead; everything below works the same:
+If you answered yes to "Turn it on?" in setup, plain `claude` in your repo has the cloud agents. Change that choice at any time with `cloudycloud on` and `cloudycloud off`.
+
+Or run `cloudycloud` from inside your repo, instead of `claude`. The package installs the same command under two names, `cloudycloud` and `cloudy-cloud`; use either. If you skipped the global install, run `npx cloudycloud` instead; everything below works the same:
 
 ```
 cd <your repo>
 cloudycloud
 ```
 
-With no subcommand this is an ordinary Claude Code session with one change: the built-in `Agent` tool is turned off, and every subagent goes to a cloud machine through the `cloud_agent` tools. Plain `claude` is unaffected. If a key is missing, `cloudycloud` says `cloudycloud is not set up yet` and offers to run setup. If the folder is not a git repo, or has no `github.com` origin, it warns you that subagents cannot start or push.
+With no subcommand this is an ordinary Claude Code session with one change: the built-in `Agent` tool is turned off, and every subagent goes to a cloud machine through the `cloud_agent` tools. Plain `claude` sessions with cloud agents turned on keep the built-in tool. If a key is missing, `cloudycloud` says `cloudycloud is not set up yet` and offers to run setup. If the folder is not a git repo, or has no `github.com` origin, it warns you that subagents cannot start or push.
 
 For another MCP client, run `cloudycloud mcp-server --repo PATH` and configure the client to start that command. The server binds every worker call to that repository. It also accepts `--session NAME` if separate client connections should reconnect to one local worker owner. See the [MCP server reference](https://cloudycloud.tech/docs/reference.html#cli-mcp-server).
 
@@ -288,7 +290,7 @@ Put `--allowedTools` after the prompt, because it takes a list. See `claude --he
 
 ## Start a session with another agent
 
-The main session does not have to be Claude Code. Run a built-in launcher from inside your repo, or configure another MCP client to start the standalone server. Cloudy Cloud does not change ordinary agent sessions. Provider credentials and feature support vary; a main-session agent does not need a Claude worker token unless its worker profile uses Claude.
+The main session does not have to be Claude Code. Run a built-in launcher from inside your repo, or configure another MCP client to start the standalone server. Provider credentials and feature support vary; a main-session agent does not need a Claude worker token unless its worker profile uses Claude.
 
 | Main session | Command | Install the agent first | Status |
 |---|---|---|---|
@@ -651,7 +653,7 @@ The built-in host commands cover Claude Code (`cloudycloud`), Codex (`cloudyclou
 
 ## Command line
 
-These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `jobs`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
+These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `jobs`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline`, `on`, `off`, `ls` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud lss`) is treated as a typo and fails with "is not a command", exit status 2.
 
 ### cloudycloud (Claude Code as the main session)
 
@@ -729,6 +731,15 @@ Example:
 cloudycloud setup --check-only
 ```
 
+### cloudycloud on and off
+
+```
+cloudycloud on
+cloudycloud off
+```
+
+`on` gives every ordinary Claude Code session the cloud agent tools, so you can start `claude` as usual. It registers the MCP server `cloud` at user scope with `claude mcp add` and adds the tools to `permissions.allow` in your Claude Code user settings, so an unattended session does not stop at a permission prompt. `cloud_agent_recover` still asks. The built-in `Agent` tool stays available; start `cloudycloud` when every subagent must go to a cloud machine. If you already have a different MCP server named `cloud`, or the settings file is not valid JSON, nothing is changed and the command says what to do. `off` removes the server and those permissions. Restart open sessions after either command. Both honour `CLAUDE_CONFIG_DIR`.
+
 ### cloudycloud providers
 
 ```
@@ -788,7 +799,7 @@ Runs sandboxes on your own computers instead of a sandbox service. `host start` 
 cloudycloud doctor
 ```
 
-Checks the machine that subagents run on when `CLOUDY_CLOUD_PROVIDER` is `self-hosted`: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints `ok`, `warn` or `fail` per check with a fix, and exits 1 if any check fails. With another provider it prints a one-line note. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html#doctor).
+Checks your tools, keys and provider, like `cloudycloud setup --check-only`, and names the fix for each problem. It changes nothing. When `CLOUDY_CLOUD_PROVIDER` is `self-hosted` it checks the machine that subagents run on instead: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints `ok`, `warn` or `fail` per check with a fix, and exits 1 if any check fails. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html#doctor).
 
 ### cloudycloud dashboard
 
@@ -1078,10 +1089,10 @@ Runs the Cloudy Cloud MCP server on stdio for an MCP client configured outside t
 ### cloudycloud run
 
 ```
-cloudycloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--description TEXT] [--model NAME] [--issue N] [--base REF] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--explain] [--json] -- PROMPT
+cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--description TEXT] [--model NAME] [--issue N] [--base REF] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--explain] [--json] -- PROMPT
 ```
 
-Runs one worker to completion in the required repository, which must be a git repository with a `github.com` origin. The profile is optional; `--workspace` selects a directory within the bound repository. `--session` attaches to a named MCP owner session; without it, the command creates a temporary owner. `--explain` asks for a local launch preview and exits without starting a worker. The preview reports locally eligible and rejected providers, plus checks that remain unknown until a real launch, such as current capacity, provider acceptance, and model preflight. It does not create a machine or call a model provider. `--json` writes the structured result to stdout; any legacy-configuration migration notice and run ID are written to stderr. For a real run, the ID is printed after worker admission and private record persistence, before waiting for the result. Use `cloudycloud resume RUN-ID` to reconnect after interruption. The command waits for the worker, stops it after collecting the result, and exits nonzero when startup or the worker turn fails. Use `cloudycloud setup --default-profile NAME` to set the default worker profile; without that setting, Claude Code remains the default. `--check` runs a shell command on the worker's machine after the push (see `check` under `cloud_agent`); `--check-rounds` and `--check-timeout` match `check_rounds` and `check_timeout_minutes`. With `--check` the command also exits nonzero when the check failed or did not run. `--max-minutes` caps the whole job (see `max_minutes` under `cloud_agent`). `--timeout` is only how long the command waits: it covers the worker and its checks together, so raise it for a long check. `--on-loss continue` moves the job to one new machine if its machine is lost (see `on_loss` under `cloud_agent`).
+Runs one worker to completion in the repository, by default the one around the current folder. It must be a git repository with a `github.com` origin. The profile is optional; `--workspace` selects a directory within the bound repository. `--session` attaches to a named MCP owner session; without it, the command creates a temporary owner. `--explain` asks for a local launch preview and exits without starting a worker. The preview reports locally eligible and rejected providers, plus checks that remain unknown until a real launch, such as current capacity, provider acceptance, and model preflight. It does not create a machine or call a model provider. `--json` writes the structured result to stdout; any legacy-configuration migration notice and run ID are written to stderr. For a real run, the ID is printed after worker admission and private record persistence, before waiting for the result. Use `cloudycloud resume RUN-ID` to reconnect after interruption. The command waits for the worker, stops it after collecting the result, and exits nonzero when startup or the worker turn fails. Use `cloudycloud setup --default-profile NAME` to set the default worker profile; without that setting, Claude Code remains the default. `--check` runs a shell command on the worker's machine after the push (see `check` under `cloud_agent`); `--check-rounds` and `--check-timeout` match `check_rounds` and `check_timeout_minutes`. With `--check` the command also exits nonzero when the check failed or did not run. `--max-minutes` caps the whole job (see `max_minutes` under `cloud_agent`). `--timeout` is only how long the command waits: it covers the worker and its checks together, so raise it for a long check. `--on-loss continue` moves the job to one new machine if its machine is lost (see `on_loss` under `cloud_agent`).
 
 ### cloudycloud resume
 
@@ -1094,10 +1105,10 @@ Resumes a `cloudycloud run` as the same local user, using its saved repository f
 ### cloudycloud exec
 
 ```
-cloudycloud exec --repo PATH [--timeout SECONDS] [--json] -- COMMAND [ARG ...]
+cloudycloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]
 ```
 
-Runs literal command arguments in a fresh Linux sandbox seeded from the tracked index and working-tree state of a local Git root with at least one commit. A GitHub origin is not required. Untracked files are omitted. It does not send model or GitHub credentials. The command runs outside your local working tree. The default timeout is 2100 seconds (35 minutes), minimum 1 second and maximum 86400 seconds. A verified clean, unchanged workspace is deleted even after a nonzero command exit; the exact exit code is reported. Dirty or changed state, uncertain transport, or failed inspection retains the sandbox and returns a provider-qualified owner selector and an inspection command. The CLI streams stdout and stderr where supported; buffered providers return both at completion. Example: `cloudycloud exec --repo . -- npm test`.
+Runs literal command arguments in a fresh Linux sandbox seeded from the tracked index and working-tree state of a local Git root with at least one commit. A GitHub origin is not required. Untracked files are omitted. It does not send model or GitHub credentials. The command runs outside your local working tree. The default timeout is 2100 seconds (35 minutes), minimum 1 second and maximum 86400 seconds. A verified clean, unchanged workspace is deleted even after a nonzero command exit; the exact exit code is reported. Dirty or changed state, uncertain transport, or failed inspection retains the sandbox and returns a provider-qualified owner selector and an inspection command. The CLI streams stdout and stderr where supported; buffered providers return both at completion. Example: `cloudycloud exec -- npm test`.
 
 ## Tools the session uses (MCP)
 
@@ -2118,6 +2129,7 @@ No. Only sessions you start with `cloudycloud` use the cloud.
 Delete leftover machines first (see above). If you installed with `npx cloudycloud setup`, run:
 
 ```
+cloudycloud off
 npm uninstall -g cloudycloud
 rm -rf ~/.config/cloudy-cloud ~/.claude/skills/cloud-fleet ~/.claude/skills/cloudy-cloud-setup ~/.claude/skills/cloud-dev
 ```
@@ -2250,7 +2262,7 @@ Your GitHub token never reaches the cloud machine. Subagents run with permission
 
 ### Does it change plain `claude`?
 
-Launching `cloudycloud` does not change ordinary `claude` sessions. Cloudy Cloud runs only in sessions where its MCP server is configured.
+Only if you turn it on. `cloudycloud on` (setup offers it) adds the cloud agent tools and permission to use them to your Claude Code settings, and `cloudycloud off` removes them. Launching `cloudycloud` does not change ordinary `claude` sessions.
 
 ### What does it cost?
 
@@ -2376,9 +2388,19 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.9.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.10.0.
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.10.0 — 2026-12-25
+
+- **Cloud agents in every Claude Code session.** `cloudycloud on` adds the cloud agent tools to plain `claude`, with permission to use them, and `cloudycloud off` removes them. Setup offers it at the end.
+- **Setup needs less copying.** It signs you in to Instabox with your browser and creates the API key, and it can use your GitHub CLI sign-in as the GitHub token. Pasting your own key or a token limited to some repos still works.
+- The MCP server now tells the session when and how to use cloud agents, so it works without the launcher's prompt.
+- The launcher also allows `cloud_exec`, `cloud_agent_explain` and `cloud_agent_activity`, so unattended sessions are not denied them.
+- `cloudycloud run` and `exec` use the repository you are in when `--repo` is left out.
+- `cloudycloud doctor` checks the setup on every provider, `cloudycloud ls` lists your machines, and `cloudycloud watch` says when no agent is running.
+- Clearer next steps: a run that times out gives the `resume` command, a repository without commits says to commit first, and a missing Instabox key is named before other keys.
 
 ## 0.9.0 — 2026-12-24
 

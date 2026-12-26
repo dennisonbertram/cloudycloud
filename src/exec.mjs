@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createSnapshotManager } from './snapshot.mjs';
-import { egressAllow, loadEnv } from './config.mjs';
+import { currentRepo, egressAllow, loadEnv } from './config.mjs';
 import { loadProviders, writeSecretFile } from './providers/index.mjs';
 import { classifyCreateFailure, reconcileCreate } from './create-routing.mjs';
 
@@ -104,7 +104,8 @@ async function place(providers, env, labels, bundleSize, egress, timeoutSeconds)
       : 'No configured providers are available.');
   }
   const detail = tried.map((item) => `${item.provider}${item.code ? ` (${item.code})` : ''}: ${item.message}`).join('; ');
-  throw new Error(`No configured provider could create the exec sandbox.${detail ? ` ${detail}` : ''}`);
+  const next = tried.some((item) => item.code === 'no_key') ? 'cloudy-cloud setup' : 'cloudy-cloud doctor';
+  throw new Error(`No configured provider could create the exec sandbox.${detail ? ` ${detail}` : ''}\nNext step: run ${next}, then run the command again.`);
 }
 
 async function inspectWorkspace(sandbox, repoPath, originalSha, originalRefs) {
@@ -320,7 +321,7 @@ function parse(argv) {
     }
     throw new Error(`unknown option ${arg}`);
   }
-  if (!options.help && !options.repo) throw new Error('--repo is required');
+  if (!options.help) options.repo ??= currentRepo();
   if (!options.help && !options.argv.length) throw new Error('a command is required after --');
   if (options.argv.some((arg) => typeof arg !== 'string')) throw new Error('every command argument must be a string');
   return options;
@@ -334,8 +335,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   const writeErr = deps.writeErr ?? ((text) => process.stderr.write(text));
   let options;
   try { options = parse(argv); }
-  catch (error) { writeErr(`${error.message}\nusage: cloudy-cloud exec --repo PATH [--timeout SECONDS] [--json] -- COMMAND [ARG ...]\n`); return 2; }
-  if (options.help) { writeOut('usage: cloudy-cloud exec --repo PATH [--timeout SECONDS] [--json] -- COMMAND [ARG ...]\n'); return 0; }
+  catch (error) { writeErr(`${error.message}\nusage: cloudy-cloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]\n`); return 2; }
+  if (options.help) { writeOut('usage: cloudy-cloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]\n'); return 0; }
   try {
     const result = await runExec(options, {
       ...deps,

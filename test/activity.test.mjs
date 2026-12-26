@@ -377,6 +377,12 @@ test('watch exits cleanly on SIGINT and rejects bad arguments', async () => {
     sleep: async () => { if (++n === 2) process.emit('SIGINT'); await new Promise((r) => setTimeout(r, 1)); } });
   assert.equal(await done, 0);
   assert.equal(out.filter((l) => l.includes('Read a.ts')).length, 1);
+  assert.doesNotMatch(err.join(''), /No cloud agents/);
+  const quiet = [];
+  const idle = watchMain([], { env: { CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') }, out() {}, err: (s) => quiet.push(s), intervalMs: 1, getProvider: async () => undefined,
+    sleep: async () => { process.emit('SIGINT'); } });
+  assert.equal(await idle, 0);
+  assert.match(quiet.join(''), /No cloud agents are running/);
   assert.equal(await watchMain(['--bogus'], { env, err: (s) => err.push(s) }), 2);
   assert.match(err.join(''), /Usage: cloudy-cloud watch/);
 });

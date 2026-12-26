@@ -13,7 +13,7 @@ root=$(cd "$(dirname "$self")/.." && pwd -P) # -P: npm link adds a linked folder
 # and `help -p` still goes to claude. For mcp, only `mcp`, `mcp add|ls|rm` are ours; `mcp list -h` is Claude Code's.
 case ${1:-} in
   help) if [ $# -gt 1 ]; then case $2 in -*) ;; *) shift; exec node "$root/src/cli-help.mjs" "$@" ;; esac; fi ;;
-  setup|--setup|providers|host|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|jobs|branches|accounts|watch|statusline)
+  setup|--setup|providers|host|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|jobs|branches|accounts|watch|statusline|on|off|ls)
     case $1:${2:-} in mcp:''|mcp:--help|mcp:-h|mcp:add|mcp:ls|mcp:rm) ;; mcp:*) n=-1 ;; esac
     [ "${n:-}" = -1 ] || n=0
     [ "$n" = -1 ] || for a in "$@"; do
@@ -101,7 +101,7 @@ if [ "${1:-}" = host ]; then
   exec node "$root/src/host-cli.mjs" "$@"
 fi
 
-# `cloudy-cloud doctor` checks the self-hosted machine (the active provider only).
+# `cloudy-cloud doctor` checks the setup: the self-hosted machine, or `setup --check-only` for every other provider.
 if [ "${1:-}" = doctor ]; then
   shift
   exec node "$root/src/self-hosted-setup.mjs" doctor "$@"
@@ -123,6 +123,16 @@ fi
 if [ "${1:-}" = machines ]; then
   shift
   exec node "$root/src/machines.mjs" "$@"
+fi
+
+# `cloudy-cloud ls` is short for `machines ls`.
+if [ "${1:-}" = ls ]; then
+  exec node "$root/src/machines.mjs" "$@"
+fi
+
+# `cloudy-cloud on|off` adds the cloud_agent tools to every ordinary Claude Code session, or removes them.
+if [ "${1:-}" = on ] || [ "${1:-}" = off ]; then
+  exec node "$root/src/always-on.mjs" "$@"
 fi
 
 # `cloudy-cloud jobs [--since 7d] [--repo OWNER/NAME] [--json] [ID]` lists the jobs recorded on this computer.
@@ -194,6 +204,7 @@ Cloudy Cloud: give every subagent of your coding agent its own cloud machine.
 Usage: cloudy-cloud [command] [options]  (alias: cloudycloud)
 
   (no command)            Start a Claude Code session
+  on | off                Cloud agents in every Claude Code session, or not
   codex [args]            Start the Codex CLI with the cloud_agent tools
   opencode [args]         Start opencode with the cloud_agent tools
   pi [args]               Start pi as the main session (with cloud_agent)
@@ -202,8 +213,8 @@ Usage: cloudy-cloud [command] [options]  (alias: cloudycloud)
   setup --default-profile NAME  Choose the default worker profile
   providers [add|rm]      List, add or remove sandbox providers
   host start|add|list     Run sandboxes on your own computers
-  exec --repo PATH [--json] -- CMD ...  Run a command on a temporary machine
-  run --repo PATH [--json] -- PROMPT  Run one worker to completion
+  exec [--repo PATH] [--json] -- CMD ...  Run a command on a temporary machine
+  run [--repo PATH] [--json] -- PROMPT  Run one worker to completion
   resume RUN-ID [--json]  Read a finished run result or reconnect to a run
   cloud [--json] [opts]   Start a cloud coordinator and attach to it
   coordinator             Manage always-on cloud coordinators
@@ -217,10 +228,10 @@ Usage: cloudy-cloud [command] [options]  (alias: cloudycloud)
   dashboard               Open a read-only web page about your cloud machines
   watch [agent] [--json]  Follow what cloud agents do, one line per step
   statusline              One line for a Claude Code status line
-  machines [ls] [--json]  List or delete your Cloudy Cloud machines
+  machines [ls] [--json]  List or delete your Cloudy Cloud machines (short: ls)
   jobs [ID] [--json]      List past cloud agent jobs and their cost
   protect [owner/repo]    Block direct pushes to the default branch (asks first)
-  doctor                  Check your own machine (self-hosted provider)
+  doctor                  Check that everything needed is set up and working
   --version               Print the version
 
 More on one command: cloudy-cloud <command> --help
@@ -413,7 +424,7 @@ if [ "${CLOUDY_CLOUD_COORDINATOR:-}" = "1" ]; then
       hooks=",\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh \\\"$root/bin/deadline-hook.sh\\\" UserPromptSubmit\"}]}],\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh \\\"$root/bin/deadline-hook.sh\\\" PostToolUse\"}]}]}" ;;
   esac
 fi
-settings="{\"permissions\":{\"allow\":[\"mcp__cloud__cloud_agent\",\"mcp__cloud__cloud_agent_message\",\"mcp__cloud__cloud_agent_wait\",\"mcp__cloud__cloud_agent_result\",\"mcp__cloud__cloud_agent_list\",\"mcp__cloud__cloud_agent_stop\",\"mcp__cloud__cloud_agent_capabilities\"],\"deny\":[$deny]}$hooks}"
+settings="{\"permissions\":{\"allow\":[\"mcp__cloud__cloud_agent\",\"mcp__cloud__cloud_agent_message\",\"mcp__cloud__cloud_agent_wait\",\"mcp__cloud__cloud_agent_result\",\"mcp__cloud__cloud_agent_list\",\"mcp__cloud__cloud_agent_stop\",\"mcp__cloud__cloud_agent_capabilities\",\"mcp__cloud__cloud_agent_explain\",\"mcp__cloud__cloud_agent_activity\",\"mcp__cloud__cloud_exec\"],\"deny\":[$deny]}$hooks}"
 prompt='Read the current cloud MCP tool descriptions before choosing worker options; they are the source of truth for available capabilities, providers, profiles, and role restrictions. Use the read-only cloud_agent_capabilities tool to inspect configured providers and profiles. Omit profile to use CLOUDY_CLOUD_DEFAULT_PROFILE (Claude Code if unset); only name a profile when the user requests one or the task needs it. Respect machine consent, role and depth limits, and all declared tool restrictions. The built-in '"$denied"' tools are disabled. '"$deleg"' cloud agents run on separate machines with the repo'"'"'s committed and tracked files (including uncommitted edits to tracked files), not local untracked files. Start work with the start tool described by the MCP server. Follow its response mode: a task response reports progress and result automatically; an agent id requires the available wait/result tools. Use the available message and list tools for follow-ups and progress; after each message, wait again as the tool descriptions require. Stop agents when finished. If recovery is needed, use cloud_agent_recover only with an explicit new message; never replay the prior task, and let normal host permission checks run. Use the branch returned for each worker by its tool result or cloud_agent_list; issue branches may be named cloudy-cloud/issue-<number>-<id>. Fetch that returned branch with git fetch origin <branch>; do not assume the branch is cloudy-cloud/<id>. Workers stay open until stopped or 60 idle minutes pass. Starts are paced and queued automatically; a queued agent starts when a machine is free, so start as many as you need at once. If a cloud agent fails or disappears, its pushed work remains on its returned branch. When a cloud agent tool returns an error, follow its Next step and relay its Tell the user line when present. gpu and macos need consent in the env file; relay the error Tell the user line and do not retry. To inspect a worker, use cloudy-cloud shell <id> -- <cmd> or cloudy-cloud display <id>; a display link is a secret, never put it in a PR, issue or report.'
 
 # On a coordinator machine (set by `coordinator start`) the keys are placeholders that Instabox swaps for the real values.

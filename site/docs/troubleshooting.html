@@ -248,7 +248,8 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 
 <h3 id="faq-uninstall">How do I uninstall it?</h3>
 <p>Delete leftover machines first (see above). If you installed with <code>npx cloudycloud setup</code>, run:</p>
-<pre><code>npm uninstall -g cloudycloud
+<pre><code>cloudycloud off
+npm uninstall -g cloudycloud
 rm -rf ~/.config/cloudy-cloud ~/.claude/skills/cloud-fleet ~/.claude/skills/cloudy-cloud-setup ~/.claude/skills/cloud-dev</code></pre>
 <p>Remove a skill folder only if setup installed it (a copy it made); keep one you made yourself.</p>
 <p>If you installed from a git clone, run <code>npm unlink -g cloudycloud</code> instead (also <code>npm unlink -g cloudy-cloud</code> for a clone from before the package was renamed), then delete the clone.</p>

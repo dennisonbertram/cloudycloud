@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { executeRemoteArgv, main as execMain, parseExecArgs } from '../src/exec.mjs';
 import { classifyCreateFailure } from '../src/create-routing.mjs';
 
@@ -328,4 +328,8 @@ test('exec tells the truth when a retained machine has no shell', async () => {
     assert.match(result.action, /noshell:same-id/);
     assert.match(result.cleanup_command, /cloudy-cloud machines stop 'noshell:same-id'/);
   } finally { await Promise.all([rm(repo, { recursive: true, force: true }), rm(instance.home, { recursive: true, force: true })]); }
+});
+
+test('without --repo, run and exec use the repository around the current folder', () => {
+  assert.equal(parseExecArgs(['--', 'true']).repo, resolve('.'));
 });

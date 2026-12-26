@@ -80,11 +80,13 @@ test('slots: min(cpus/2, GiB/4), at least 1', () => {
 });
 
 // ---- doctor ----
-test('doctor: not self-hosted says so and exits 0 without calling ssh', () => {
+test('doctor: on any other provider runs the setup check, returns its status and never calls ssh', async () => {
+  const { runDoctor } = await import('../src/self-hosted-setup.mjs');
+  assert.equal(await runDoctor({ env: {}, check: () => 1 }), 1);
   const g = rig(mac());
   const r = g.run(['doctor']);
-  assert.equal(r.code, 0, r.text);
-  assert.match(r.out, /Provider is instabox; doctor checks self-hosted boxes only/);
+  assert.equal(r.code, 1, r.text); // nothing is set up in the rig
+  assert.match(r.out, /Check failed/);
   assert.equal(g.calls().length, 0);
 });
 

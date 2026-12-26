@@ -49,10 +49,10 @@ Run it in a terminal. It asks for keys, so it does not work from a pipe. It chec
 
 | Key | Where to get it |
 |---|---|
-| Instabox API key (`ibk_…`) | Create it at [dashboard.instabox.sh](https://dashboard.instabox.sh/dashboard/api-keys). The installer checks it with Instabox before saving. |
+| Instabox API key (`ibk_…`) | Setup signs you in with your browser and creates it. Or answer `n` and paste one from [dashboard.instabox.sh](https://dashboard.instabox.sh/dashboard/api-keys); setup checks it before saving. |
 | Claude token (`sk-ant-oat01-…`), only if you chose claude or want Claude workers | Run `claude setup-token` in another terminal, or press Enter at the Claude step and let the installer get it. Your own `claude` login is not changed. |
 | OpenAI key (`OPENAI_API_KEY`), for codex workers; optional | Create it at [platform.openai.com](https://platform.openai.com/api-keys), or use your ChatGPT login file instead (see below). It is stored in Instabox as a proxy secret. |
-| GitHub token | Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to the repos you will use, with Contents, Pull requests and Workflows set to read and write, and Actions and Commit statuses set to read. The Instabox command-line tool asks for it. |
+| GitHub token | If you are signed in to the GitHub CLI (`gh`), setup offers to use that sign-in, which reaches every repo you can. Or create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to the repos you will use, with Contents, Pull requests and Workflows set to read and write, and Actions and Commit statuses set to read. The Instabox command-line tool asks for it. |
 
 > Note: **No Claude token is needed unless you use Claude.** If you choose only Codex, opencode, pi or free-pi, setup does not ask for a Claude token and does not need the `claude` command. You do need one credential for the workers you will run (an OpenAI, Particle.ai or OpenRouter key, or the Codex login file); setup ends with "Setup incomplete" and exits 1 if none is saved. Workers run Claude Code unless `cloud_agent` gets a `profile`, so with no Claude token the host command prints the profile to pass, such as `codex`. You can also skip setup and save the keys by hand: add `INSTABOX_API_KEY=ibk_...` to `~/.config/cloudy-cloud/env`, store the GitHub token with `npx --yes instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, then run `cloudycloud setup --check-only`. The by-hand route has not been tested end to end.
 
@@ -80,14 +80,16 @@ Setup can save a worker default with `cloudycloud setup --default-profile NAME`.
 
 ## Start a session
 
-Run `cloudycloud` from inside your repo, instead of `claude`. The package installs the same command under two names, `cloudycloud` and `cloudy-cloud`; use either. If you skipped the global install, run `npx cloudycloud` instead; everything below works the same:
+If you answered yes to "Turn it on?" in setup, plain `claude` in your repo has the cloud agents. Change that choice at any time with `cloudycloud on` and `cloudycloud off`.
+
+Or run `cloudycloud` from inside your repo, instead of `claude`. The package installs the same command under two names, `cloudycloud` and `cloudy-cloud`; use either. If you skipped the global install, run `npx cloudycloud` instead; everything below works the same:
 
 ```
 cd <your repo>
 cloudycloud
 ```
 
-With no subcommand this is an ordinary Claude Code session with one change: the built-in `Agent` tool is turned off, and every subagent goes to a cloud machine through the `cloud_agent` tools. Plain `claude` is unaffected. If a key is missing, `cloudycloud` says `cloudycloud is not set up yet` and offers to run setup. If the folder is not a git repo, or has no `github.com` origin, it warns you that subagents cannot start or push.
+With no subcommand this is an ordinary Claude Code session with one change: the built-in `Agent` tool is turned off, and every subagent goes to a cloud machine through the `cloud_agent` tools. Plain `claude` sessions with cloud agents turned on keep the built-in tool. If a key is missing, `cloudycloud` says `cloudycloud is not set up yet` and offers to run setup. If the folder is not a git repo, or has no `github.com` origin, it warns you that subagents cannot start or push.
 
 For another MCP client, run `cloudycloud mcp-server --repo PATH` and configure the client to start that command. The server binds every worker call to that repository. It also accepts `--session NAME` if separate client connections should reconnect to one local worker owner. See the [MCP server reference](https://cloudycloud.tech/docs/reference.html#cli-mcp-server).
 
@@ -109,7 +111,7 @@ Put `--allowedTools` after the prompt, because it takes a list. See `claude --he
 
 ## Start a session with another agent
 
-The main session does not have to be Claude Code. Run a built-in launcher from inside your repo, or configure another MCP client to start the standalone server. Cloudy Cloud does not change ordinary agent sessions. Provider credentials and feature support vary; a main-session agent does not need a Claude worker token unless its worker profile uses Claude.
+The main session does not have to be Claude Code. Run a built-in launcher from inside your repo, or configure another MCP client to start the standalone server. Provider credentials and feature support vary; a main-session agent does not need a Claude worker token unless its worker profile uses Claude.
 
 | Main session | Command | Install the agent first | Status |
 |---|---|---|---|

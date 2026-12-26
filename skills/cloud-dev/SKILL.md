@@ -101,7 +101,7 @@ Put these rules in every coordinator task file:
 
 ## Mode 1: cloud subagent from a local session
 
-A local session needs the cloud tools, so start it with `cloudycloud` instead of `claude`. The launcher already allows the cloud tools and turns off the built-in Agent and Workflow tools. To start one headless from another agent:
+A local session needs the cloud tools: run `cloudycloud on` once to add them to every `claude` session, or start it with `cloudycloud` instead of `claude`. The launcher already allows the cloud tools and turns off the built-in Agent and Workflow tools. To start one headless from another agent:
 
 ```sh
 cloudycloud -p --model sonnet \

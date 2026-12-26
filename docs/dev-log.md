@@ -1,5 +1,14 @@
 # Development log
 
+## 2026-12-25 — 0.10.0: fewer setup steps and an always-on mode
+
+Branch: `feat/easy-start`. Two testers who saw only the public docs and code, plus a new-user walk with an empty home folder, found the sticking points this release fixes.
+
+- `src/always-on.mjs`: `cloudycloud on` uses Claude Code's own `claude mcp add` and merges `permissions.allow`. It refuses a broken settings file before it registers anything, and keeps a working `cloud` entry written by hand.
+- The guidance a session needs moved into the MCP server's `instructions`, because a plain session has no launcher prompt. A live headless session with only the MCP server chose `cloud_exec` and answered with no permission stop.
+- Setup creates the Instabox key after a browser sign-in. The setup walk ran against stub commands; creating a real key that way has not been run live.
+- Known limit: ending a session still deletes its machines without saving unpushed edits. The instructions say so.
+
 ## 2026-12-24 — 0.9.0: sandboxes on your own computers
 
 Branch: `feat/hosts`. A host service wraps the microsandbox provider behind HTTP; one `host` provider on the client covers all registered hosts.

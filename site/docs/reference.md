@@ -10,7 +10,7 @@ The built-in host commands cover Claude Code (`cloudycloud`), Codex (`cloudyclou
 
 ## Command line
 
-These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `jobs`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud ls`) is treated as a typo and fails with "is not a command", exit status 2.
+These commands run on your computer. `cloudycloud` checks the first argument. If it is `help`, `codex`, `opencode`, `pi`, `free-pi`, `dashboard`, `open`, `shell`, `display`, `coordinator`, `cloud`, `accounts`, `setup`, `--setup`, `providers`, `doctor`, `protect`, `machines`, `jobs`, `branches`, `exec`, `run`, `resume`, `watch`, `statusline`, `on`, `off`, `ls` or `mcp-server`, it runs that command. `mcp ls`, `mcp add NAME`, `mcp add NAME --allow-literal`, `mcp rm NAME` and bare `mcp` (which prints that command's usage) run cloudycloud mcp; any other `mcp` arguments go to Claude Code. Any other arguments start a Claude Code session. One bare word that is not a command and not a Claude Code subcommand (for example `cloudycloud lss`) is treated as a typo and fails with "is not a command", exit status 2.
 
 ### cloudycloud (Claude Code as the main session)
 
@@ -88,6 +88,15 @@ Example:
 cloudycloud setup --check-only
 ```
 
+### cloudycloud on and off
+
+```
+cloudycloud on
+cloudycloud off
+```
+
+`on` gives every ordinary Claude Code session the cloud agent tools, so you can start `claude` as usual. It registers the MCP server `cloud` at user scope with `claude mcp add` and adds the tools to `permissions.allow` in your Claude Code user settings, so an unattended session does not stop at a permission prompt. `cloud_agent_recover` still asks. The built-in `Agent` tool stays available; start `cloudycloud` when every subagent must go to a cloud machine. If you already have a different MCP server named `cloud`, or the settings file is not valid JSON, nothing is changed and the command says what to do. `off` removes the server and those permissions. Restart open sessions after either command. Both honour `CLAUDE_CONFIG_DIR`.
+
 ### cloudycloud providers
 
 ```
@@ -147,7 +156,7 @@ Runs sandboxes on your own computers instead of a sandbox service. `host start` 
 cloudycloud doctor
 ```
 
-Checks the machine that subagents run on when `CLOUDY_CLOUD_PROVIDER` is `self-hosted`: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints `ok`, `warn` or `fail` per check with a fix, and exits 1 if any check fails. With another provider it prints a one-line note. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html#doctor).
+Checks your tools, keys and provider, like `cloudycloud setup --check-only`, and names the fix for each problem. It changes nothing. When `CLOUDY_CLOUD_PROVIDER` is `self-hosted` it checks the machine that subagents run on instead: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints `ok`, `warn` or `fail` per check with a fix, and exits 1 if any check fails. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html#doctor).
 
 ### cloudycloud dashboard
 
@@ -437,10 +446,10 @@ Runs the Cloudy Cloud MCP server on stdio for an MCP client configured outside t
 ### cloudycloud run
 
 ```
-cloudycloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--description TEXT] [--model NAME] [--issue N] [--base REF] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--explain] [--json] -- PROMPT
+cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--description TEXT] [--model NAME] [--issue N] [--base REF] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--explain] [--json] -- PROMPT
 ```
 
-Runs one worker to completion in the required repository, which must be a git repository with a `github.com` origin. The profile is optional; `--workspace` selects a directory within the bound repository. `--session` attaches to a named MCP owner session; without it, the command creates a temporary owner. `--explain` asks for a local launch preview and exits without starting a worker. The preview reports locally eligible and rejected providers, plus checks that remain unknown until a real launch, such as current capacity, provider acceptance, and model preflight. It does not create a machine or call a model provider. `--json` writes the structured result to stdout; any legacy-configuration migration notice and run ID are written to stderr. For a real run, the ID is printed after worker admission and private record persistence, before waiting for the result. Use `cloudycloud resume RUN-ID` to reconnect after interruption. The command waits for the worker, stops it after collecting the result, and exits nonzero when startup or the worker turn fails. Use `cloudycloud setup --default-profile NAME` to set the default worker profile; without that setting, Claude Code remains the default. `--check` runs a shell command on the worker's machine after the push (see `check` under `cloud_agent`); `--check-rounds` and `--check-timeout` match `check_rounds` and `check_timeout_minutes`. With `--check` the command also exits nonzero when the check failed or did not run. `--max-minutes` caps the whole job (see `max_minutes` under `cloud_agent`). `--timeout` is only how long the command waits: it covers the worker and its checks together, so raise it for a long check. `--on-loss continue` moves the job to one new machine if its machine is lost (see `on_loss` under `cloud_agent`).
+Runs one worker to completion in the repository, by default the one around the current folder. It must be a git repository with a `github.com` origin. The profile is optional; `--workspace` selects a directory within the bound repository. `--session` attaches to a named MCP owner session; without it, the command creates a temporary owner. `--explain` asks for a local launch preview and exits without starting a worker. The preview reports locally eligible and rejected providers, plus checks that remain unknown until a real launch, such as current capacity, provider acceptance, and model preflight. It does not create a machine or call a model provider. `--json` writes the structured result to stdout; any legacy-configuration migration notice and run ID are written to stderr. For a real run, the ID is printed after worker admission and private record persistence, before waiting for the result. Use `cloudycloud resume RUN-ID` to reconnect after interruption. The command waits for the worker, stops it after collecting the result, and exits nonzero when startup or the worker turn fails. Use `cloudycloud setup --default-profile NAME` to set the default worker profile; without that setting, Claude Code remains the default. `--check` runs a shell command on the worker's machine after the push (see `check` under `cloud_agent`); `--check-rounds` and `--check-timeout` match `check_rounds` and `check_timeout_minutes`. With `--check` the command also exits nonzero when the check failed or did not run. `--max-minutes` caps the whole job (see `max_minutes` under `cloud_agent`). `--timeout` is only how long the command waits: it covers the worker and its checks together, so raise it for a long check. `--on-loss continue` moves the job to one new machine if its machine is lost (see `on_loss` under `cloud_agent`).
 
 ### cloudycloud resume
 
@@ -453,10 +462,10 @@ Resumes a `cloudycloud run` as the same local user, using its saved repository f
 ### cloudycloud exec
 
 ```
-cloudycloud exec --repo PATH [--timeout SECONDS] [--json] -- COMMAND [ARG ...]
+cloudycloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]
 ```
 
-Runs literal command arguments in a fresh Linux sandbox seeded from the tracked index and working-tree state of a local Git root with at least one commit. A GitHub origin is not required. Untracked files are omitted. It does not send model or GitHub credentials. The command runs outside your local working tree. The default timeout is 2100 seconds (35 minutes), minimum 1 second and maximum 86400 seconds. A verified clean, unchanged workspace is deleted even after a nonzero command exit; the exact exit code is reported. Dirty or changed state, uncertain transport, or failed inspection retains the sandbox and returns a provider-qualified owner selector and an inspection command. The CLI streams stdout and stderr where supported; buffered providers return both at completion. Example: `cloudycloud exec --repo . -- npm test`.
+Runs literal command arguments in a fresh Linux sandbox seeded from the tracked index and working-tree state of a local Git root with at least one commit. A GitHub origin is not required. Untracked files are omitted. It does not send model or GitHub credentials. The command runs outside your local working tree. The default timeout is 2100 seconds (35 minutes), minimum 1 second and maximum 86400 seconds. A verified clean, unchanged workspace is deleted even after a nonzero command exit; the exact exit code is reported. Dirty or changed state, uncertain transport, or failed inspection retains the sandbox and returns a provider-qualified owner selector and an inspection command. The CLI streams stdout and stderr where supported; buffered providers return both at completion. Example: `cloudycloud exec -- npm test`.
 
 ## Tools the session uses (MCP)
 

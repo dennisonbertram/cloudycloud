@@ -1104,6 +1104,14 @@ capture_token() {
   return 1
 }
 
+# create_ibk: signs in to Instabox in the browser when needed and prints a new API key (never on the screen: callers capture it).
+create_ibk() (
+  unset INSTABOX_API_KEY # a key cannot create keys; this needs the sign-in
+  ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty >&2 || exit 1
+  ibx_npx keys create --name cloudy-cloud --json \
+    --scope machines:read,machines:write,machines:delete,images:read,images:write,images:delete 2>/dev/null \
+    | grep -oE 'ibk_[a-z2-7]{52}' | head -n 1 | grep .
+)
 setup_instabox() {
   local saved code key tries=0
   saved=$(get_saved INSTABOX_API_KEY)
@@ -1118,6 +1126,17 @@ setup_instabox() {
     else
       warn "Instabox key saved ($(mask ibk_ "$saved")) but the check failed" "HTTP $code"
     fi
+  fi
+  ask "Instabox account" "Your cloud machines run there. Setup can sign you in with your browser" "and create the API key, or you can paste a key you already have."
+  if yn_yes "Sign in and create the key?"; then
+    if key=$(create_ibk) && valid_ibk "$key"; then
+      write_env INSTABOX_API_KEY "$key" || { bad "Could not write $(cfg)." >&2; exit 1; }
+      STATUS_INSTABOX="OK ($(mask ibk_ "$key"))"
+      ok "Created and saved an Instabox key" "$(mask ibk_ "$key")"
+      INSTABOX_KEY_CHANGED=1
+      return
+    fi
+    warn "Could not create a key that way, so paste one instead"
   fi
   while [ "$tries" -lt 3 ]; do
     drain_tty
@@ -1534,6 +1553,17 @@ setup_alerts() {
   else warn "Could not change the alerts (your login may not be the workspace's owner or admin, or may point at another account)" "check with npx instabox@latest whoami, or set them at https://instabox.sh Billing, or: $fix"; fi
 }
 
+# setup_github_gh: offers the GitHub CLI's own sign-in as GH_TOKEN. Succeeds only when Instabox confirms the secret.
+setup_github_gh() {
+  command -v gh >/dev/null && gh auth token --hostname github.com >/dev/null 2>&1 || return 1
+  ask "GitHub access" "Subagents push their branches with a GitHub token. Instabox stores it;" "subagent machines only see a placeholder." \
+    "You are signed in to the GitHub CLI (gh), so setup can use that sign-in now." "It lets subagents reach every repo you can. To limit them to chosen repos," "answer n and create a token for those repos instead."
+  yn "Use your gh sign-in?" || return 1
+  ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty || return 1
+  gh auth token --hostname github.com | tr -d '\r\n' | ibx_npx secrets set GH_TOKEN --host github.com --host api.github.com >/dev/null || { warn "Could not store the gh sign-in, so create a token instead"; return 1; }
+  [ "$(gh_secret_state)" = yes ] || { warn "GH_TOKEN is not visible to your Instabox API key, so create a token instead" "check the account with: npx --yes instabox@latest whoami"; return 1; }
+  GH_RESULT="OK (GH_TOKEN stored in Instabox)"; ok "GitHub access is stored" "from your gh sign-in"
+}
 setup_github() {
   local state
   spin_start "Looking for GH_TOKEN in Instabox"
@@ -1548,6 +1578,7 @@ setup_github() {
     ok "GitHub token stored in Instabox" "as GH_TOKEN"
     yn "Replace it?" || return 0
   fi
+  if setup_github_gh; then return; fi
   ask "GitHub token" "Subagents push their branches with it. Instabox stores it;" "subagent machines only see a placeholder." \
     "Create a fine-grained token at https://github.com/settings/personal-access-tokens/new" \
     "Repository access: only the repos you will use with cloudy-cloud." "Permissions: Contents, Pull requests and Workflows read and write; Actions read." \
@@ -1722,6 +1753,16 @@ list_hint() {
 
 usage() { echo "usage: install.sh [--more] [--provider instabox|self-hosted|microsandbox|boat|e2b] [--default-profile NAME] [--check-only]" >&2; }
 
+# offer_always_on ROOT: cloud agents in plain `claude` sessions, so nobody has to remember a separate command.
+ALWAYS_ON=0
+offer_always_on() {
+  agents_has claude || return 0
+  if node "$1/src/always-on.mjs" state; then ALWAYS_ON=1; return 0; fi
+  ask "Use cloud agents in every Claude Code session" "Plain claude then has them, with no separate command to remember." \
+    "This adds one MCP server and permission for its tools to your Claude Code" "settings. Undo it any time with: cloudycloud off"
+  yn_yes "Turn it on?" || return 0
+  if node "$1/src/always-on.mjs" on >/dev/null; then ALWAYS_ON=1; ok "Cloud agents are on in every Claude Code session"; fi
+}
 main() {
   local provider_arg="" provider_explicit=0 default_profile_arg="" host acct more=0 check_only=0 saved_provider tools_out root
   while [ $# -gt 0 ]; do
@@ -1911,10 +1952,12 @@ main() {
     printf '  %s\n' "Next: $(next_setup_cmd)"
     exit 1
   fi
+  offer_always_on "$root"
   box_open Next
   box_text "In a repo with a github.com origin, run:"
   host=${AGENTS%%,*}; [ "$host" != claude ] || host=""
-  box_text "  cloudy-cloud${host:+ $host}" "$C_B$C_ACC"
+  if [ -z "$host" ] && [ "$ALWAYS_ON" = 1 ]; then box_text "  claude" "$C_B$C_ACC"
+  else box_text "  cloudy-cloud${host:+ $host}" "$C_B$C_ACC"; fi
   box_text "then type:"
   box_text "  use a subagent to run hostname, write it to proof.txt," "$C_ACC"
   box_text "  commit and push, and tell me the result" "$C_ACC"

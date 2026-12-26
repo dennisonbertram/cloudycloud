@@ -231,6 +231,7 @@ No. Only sessions you start with `cloudycloud` use the cloud.
 Delete leftover machines first (see above). If you installed with `npx cloudycloud setup`, run:
 
 ```
+cloudycloud off
 npm uninstall -g cloudycloud
 rm -rf ~/.config/cloudy-cloud ~/.claude/skills/cloud-fleet ~/.claude/skills/cloudy-cloud-setup ~/.claude/skills/cloud-dev
 ```
