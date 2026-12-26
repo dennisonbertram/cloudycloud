@@ -2,7 +2,7 @@
 // Claude Code reads ~/.claude/skills. Codex, opencode, pi and OMP all read ~/.agents/skills.
 // Only a copy that is exactly what some version shipped is ever replaced or removed: an edited one belongs to the user.
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,42 +50,72 @@ export function hashDir(dir) {
 const versionOf = (root) => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const fromNpm = (root) => root.split('/').includes('node_modules');
 
-// What stands at dest: 'missing', 'link' (one of ours, into a cloudycloud folder), 'copy' (as shipped), or 'yours'.
+// What stands at dest: 'missing', 'link' (ours, into a cloudycloud folder), 'copy' (as shipped), or 'yours'.
 function stateOf(dest, name, record, ours) {
   const st = lstatSync(dest, { throwIfNoEntry: false });
   if (!st) return 'missing';
   if (st.isSymbolicLink()) {
     const target = resolve(dirname(dest), readlinkSync(dest));
-    return target.endsWith(`/skills/${name}`) && (existsSync(join(target, '../../src/skills.mjs')) || !existsSync(target)) ? 'link' : 'yours';
+    // A link that leads nowhere is ours only when we recorded making it: a disk of the user's may just be unplugged.
+    return record.copies[dest] === `link:${target}` || (target.endsWith(`/skills/${name}`) && existsSync(join(target, '../../src/skills.mjs'))) ? 'link' : 'yours';
   }
-  if (!st.isDirectory()) return 'yours';
-  const hash = hashDir(dest);
-  return SHIPPED.has(hash) || Object.values(record.copies).includes(hash) || hash === ours ? 'copy' : 'yours';
+  // The skills folder can itself be a link into a cloudycloud checkout: those are the originals.
+  if (!st.isDirectory() || existsSync(join(realpathSync(dirname(dest)), '../src/skills.mjs'))) return 'yours';
+  return unedited(dest, record, ours) ? 'copy' : 'yours';
+}
+function unedited(dir, record, ours) {
+  const hash = hashDir(dir);
+  return SHIPPED.has(hash) || Object.values(record.copies).includes(hash) || hash === ours;
+}
+
+// Moves dest away, checks it once more, and only then deletes it, so an edit saved meanwhile is put back. Returns false for that.
+function takeOut(dest, record, ours) {
+  if (lstatSync(dest).isSymbolicLink()) { unlinkSync(dest); return true; }
+  const aside = join(dirname(dest), `.${basename(dest)}.${process.pid}.old`);
+  renameSync(dest, aside);
+  if (!unedited(aside, record, ours)) { renameSync(aside, dest); return false; }
+  rmSync(aside, { recursive: true, force: true });
+  return true;
 }
 
 // A git clone is linked, so git pull updates the skill. An npm package is copied, because its folder can go away.
-function place(source, dest, link) {
-  const temp = `${dest}.${process.pid}.tmp`;
+function place(source, dest, link, record, ours) {
+  const temp = join(dirname(dest), `.${basename(dest)}.${process.pid}.tmp`);
   mkdirSync(dirname(dest), { recursive: true });
   try {
     if (link) symlinkSync(source, temp); else cpSync(source, temp, { recursive: true });
-    rmSync(dest, { recursive: true, force: true });
+    if (lstatSync(dest, { throwIfNoEntry: false }) && !takeOut(dest, record, ours)) return false;
     renameSync(temp, dest);
+    return true;
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
 
-// Installs or updates the skills in dirs. With create: false, only copies that are already there are updated.
-// Returns { changed: [dest], kept: [dest] }; kept are the user's own or edited ones.
-export function installSkills(dirs, env, { root = ROOT, create = true } = {}) {
-  root = resolve(root);
+// One process at a time. Returns undefined when another one holds the lock; a lock older than a minute was left by a crash.
+function locked(env, work) {
+  const lock = `${recordFile(env)}.lock`;
+  mkdirSync(dirname(lock), { recursive: true });
+  const age = Date.now() - (lstatSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+  if (age > 60_000) rmSync(lock, { force: true });
+  try { writeFileSync(lock, String(process.pid), { flag: 'wx' }); } catch (e) { if (e.code === 'EEXIST') return undefined; throw e; }
+  try { return work(); } finally { rmSync(lock, { force: true }); }
+}
+const busy = () => { throw new Error('another Cloudy Cloud process is changing the skills right now'); };
+
+// Installs the skills in dirs, and updates the copies that are already in the other folder, so one version covers all.
+// Returns { changed: [dest], kept: [dest] }; kept are the user's own or edited ones in dirs.
+export function installSkills(dirs, env, { root = ROOT } = {}) {
+  return locked(env, () => install(dirs, env, resolve(root))) ?? busy();
+}
+function install(dirs, env, root) {
   const record = readRecord(env), link = !fromNpm(root), changed = [], kept = [];
-  for (const dir of new Set(dirs)) for (const name of SKILLS) {
+  for (const dir of new Set([...dirs, ...allDirs(env)])) for (const name of SKILLS) {
     const source = join(root, 'skills', name), dest = join(dir, name), hash = hashDir(source), state = stateOf(dest, name, record, hash);
-    if (state === 'yours') { kept.push(dest); continue; }
-    if (!create && state !== 'copy') continue; // removed by the user, or a link that updates itself
+    if (state === 'yours') { if (dirs.includes(dir)) kept.push(dest); continue; }
+    if (!dirs.includes(dir) && state !== 'copy') continue; // removed by the user, or a link that updates itself
     const current = link ? state === 'link' && resolve(dir, readlinkSync(dest)) === source : state === 'copy' && hashDir(dest) === hash;
-    if (!current) { place(source, dest, link); changed.push(dest); }
-    if (link) delete record.copies[dest]; else record.copies[dest] = hash;
+    if (!current && !place(source, dest, link, record, hash)) { kept.push(dest); continue; }
+    if (!current) changed.push(dest);
+    record.copies[dest] = link ? `link:${source}` : hash;
   }
   record.version = versionOf(root);
   writeRecord(env, record);
@@ -97,23 +127,25 @@ export function installSkills(dirs, env, { root = ROOT, create = true } = {}) {
 // reads one small file. An older version that still runs somewhere never puts old skills back. Never fails a session.
 export function refreshSkills(env = process.env, root = ROOT) {
   try {
-    if (!fromNpm(resolve(root)) || !allDirs(env).some((d) => existsSync(d))) return [];
-    const { version } = readRecord(env);
-    if (version && !isNewer(versionOf(root), version)) return [];
-    return installSkills(allDirs(env), env, { root, create: false }).changed;
+    root = resolve(root);
+    const due = () => { const { version } = readRecord(env); return !version || isNewer(versionOf(root), version); };
+    if (!fromNpm(root) || !allDirs(env).some((d) => existsSync(d)) || !due()) return [];
+    return locked(env, () => (due() ? install([], env, root).changed : [])) ?? []; // checked again under the lock
   } catch { return []; }
 }
 
 // Takes out our own unedited skills from dirs. Returns the removed ones.
 export function removeSkills(dirs, env, { root = ROOT } = {}) {
-  const record = readRecord(env), removed = [];
-  for (const dir of new Set(dirs)) for (const name of SKILLS) {
-    const dest = join(dir, name);
-    if (['copy', 'link'].includes(stateOf(dest, name, record, hashDir(join(root, 'skills', name))))) { rmSync(dest, { recursive: true, force: true }); removed.push(dest); }
-    delete record.copies[dest];
-  }
-  if (existsSync(recordFile(env))) writeRecord(env, record);
-  return removed;
+  return locked(env, () => {
+    const record = readRecord(env), removed = [];
+    for (const dir of new Set(dirs)) for (const name of SKILLS) {
+      const dest = join(dir, name), ours = hashDir(join(root, 'skills', name));
+      if (['copy', 'link'].includes(stateOf(dest, name, record, ours)) && takeOut(dest, record, ours)) removed.push(dest);
+    }
+    for (const dest of removed) delete record.copies[dest];
+    if (existsSync(recordFile(env))) writeRecord(env, record);
+    return removed;
+  }) ?? busy();
 }
 
 export const short = (path, env) => (path.startsWith(`${home(env)}/`) ? `~${path.slice(home(env).length)}` : path);

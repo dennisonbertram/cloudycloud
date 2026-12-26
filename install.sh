@@ -1095,13 +1095,16 @@ mask_token() {
 
 # Installs the bundled skills for the coding agents on this computer (src/skills.mjs says where and what is kept).
 link_skill() {
-  local a agents="" line
+  local a agents="" line out
   for a in claude codex opencode pi omp; do ! command -v "$a" >/dev/null 2>&1 || agents="$agents $a"; done
   # shellcheck disable=SC2086 # a list of agent names
-  node "$1/src/skills.mjs" ${agents:-claude} 2>/dev/null | while IFS= read -r line; do
+  if ! out=$(node "$1/src/skills.mjs" ${agents:-claude} 2>/dev/null); then
+    warn "The skills could not be installed" "check that you can write to your home folder, then run: cloudycloud on"
+    return 0
+  fi
+  while IFS= read -r line; do
     case $line in Kept*) warn "$line" ;; *) ok "$line" ;; esac
-  done
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "The skills could not be installed" "check that you can write to your home folder, then run: cloudycloud on"
+  done <<<"$out"
 }
 
 # capture_token: gets a token from claude setup-token without copying. Prints the token, or a reason on stderr and returns 1.

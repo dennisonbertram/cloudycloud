@@ -1,7 +1,7 @@
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { hashDir, installSkills, refreshSkills, removeSkills, skillDir, SKILLS } from '../src/skills.mjs';
@@ -81,6 +81,37 @@ test('a copy is recognized by its content', () => {
   assert.equal(hashDir(copy), hashDir(join(repo, 'skills/cloud-fleet')));
   writeFileSync(join(copy, 'extra.md'), 'x');
   assert.notEqual(hashDir(copy), hashDir(join(repo, 'skills/cloud-fleet')));
+});
+
+test('a skills folder that is a link into a checkout is never touched: those are the originals', () => {
+  const x = rig(), checkout = join(x.home, 'checkout');
+  cpSync(join(repo, 'skills'), join(checkout, 'skills'), { recursive: true });
+  mkdirSync(join(checkout, 'src')); writeFileSync(join(checkout, 'src/skills.mjs'), '');
+  mkdirSync(join(x.home, '.claude')); symlinkSync(join(checkout, 'skills'), x.claude);
+  assert.deepEqual(removeSkills([x.claude], x.env), []);
+  installSkills([x.claude], x.env, { root: x.pkg('0.11.0') });
+  assert.equal(hashDir(join(checkout, 'skills/cloud-dev')), hashDir(join(repo, 'skills/cloud-dev')));
+});
+
+test('a link of the user that leads nowhere right now is kept', () => {
+  const x = rig(), dest = join(x.claude, 'cloud-dev');
+  mkdirSync(x.claude, { recursive: true });
+  symlinkSync('/Volumes/unplugged/skills/cloud-dev', dest);
+  installSkills([x.claude], x.env, { root: x.pkg('0.11.0') });
+  removeSkills([x.claude], x.env, { root: x.pkg('0.11.0') });
+  assert.ok(lstatSync(dest).isSymbolicLink());
+});
+
+test('turning on one agent also updates the copies of the others, and a second process waits its turn', () => {
+  const x = rig(), next = x.pkg('0.12.0'), lock = join(x.home, '.config/cloudy-cloud/skills.json.lock');
+  installSkills([x.agents], x.env, { root: x.pkg('0.11.0') });
+  installSkills([x.claude], x.env, { root: next });
+  assert.equal(x.read(x.agents), 'cloud-dev 0.12.0');
+  writeFileSync(lock, '1');
+  assert.deepEqual(refreshSkills(x.env, x.pkg('0.13.0')), []);
+  assert.throws(() => installSkills([x.claude], x.env, { root: next }), /another Cloudy Cloud process/);
+  utimesSync(lock, 1, 1); // left by a crash
+  assert.equal(refreshSkills(x.env, x.pkg('0.13.0')).length, 6);
 });
 
 // Every agent reads these: a name that matches its folder, at most 64 characters, and a description of at most 1024.

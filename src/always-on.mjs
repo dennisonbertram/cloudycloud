@@ -316,7 +316,7 @@ export function main(argv, { env = process.env, root = join(dirname(fileURLToPat
       if (changed.length) out(`Skills installed in ${[...new Set(changed.map((c) => short(dirname(c), env)))].join(' and ')}`);
       for (const k of kept) out(`Kept your own version of the skill ${short(k, env)}`);
     } else if (dirs.length) {
-      const inUse = Object.keys(ALL).filter((n) => onPath(ALL[n].cmd, env) && ALL[n].isOn(env)).map((n) => skillDir(n, env));
+      const inUse = Object.keys(ALL).filter((n) => ALL[n].isOn(env) || (!onPath(ALL[n].cmd, env) && AGENTS[n] && existsSync(agentRecord(AGENTS[n], env)))).map((n) => skillDir(n, env));
       const removed = removeSkills(dirs.filter((d) => !inUse.some((u) => real(u) === real(d))), env, { root });
       if (removed.length) out(`Skills removed from ${[...new Set(removed.map((r) => short(dirname(r), env)))].join(' and ')}`);
     }
