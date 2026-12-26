@@ -349,13 +349,17 @@ is_proxied() { case ",$(get_saved CLOUDY_CLOUD_PROXY_SECRETS)," in *",$1,"*) ret
 # variables. INSTABOX_API_KEY stays out: these commands need your sign-in, and env's arguments are visible to other
 # processes. npm reads the checkout's .npmrc (registry, scripts) and every npm_config_* the
 # caller exported, so run from the temp directory, not the repository, and pass nothing else of the environment.
+IBX_BIN="" # the program npx downloaded, once known: starting it directly takes half the time
 ibx_npx() {
+  if [ -x "$IBX_BIN" ]; then ibx_env "$IBX_BIN" "$@"; else ibx_env npx --yes instabox@latest "$@"; fi
+}
+ibx_env() { # ibx_env COMMAND ARGS: runs it with that environment
   local e=(PATH="$PATH" HOME="$HOME") v
   for v in TERM LANG LC_ALL USER TMPDIR HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy NODE_EXTRA_CA_CERTS; do
     [ -n "${!v:-}" ] && e+=("$v=${!v}")
   done
   ( cd "${TMPDIR:-/tmp}" 2>/dev/null || cd /tmp || return
-    env -i "${e[@]}" npx --yes instabox@latest "$@" )
+    env -i "${e[@]}" "$@" )
 }
 
 # ibx_signin: signs in to the Instabox CLI if needed, and checks only once per run.
@@ -1056,10 +1060,11 @@ claude_check() {
   else echo "fail ${reason:-claude exited with code $rc}"; fi
 }
 
-CAPTURE_FILE=""; CAPTURE_TTY=""
+CAPTURE_FILE=""; CAPTURE_TTY=""; PREFETCH_PID=""; PREFETCH_FILE=""
 cleanup_capture() {
   [ -z "$CAPTURE_FILE" ] || rm -f "$CAPTURE_FILE"
   CAPTURE_FILE=""
+  [ -z "$PREFETCH_FILE" ] || rm -f "$PREFETCH_FILE"
   if [ -n "$CAPTURE_TTY" ]; then stty $CAPTURE_TTY </dev/tty 2>/dev/null || true; CAPTURE_TTY=""; fi
 }
 
@@ -1154,7 +1159,10 @@ setup_instabox() {
     return
   fi
   [ "$EXPRESS" = 1 ] || ask "Instabox account" "Your cloud machines run there. Setup can sign you in with your browser" "and create the API key, or you can paste a key you already have."
-  [ -z "$PREFETCH_PID" ] || { wait "$PREFETCH_PID" 2>/dev/null; PREFETCH_PID=""; }
+  if [ -n "$PREFETCH_PID" ]; then
+    if wait "$PREFETCH_PID" 2>/dev/null; then IBX_BIN=$(cat "$PREFETCH_FILE" 2>/dev/null); fi # else npx again
+    PREFETCH_PID=""; rm -f "$PREFETCH_FILE"; PREFETCH_FILE=""
+  fi
   if yn_yes "Sign in and create the key?"; then
     hint "Sign in to Instabox if your browser opens; your cloud machines run there."
     if key=$(create_ibk); then
@@ -1393,7 +1401,7 @@ setup_gh_on_box() {
 }
 
 setup_claude() {
-  local saved key tries=0 auto=1 acct marker result reason shown
+  local saved key tries=0 auto=1 acct marker result reason shown fresh captured=""
   migrate_key CLAUDE_CODE_OAUTH_TOKEN || true
   migrate_key ANTHROPIC_API_KEY || true
   saved=$(get_saved CLAUDE_CODE_OAUTH_TOKEN)
@@ -1439,7 +1447,7 @@ setup_claude() {
       if [ "$auto" = 1 ]; then
         auto=0
         hint "Starting claude setup-token; follow the browser sign-in (nothing to copy)."
-        if key=$(capture_token); then :; else
+        if key=$(capture_token); then captured=1; else
           hint "Paste a token instead: in another terminal run claude setup-token, then copy it here."; continue
         fi
       else
@@ -1449,14 +1457,19 @@ setup_claude() {
     else
       auto=0
     fi
+    fresh=0; [ -z "${captured:-}" ] || { fresh=1; captured=""; }
     if ! parse_claude "$key"; then tries=$((tries + 1)); continue; fi
     key=$PARSED
     [ "${#key}" -eq "$TOKLEN" ] || warn "This token is ${#key} characters; tokens from claude setup-token are usually $TOKLEN" "the check below decides"
-    hint "One tiny Claude request; this uses a very small amount of Claude usage."
-    spin_start "Checking the token"
-    result=$(claude_check "$key"); reason=${result#* }
-    spin_stop
+    if [ "$fresh" = 1 ]; then result=fresh # Claude issued it a moment ago, so there is nothing to test
+    else
+      hint "One tiny Claude request; this uses a very small amount of Claude usage."
+      spin_start "Checking the token"
+      result=$(claude_check "$key"); reason=${result#* }
+      spin_stop
+    fi
     case $result in
+      fresh) ;;
       ok) ok "Claude token works" "$SPIN_T" ;;
       fail*) bad "Claude rejected this token: $reason"; hint "Make a fresh one with claude setup-token and try again."; tries=$((tries + 1)); continue ;;
       *) yn "Could not check the token ($reason). Save it anyway?" || { tries=$((tries + 1)); continue; } ;;
@@ -1517,9 +1530,11 @@ offer_coordinators() { case $PROVIDER in self-hosted|boat) return 0 ;; esac; set
 # Never store a secret without knowing the org: the sign-in's default may be a shared one.
 no_org() { warn "Could not find the Instabox workspace of your API key, so nothing was stored there" "check your connection, then run $(rerun_cmd) again" >&2; }
 # ibx_org: the org an Instabox key belongs to. Secrets are written there and read there, whatever org your sign-in defaults to.
+IBX_ORG=""; IBX_ORG_KEY="" # the last answer, set once in main: most callers run in subshells
 ibx_org() { # optional $1: the key to use (default: the saved one)
   local key id path
   key=${1:-$(get_saved INSTABOX_API_KEY)}
+  if [ -n "$IBX_ORG" ] && [ "$key" = "$IBX_ORG_KEY" ]; then printf '%s' "$IBX_ORG"; return 0; fi
   for path in /v1/me /v1/orgs; do
     id=$(api_get "$key" "$path" | node -e '
       let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
@@ -1534,12 +1549,12 @@ secrets_list() { # optional $1: the key to use (default: the saved one)
   api_get "$key" "/v1/orgs/$id/secrets" || true
 }
 
-# Prints yes, no, or unknown (the org lookup failed or has an unexpected shape).
+# Prints yes, no, or unknown (the org lookup failed or has an unexpected shape). With $2 = named, a GH_TOKEN that lacks a host is "named", not no.
 gh_secret_state() { # optional $1: the Instabox key
   secrets_list "${1:-}" | node -e '
     let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
     const a=Array.isArray(j)?j:(j.items||j.data||j.secrets||[]);
-    console.log(a.some(x=>x.name==="GH_TOKEN"&&["github.com","api.github.com"].every(h=>(x.hosts||[]).includes(h)))?"yes":"no")}catch{console.log("unknown")}})'
+    console.log(a.some(x=>x.name==="GH_TOKEN"&&["github.com","api.github.com"].every(h=>(x.hosts||[]).includes(h)))?"yes":process.argv[1]&&a.some(x=>x.name==="GH_TOKEN")?"named":"no")}catch{console.log("unknown")}})' "${2:-}"
 }
 
 # alerts_state KEY: prints one line "STATE ORG PERCENT PCTSET OVERAGE CAP" about the usage alert emails of the key's org (GET /v1/me, then GET /v1/orgs/ID).
@@ -1638,7 +1653,7 @@ setup_github_gh() {
 setup_github() {
   local state
   spin_start "Looking for GH_TOKEN in Instabox"
-  state=$(gh_secret_state)
+  state=$(gh_secret_state "" named)
   spin_stop
   if [ "$state" = unknown ]; then
     warn "Could not confirm GH_TOKEN (could not read your Instabox orgs)" "check with: npx --yes instabox@latest secrets ls"
@@ -1649,7 +1664,7 @@ setup_github() {
     ok "GitHub token stored in Instabox" "as GH_TOKEN"
     yn "Replace it?" || return 0
   fi
-  if [ "$state" = no ] && secret_named GH_TOKEN; then
+  if [ "$state" = named ]; then
     warn "Your Instabox workspace has a GH_TOKEN that is not allowed to reach both github.com and api.github.com"
     yn "Replace it?" || { GH_RESULT="not confirmed"; hint "Kept it. Subagents may not be able to push."; return 0; }
   fi
@@ -1840,15 +1855,16 @@ offer_always_on() {
   if PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin" node "$1/src/always-on.mjs" on >/dev/null; then ALWAYS_ON=1; ok "Cloud agents are on in every Claude Code session"; fi
 }
 # offer_express: a first setup with the defaults needs one yes. Anything already chosen or saved keeps the step-by-step flow.
-PREFETCH_PID=""
 offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER
   local n
   [ "$MORE" = 0 ] && command -v claude >/dev/null || return 0
   case ${1:-instabox},${2:-instabox} in instabox,instabox) ;; *) return 0 ;; esac
   [ -z "${INSTABOX_API_KEY:-}$(get_saved CLOUDY_CLOUD_AGENTS)" ] || return 0
   for n in INSTABOX_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY PARTICLE_API_KEY OPENROUTER_API_KEY; do [ -z "$(get_saved $n)" ] || return 0; done
-  # Fills npm's download cache while you read, so the first Instabox call does not wait for it.
-  ibx_npx --version >/dev/null 2>&1 </dev/null & PREFETCH_PID=$!
+  # Downloads the Instabox CLI while you read, and notes where it is.
+  if PREFETCH_FILE=$(mktemp); then
+    ibx_env npx --yes --package instabox@latest -- sh -c 'command -v instabox' >"$PREFETCH_FILE" 2>/dev/null </dev/null & PREFETCH_PID=$!
+  fi
   local gh="create a token on a page that opens filled in, then paste it here"
   ! gh_signed_in || gh="use your gh sign-in, so subagents can reach every repo you can"
   ask "Setup will do this now" \
@@ -1972,6 +1988,7 @@ main() {
     step 2 "Instabox key"
     setup_instabox
     [ -n "$(get_saved INSTABOX_API_KEY)" ] || { bad "No Instabox key is saved, so setup cannot continue. Run $(rerun_cmd) again."; exit 1; }
+    IBX_ORG_KEY=$(get_saved INSTABOX_API_KEY); IBX_ORG=$(ibx_org "$IBX_ORG_KEY")
     # save the switch only when setup moved off a provider that was saved (a fresh install leaves the line out)
     [ -z "$saved_provider" ] || [ "$saved_provider" = instabox ] || write_env CLOUDY_CLOUD_PROVIDER instabox
   fi
