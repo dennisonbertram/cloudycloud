@@ -26,7 +26,7 @@ import { redact, redactText, GH_PULL_URL } from './events.mjs';
 import { writeSecretFile } from './providers/index.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
-import { createSnapshotManager } from './snapshot.mjs';
+import { createSnapshotManager, markShallow } from './snapshot.mjs';
 import { checkArgs, checkText, runCheck } from './check.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
 import { assessLoss, continuedNote, continuedText, lossSuspected, lossText, onLossArg, replacementPrompt } from './continue.mjs';
@@ -1045,7 +1045,7 @@ async function setup(a, ctx) {
     // a.origin passed GITHUB_URL, which has no quote or shell character, so it is safe in single quotes.
     if (!prereqs.length) {
       await a.sandbox.commands.run(
-        `${init} && git fetch -q ../in.bundle ${a.sha} && git checkout -q --detach ${a.sha} &&` +
+        `${init}${markShallow(bundleSnapshot.shallow)} && git fetch -q ../in.bundle ${a.sha} && git checkout -q --detach ${a.sha} &&` +
         ` git remote add origin '${a.origin}' && git checkout -q -b ${branch}`,
         { cwd: a.home, timeoutMs: SETUP_MS },
       );
@@ -1055,7 +1055,7 @@ async function setup(a, ctx) {
       await a.sandbox.commands.run(`${init} && git remote add origin '${a.origin}'`, { cwd: a.home, timeoutMs: SETUP_MS });
       await ghAuth();
       await a.sandbox.commands.run(
-        `git fetch -q origin ${prereqs.join(' ')}${data ? ` && git fetch -q ../in.bundle ${a.sha}` : ''} && git checkout -q --detach ${a.sha} && git checkout -q -b ${branch}`,
+        `git fetch -q origin ${prereqs.join(' ')}${markShallow(bundleSnapshot.shallow)}${data ? ` && git fetch -q ../in.bundle ${a.sha}` : ''} && git checkout -q --detach ${a.sha} && git checkout -q -b ${branch}`,
         repo,
       );
     }

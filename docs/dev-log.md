@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-26 — 0.10.1: shallow clones
+
+- Testing the published 0.10.0 in tmux with Claude Code and Codex, both in `git clone --depth 1` checkouts, every cloud agent failed at setup: a bundle made in a shallow clone names parents it does not hold. The machine's new repository now gets the same `.git/shallow` boundary before it fetches the bundle (`shallowCommits` and `markShallow` in `src/snapshot.mjs`).
+
 ## 2026-12-26 — 0.10.0: `cloudycloud on` for Codex, opencode, pi and OMP
 
 - Each agent has an adapter in `src/always-on.mjs`. Codex gets a text block in `config.toml`, because `codex mcp add` cannot set the timeout or the approval; Codex then reads the file, and a refusal puts the old text back. opencode gets a plugin file of our own, because a rewrite of `opencode.jsonc` would lose comments. pi and OMP get an `mcp.json` entry.

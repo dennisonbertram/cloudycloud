@@ -2,7 +2,18 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+
+// In a shallow clone (git clone --depth 1) the oldest commits name parents this checkout does not have, and a machine
+// refuses a bundle with parents missing. These are the commits where the history of `sha` stops; [] in a full clone.
+async function shallowCommits(git, root, sha) {
+  const file = await readFile(resolve(root, await git(root, 'rev-parse', '--git-path', 'shallow')), 'utf8').catch(() => '');
+  if (!file.trim()) return [];
+  const cut = new Set(file.split('\n'));
+  return (await git(root, 'rev-list', '--max-parents=0', sha)).split('\n').filter((c) => cut.has(c));
+}
+// Run inside the machine's new repository, before it fetches the bundle.
+export const markShallow = (commits) => (commits.length ? ` && printf '%s\\n' ${commits.join(' ')} > .git/shallow` : '');
 
 // Prepared bundles live on disk while their callers wait for a machine. The bytes are
 // read only when setup is ready to upload them, and the last caller removes the file.
@@ -18,6 +29,8 @@ export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), max
     let hasBundle = false;
     try {
       await git(root, 'update-ref', ref, sha);
+      // Read before packing: if the clone is deepened meanwhile, the earlier boundary still fits the bundle.
+      let shallow = await shallowCommits(git, root, sha);
       await git(root, 'bundle', 'create', path, ref);
       let size = (await stat(path)).size;
       hasBundle = true;
@@ -59,7 +72,11 @@ export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), max
           throw new Error(`The uncommitted/unpushed changes are too large to upload (${size} bytes, limit ${maxBytes}). Push the branch to GitHub first, then start the agent again.`);
         }
       }
-      return { dir, path, size, prereqs, hasBundle, sha, read: () => hasBundle ? readFile(path) : Promise.resolve(undefined) };
+      if (shallow.length && prereqs.length) { // what the prereqs reach comes from GitHub with its real parents
+        const sent = new Set((await git(root, 'rev-list', sha, '--not', ...prereqs)).split('\n'));
+        shallow = shallow.filter((c) => sent.has(c));
+      }
+      return { dir, path, size, prereqs, shallow, hasBundle, sha, read: () => hasBundle ? readFile(path) : Promise.resolve(undefined) };
     } catch (e) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw e;

@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createSnapshotManager } from './snapshot.mjs';
+import { createSnapshotManager, markShallow } from './snapshot.mjs';
 import { currentRepo, egressAllow, loadEnv } from './config.mjs';
 import { loadProviders, writeSecretFile } from './providers/index.mjs';
 import { classifyCreateFailure, reconcileCreate } from './create-routing.mjs';
@@ -183,7 +183,7 @@ async function runExec(options, deps) {
       'git init -q repo',
       'cd repo',
       'git config user.name cloudy-cloud',
-      'git config user.email cloudy-cloud@localhost',
+      `git config user.email cloudy-cloud@localhost${markShallow(snapshot.shallow)}`,
       `git fetch -q ../in.bundle ${snapshot.sha}`,
       `git checkout -q --detach ${snapshot.sha}`,
     ].join(' && ');
