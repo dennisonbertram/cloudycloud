@@ -250,7 +250,7 @@ test('slots full gives quota_exceeded', async () => {
 
 test('wrong image label gives the setup message', async () => {
   const { provider } = make({}, { imageVersion: '0.0.1' });
-  await assert.rejects(mk(provider), (e) => e.message.includes(`version 0.0.1 but cloudy-cloud is ${VERSION}`) && e.message.includes('Run: cloudy-cloud setup --provider self-hosted'));
+  await assert.rejects(mk(provider), (e) => e.message.includes(`version 0.0.1 but cloudycloud is ${VERSION}`) && e.message.includes('Run: cloudycloud setup --provider self-hosted'));
 });
 
 test('exit 124 gives the timeout error', async () => {
@@ -275,7 +275,7 @@ test('delete of a missing container resolves; other failures retry then throw', 
   await provider.delete('cc-gone');
   const { provider: down } = make({}, { daemonDown: true });
   const lines = [];
-  await assert.rejects(down.delete('cc-x', { retries: 1, log: (l) => lines.push(l) }), (e) => e.code === 'transient' && e.message.includes('cloudy-cloud doctor'));
+  await assert.rejects(down.delete('cc-x', { retries: 1, log: (l) => lines.push(l) }), (e) => e.code === 'transient' && e.message.includes('cloudycloud doctor'));
   assert.equal(lines.length, 1);
 });
 
@@ -293,14 +293,14 @@ test('GH_TOKEN goes in the env file only with consent; consent without a saved t
   await mk(provider);
   assert.ok(!readFileSync(join(box.root, 'run/secrets/env'), 'utf8').includes('ghp_NOCONSENT'));
   const { box: b2, provider: p2 } = make({ CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX: 'yes', ...CONSENT });
-  await assert.rejects(mk(p2), (e) => e.code === 'no_key' && e.message.includes('GH_TOKEN') && e.message.includes('cloudy-cloud setup'));
+  await assert.rejects(mk(p2), (e) => e.code === 'no_key' && e.message.includes('GH_TOKEN') && e.message.includes('cloudycloud setup'));
   assert.equal(b2.table.size, 0);
 });
 
 test('hostLabel names the machine without the user@ part, which the core scrubs as the key value', () => {
   const { provider } = make();
   assert.equal(provider.text.hostLabel, 'box');
-  assert.match(provider.text.githubTokenHelp, /cloudy-cloud setup --provider self-hosted.*GitHub token/);
+  assert.match(provider.text.githubTokenHelp, /cloudycloud setup --provider self-hosted.*GitHub token/);
 });
 
 test('secrets without consent throw no_key naming the secret; nothing is started', async () => {
@@ -316,7 +316,7 @@ test('a consent saved for another SSH destination behaves as not consented: no t
     const { box, provider } = make({ GH_TOKEN: 'ghp_FOREIGN', CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX: 'yes',
       CLOUDY_CLOUD_SELF_HOSTED_COORDINATORS: 'yes', CLOUDY_CLOUD_SELF_HOSTED_CONSENT_HOST: consentHost });
     assert.equal(provider.caps.hasConsentedSecrets, false, `consent host ${consentHost}`);
-    assert.match(provider.text.coordinatorRefusal, /cloudy-cloud setup --provider self-hosted/);
+    assert.match(provider.text.coordinatorRefusal, /cloudycloud setup --provider self-hosted/);
     await mk(provider);
     assert.ok(!readFileSync(join(box.root, 'run/secrets/env'), 'utf8').includes('ghp_FOREIGN'), `consent host ${consentHost}`);
   }
@@ -373,8 +373,8 @@ test('podman swaps the binary only; unknown runtime throws', async () => {
 test('loadProvider finds self-hosted; text names the fix', async () => {
   const p = await loadProvider({ CLOUDY_CLOUD_PROVIDER: 'self-hosted', CLOUDY_CLOUD_SSH_HOST: 'u@h' });
   assert.equal(p.name, 'self-hosted');
-  assert.match(p.text.noKeyFix, /cloudy-cloud setup/);
-  assert.match(p.text.apiFix, /cloudy-cloud doctor/);
+  assert.match(p.text.noKeyFix, /cloudycloud setup/);
+  assert.match(p.text.apiFix, /cloudycloud doctor/);
   // every interpolated value in a suggested command is single-quoted
   assert.deepEqual(words(p.text.ssh('cc-1', '')), ['ssh', '-t', 'u@h', 'docker', 'exec', '-it', 'cc-1', 'bash']);
 });
@@ -431,7 +431,7 @@ const mkCoord = (p) => mk(p, { image: 'x', labels: { purpose: 'cloudy-cloud', ow
 
 test('coordinators stay refused without the consent, with a next step; consent lifts the refusal (#41)', async () => {
   const off = make();
-  assert.match(off.provider.text.coordinatorRefusal, /not allowed.*cloudy-cloud setup --provider self-hosted/s);
+  assert.match(off.provider.text.coordinatorRefusal, /not allowed.*cloudycloud setup --provider self-hosted/s);
   await assert.rejects(mkCoord(off.provider), /setup --provider self-hosted/);
   assert.equal(off.box.table.size, 0);
   const on = make(coordEnv);
@@ -495,7 +495,7 @@ test('local mode: a missing docker CLI in the image says how to rebuild it', asy
   const spawn = () => { const c = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill() {} });
     c.stdin.resume(); c.stdin.on('end', () => { c.stderr.write('sh: 1: docker: not found'); c.emit('close', 127, null); }); return c; };
   const p = createProvider({ CLOUDY_CLOUD_SELF_HOSTED_LOCAL: '1', CLOUDY_CLOUD_DOCKER_SOCKET: '/var/run/docker.sock' }, { spawn });
-  await assert.rejects(p.list({}), /docker CLI.*cloudy-cloud setup/s);
+  await assert.rejects(p.list({}), /docker CLI.*cloudycloud setup/s);
 });
 
 test('two provider instances on one box with one free slot: only one create wins, and the loser leaves no container (#41)', async () => {
@@ -519,7 +519,7 @@ test('the coordinator keeps its logical name: ls, attach, stop and finish all fi
   const out = [];
   const deps = { provider, env: {}, out: (s) => out.push(s) };
   await coordinatorMain(['attach', 'boss'], deps);
-  assert.equal(out.join('\n'), 'cloudy-cloud coordinator attach boss');
+  assert.equal(out.join('\n'), 'cloudycloud coordinator attach boss');
   await coordinatorMain(['finish', '--force'], { ...deps, hostname: c.id });
   assert.equal(box.table.size, 0, 'finish deleted this machine');
   const c2 = await provider.create({ image: 'x', name: 'coord-boss', envs: {}, labels: { purpose: 'cloudy-cloud', role: 'coordinator', name: 'boss' }, ttlSeconds: 600 });

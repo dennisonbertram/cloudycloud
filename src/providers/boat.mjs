@@ -191,7 +191,7 @@ export function createProvider(env = process.env, deps = {}) {
   // ours, whatever the id — another installation's worker must never be entered or mutated.
   const owned = async (id) => {
     const rec = (await getSandbox(id))?.sandbox;
-    if (!ours(rec)) throw fail('not_found', `No cloudy-cloud boat sandbox ${id}`, { foreign: Boolean(rec) });
+    if (!ours(rec)) throw fail('not_found', `No cloudycloud boat sandbox ${id}`, { foreign: Boolean(rec) });
     return rec;
   };
 
@@ -433,7 +433,7 @@ export function createProvider(env = process.env, deps = {}) {
     async delete(id, { retries = 2, log } = {}) {
       let rec;
       try { rec = (await getSandbox(id))?.sandbox; } catch (e) { if (e.code === 'not_found') return; throw e; }
-      if (!ours(rec)) throw fail('not_found', `No cloudy-cloud boat sandbox ${id}`);
+      if (!ours(rec)) throw fail('not_found', `No cloudycloud boat sandbox ${id}`);
       for (let attempt = 0; ; attempt++) {
         try {
           await ctl('DELETE', `/sandboxes/${encodeURIComponent(id)}`, undefined, { headers: { 'X-Ascii-Confirm-Delete': id } });
@@ -452,7 +452,7 @@ export function createProvider(env = process.env, deps = {}) {
 
     // No private tunnel in the API (SSH needs a provisioned key); previews are the public share
     // path. `cloudy-cloud open` refuses earlier because caps.hasPortForward is false.
-    async forwardPort() { throw new Error('boat has no private port tunnel for `cloudy-cloud open`; use --share for a public preview link.'); },
+    async forwardPort() { throw new Error('boat has no private port tunnel for `cloudycloud open`; use --share for a public preview link.'); },
     async publishPort(id, port) {
       const p = portOf(port);
       await owned(id); // refuse foreign sandboxes before opening anything
@@ -474,7 +474,7 @@ export function createProvider(env = process.env, deps = {}) {
 
     // No SSH: a sandbox would need an ssh key provisioned (see ssh-access docs). hasShell is
     // false so shellArgv is never called; the boat CLI or dashboard terminal are the ways in.
-    shellArgv() { throw new Error('cloudy-cloud shell is not supported on boat (no SSH key is provisioned); use `boat ssh <id>` or the boat.dev dashboard terminal.'); },
+    shellArgv() { throw new Error('cloudycloud shell is not supported on boat (no SSH key is provisioned); use `boat ssh <id>` or the boat.dev dashboard terminal.'); },
     async displayLink() { throw noDisplay(); },
     async revokeDisplayLinks() { throw noDisplay(); },
     async screenshot() { throw noDisplay(); },
@@ -490,7 +490,7 @@ export function createProvider(env = process.env, deps = {}) {
       ssh: (machine, cmd) => `\`boat ssh ${machine}\` or the boat.dev dashboard terminal${cmd ? `, then run: ${cmd}` : ''}`,
       // The header is piped to curl on stdin (-K -), so the key never sits in the command's argv.
       listMachines: `printf 'header = "Authorization: Bearer %s"\\n' "$BOAT_API_KEY" | curl -s -K - 'https://boat.dev/api/v1/sandboxes?label=purpose%3Dcloudy-cloud'`,
-      noKeyFix: `BOAT_API_KEY is not set.\nCreate a key on https://boat.dev (Settings -> API keys), then add\nBOAT_API_KEY=<the key> to ~/.config/cloudy-cloud/env.`,
+      noKeyFix: `No Boat key is saved (BOAT_API_KEY).\nNext step: create a key on https://boat.dev (Settings -> API keys), then add\nBOAT_API_KEY=<the key> to ~/.config/cloudy-cloud/env.`,
       apiFix: `Check that the Boat API answers (a status code, not a sandbox record):\n  printf 'header = "Authorization: Bearer %s"\\n' "$BOAT_API_KEY" | curl -s -o /dev/null -w '%{http_code}\\n' -K - 'https://boat.dev/api/v1/sandboxes?label=purpose%3Dcloudy-cloud&limit=1'`,
       githubTokenHelp: `Boat has no proxy secrets, so GH_TOKEN is written onto the sandbox in plaintext.\nAdd GH_TOKEN=<a token with write access> and ${CONSENT}=yes to ~/.config/cloudy-cloud/env.`,
       hostLabel: 'a Boat sandbox',
@@ -503,6 +503,6 @@ export function createProvider(env = process.env, deps = {}) {
     startedAt: Date.parse(rec.labels?.startedAt ?? '') || Date.parse(rec.createdAt) || 0,
     deleteAt: rec.labels?.deleteAt, archiveAt: Date.parse(rec.archiveAfter ?? '') || undefined, ...extra,
   });
-  function noDisplay() { return fail('display_unsupported', 'boat desktops are not wired into cloudy-cloud yet; use `boat ssh <id>` or the dashboard.'); }
+  function noDisplay() { return fail('display_unsupported', 'boat desktops are not wired into cloudycloud yet; use `boat ssh <id>` or the dashboard.'); }
   return api;
 }

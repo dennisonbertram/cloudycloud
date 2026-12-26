@@ -104,7 +104,7 @@ test('a coordinator with egress set is refused before anything is created, with 
   const r = await start({ role: 'coordinator' });
   assert.equal(r.isError, true);
   assert.ok(text(r).startsWith('CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only.'), text(r));
-  assert.match(text(r), /CLOUDY_CLOUD_EGRESS_ALLOW=off cloudy-cloud coordinator start/);
+  assert.match(text(r), /CLOUDY_CLOUD_EGRESS_ALLOW=off cloudycloud coordinator start/);
   assert.match(text(r), /call cloud_agent with role "worker"/);
   assert.equal(created.length, 0);
   assert.equal(deps.open.size, 0);

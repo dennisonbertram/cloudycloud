@@ -137,6 +137,7 @@ cloudycloud --version</code></pre>
 
 <h3 id="cli-on">cloudycloud on and off</h3>
 <pre><code>cloudycloud on [claude] [codex] [opencode] [pi] [omp]
+cloudycloud on --status
 cloudycloud off [claude] [codex] [opencode] [pi] [omp]</code></pre>
 <p>With no name, <code>on</code> covers every one of these agents that is installed: Claude Code, Codex, opencode, pi and OMP (oh-my-pi). You then start them as usual, and every session has the cloud agent tools. It adds one MCP server named <code>cloud</code> to each agent's own user settings and lets the agent use the tools without asking, so an unattended session does not stop at a permission prompt. Restart sessions that are open.</p>
 <table>
@@ -172,7 +173,7 @@ cloudycloud providers rm NAME</code></pre>
 <pre><code>cloudycloud host start [--slots N]
 cloudycloud host add NAME CODE
 cloudycloud host add --local
-cloudycloud host list [--json]
+cloudycloud host ls [--json]
 cloudycloud host keys
 cloudycloud host rm NAME
 cloudycloud host code|status|stop|serve
@@ -195,7 +196,7 @@ cloudycloud host revoke COMPUTER</code></pre>
 </tbody>
 </table>
 <h3 id="cli-doctor">cloudycloud doctor</h3>
-<pre><code>cloudycloud doctor</code></pre>
+<pre><code>cloudycloud doctor [--json]</code></pre>
 <p>Checks your tools, keys and provider, like <code>cloudycloud setup --check-only</code>, and names the fix for each problem. It changes nothing. When <code>CLOUDY_CLOUD_PROVIDER</code> is <code>self-hosted</code> it checks the machine that subagents run on instead: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints <code>ok</code>, <code>warn</code> or <code>fail</code> per check with a fix, and exits 1 if any check fails. See <a href="self-hosted.html#doctor">Run on your own machine</a>.</p>
 
 <h3 id="cli-dashboard">cloudycloud dashboard</h3>
@@ -215,7 +216,7 @@ cloudycloud dashboard --prune</code></pre>
 <pre><code>cloudycloud dashboard --port 5000 --no-open</code></pre>
 
 <h3 id="cli-watch">cloudycloud watch and statusline</h3>
-<pre><code>cloudycloud watch [NAME|ID] [--json]
+<pre><code>cloudycloud watch [&lt;id&gt;] [--json]
 cloudycloud statusline</code></pre>
 <p><code>watch</code> follows what your running cloud agents do, like <code>tail -f</code>. It prints the current state of each agent when it starts, then one line per new step, each state change, and a warning when a working agent has had no step for 5 minutes. <code>NAME|ID</code> limits it to one agent. <code>--json</code> prints one JSON object per line. Press Ctrl+C to stop. Workers come from the local event log. Coordinators of this installation are read every 10 seconds from the transcript of the Claude session in their <code>claude</code> tmux pane, and only a short summary of each tool call is kept: the tool name, a file path, or the program name of a Bash command. Arguments and URLs are never kept.</p>
 <p><code>statusline</code> prints one line for a Claude Code status line, such as <code>☁ 2 working, 1 blocked · boss: Bash npm · 12s ago</code>, with a count for each state. It reads local files only and prints nothing when no agent runs. Add <code>{ "statusLine": { "type": "command", "command": "cloudycloud statusline" } }</code> to your Claude Code settings; cloudycloud does not edit them.</p>
@@ -266,15 +267,15 @@ cloudycloud display &lt;agent-id-or-machine&gt; --unshare</code></pre>
 
 <h3 id="cli-machines">cloudycloud machines</h3>
 <pre><code>cloudycloud machines [ls]
-cloudycloud machines stop &lt;id-or-name&gt;
-cloudycloud machines stop --all [--yes]</code></pre>
+cloudycloud machines rm &lt;id-or-name&gt;
+cloudycloud machines rm --all [--yes]</code></pre>
 <p>Lists Cloudy Cloud machines from the configured providers and can delete one or all of them. On microsandbox, listing also removes expired microVMs as a side effect. In a terminal it prints NAME, PROVIDER, ROLE, STATE, AGE and DELETES; when piped it prints those fields plus STARTED and ID as tab-separated values. Provider listing errors are reported while results from providers that did respond are still shown. It prints <code>No Cloudy Cloud machines running.</code> when none are found.</p>
 <table>
 <thead><tr><th>Argument or flag</th><th>Meaning</th></tr></thead>
 <tbody>
 <tr><td><code>ls</code></td><td>List the machines (the default).</td></tr>
-<tr><td><code>stop &lt;id-or-name&gt;</code></td><td>Delete one machine at once, without asking. Use <code>provider:id</code> or <code>provider:name</code> to target a machine when IDs or names overlap across providers (for example <code>boat:abc123</code>). Bare IDs or names work only when unambiguous. The command rechecks the selected provider and machine before deletion.</td></tr>
-<tr><td><code>stop --all</code></td><td>Delete every machine in the list. It asks once on a terminal.</td></tr>
+<tr><td><code>rm &lt;id-or-name&gt;</code></td><td>Delete one machine at once, without asking. Use <code>provider:id</code> or <code>provider:name</code> to target a machine when IDs or names overlap across providers (for example <code>boat:abc123</code>). Bare IDs or names work only when unambiguous. The command rechecks the selected provider and machine before deletion.</td></tr>
+<tr><td><code>rm --all</code></td><td>Delete every machine in the list. It asks once on a terminal.</td></tr>
 <tr><td><code>--yes</code></td><td>Say yes to that question; needed to delete without a terminal.</td></tr>
 </tbody>
 </table>

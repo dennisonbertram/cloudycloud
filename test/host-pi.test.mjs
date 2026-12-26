@@ -47,7 +47,7 @@ test('omp --help works before setup and changes no settings', () => {
   assert.match(session.stderr, /not set up yet[\s\S]*Next step:/);
 });
 
-test('free-pi host: registers a cloudy-cloud entry (not cloud) with direct tools, a long timeout and no secret, then runs it', () => {
+test('free-pi host: registers a cloudycloud entry (not cloud) with direct tools, a long timeout and no secret, then runs it', () => {
   const p = hostPlan('free-pi', { root, env: { CLOUDY_CLOUD_CONFIG: cfg, INSTABOX_API_KEY: 'ibk_SECRET' }, args: ['--continue'], onPath: () => true, note: 'No Claude token is saved.\nNext step: pass profile: codex.' });
   assert.equal(p.register.name, 'cloudy-cloud');
   assert.deepEqual([p.register.entry.command, p.register.entry.args, p.register.entry.exposure], ['node', [`${root}/src/server.mjs`], 'direct']);
@@ -58,7 +58,7 @@ test('free-pi host: registers a cloudy-cloud entry (not cloud) with direct tools
   assert.deepEqual(p.run, { cmd: 'free-pi-cli', args: ['--continue'] });
 });
 
-test('registerFreePi keeps the user\'s other servers (including their own "cloud"), updates our entry, and refuses a different cloudy-cloud entry', () => {
+test('registerFreePi keeps the user\'s other servers (including their own "cloud"), updates our entry, and refuses a different cloudycloud entry', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'cc-fp-')), 'agent', 'mcp.json');
   const entry = { command: 'node', args: [`${root}/src/server.mjs`], env: { CLOUDY_CLOUD_CONFIG: cfg }, exposure: 'direct', timeout: 1800, description: 'one' };
   assert.deepEqual(registerFreePi(file, 'cloudy-cloud', entry), {});
@@ -123,7 +123,7 @@ test('cli: not set up stops with the exact next step and starts nothing', () => 
   writeFileSync(join(dir, 'env'), '');
   const r = spawnSync('node', [resolve('src/host-pi.mjs'), 'pi'], { cwd: dir, env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, CLOUDY_CLOUD_CONFIG: join(dir, 'env') }, encoding: 'utf8' });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /cloudy-cloud setup/);
+  assert.match(r.stderr, /cloudycloud setup/);
   assert.equal(spawnSync('test', ['-e', join(dir, 'started')]).status, 1);
 });
 

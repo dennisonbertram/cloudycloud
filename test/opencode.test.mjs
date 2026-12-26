@@ -124,7 +124,7 @@ function launch({ config, args = [], gitRepo = true }) {
   const rd = (n) => { try { return readFileSync(join(dir, n), 'utf8'); } catch { return ''; } };
   return { ...r, argv: rd('argv'), cfg: rd('cfg'), instr: rd('instr') };
 }
-test('cloudy-cloud opencode starts opencode with the config, the instructions and the user arguments', () => {
+test('cloudycloud opencode starts opencode with the config, the instructions and the user arguments', () => {
   const r = launch({ config: 'INSTABOX_API_KEY=ibk_FAKE\n', args: ['--model', 'openai/gpt-x'] });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.argv, '--model\nopenai/gpt-x\n');
@@ -133,11 +133,11 @@ test('cloudy-cloud opencode starts opencode with the config, the instructions an
   assert.ok(!r.cfg.includes('ibk_FAKE'), 'no key value in the config');
 });
 
-test('cloudy-cloud opencode without a key stops with the exact next step and does not start opencode', () => {
+test('cloudycloud opencode without a key stops with the exact next step and does not start opencode', () => {
   const r = launch({ config: '' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /not set up yet/);
-  assert.match(r.stderr, /Run: cloudy-cloud setup/);
+  assert.match(r.stderr, /Run: cloudycloud setup/);
   assert.equal(r.argv, '');
 });
 

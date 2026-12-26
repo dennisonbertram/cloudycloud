@@ -49,7 +49,7 @@ test('colour off on a terminal: same layout as colour on, no escapes', () => {
     ['err', (u) => u.err('Broke', 'why')],
     ['warn', (u) => u.warn('Careful')],
     ['hint', (u) => u.hint('Run x')],
-    ['next', (u) => u.next('cloudy-cloud x')],
+    ['next', (u) => u.next('cloudycloud x')],
     ['table', (u) => u.table(['A', 'B'], [['x', 'y']])],
     ['block', (u) => u.block('T', [['label', 'value', 'detail']])],
   ];

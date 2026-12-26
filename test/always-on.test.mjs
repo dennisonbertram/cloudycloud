@@ -326,3 +326,14 @@ test('relative folders in the environment mean the current folder, for the agent
   assert.equal(g.run('state', 'codex', 'pi'), 0);
   assert.equal(g.run('off', 'codex', 'pi'), 0, g.err.join('\n'));
 });
+
+test('on says when no cloud agent can start yet, with the next step', () => {
+  const g = agentRig(), cfg = join(g.home, 'env');
+  g.env.CLOUDY_CLOUD_CONFIG = cfg;
+  assert.equal(g.run('on', 'pi'), 0);
+  assert.match(g.out.join('\n'), /No cloud agent can start yet: Instabox API key is missing\.\nNext step: run cloudycloud setup/);
+  writeFileSync(cfg, 'INSTABOX_API_KEY=ibk_x\nCLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n');
+  g.out.length = 0;
+  assert.equal(g.run('on', 'pi'), 0);
+  assert.match(g.out.join('\n'), /Restart sessions that are open/);
+});

@@ -52,7 +52,7 @@ test('argv has the multiplexing options, host, key and port; command round-trips
 });
 
 test('missing host throws no_key; host cannot look like an option', () => {
-  assert.throws(() => createSsh({}, {}), (e) => e.code === 'no_key' && /Set CLOUDY_CLOUD_SSH_HOST \(user@host\) or run cloudy-cloud setup/.test(e.message));
+  assert.throws(() => createSsh({}, {}), (e) => e.code === 'no_key' && /Set CLOUDY_CLOUD_SSH_HOST \(user@host\) or run cloudycloud setup/.test(e.message));
   assert.throws(() => createSsh({ CLOUDY_CLOUD_SSH_HOST: '-oProxyCommand=x' }, {}), /invalid/);
 });
 

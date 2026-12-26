@@ -221,7 +221,7 @@ cloudycloud host add studio CODE
 
 It registers the host, runs a test sandbox, puts your hosts first in the provider list and asks for the GitHub and Claude tokens if they are not saved yet. To run sandboxes on the computer you work on, run `cloudycloud host start` and then `cloudycloud host add --local`.
 
-- **Several hosts:** add as many as you like. A new job goes to the reachable host with the most free slots. If no host has room, the next provider in your list gets the job, or the job waits. `cloudycloud host list` shows which hosts are online and how full they are.
+- **Several hosts:** add as many as you like. A new job goes to the reachable host with the most free slots. If no host has room, the next provider in your list gets the job, or the job waits. `cloudycloud host ls` shows which hosts are online and how full they are.
 - **How many at once:** half the CPUs or one per 4 GB of memory, whichever is lower. Change it with `cloudycloud host start --slots NUMBER`.
 - **Keys:** your tokens stay on the computer you work on and are sent to a host when it starts a sandbox. The host does not save them in its settings. The sandbox gets a placeholder, and microsandbox puts the real value only into requests to that key's own sites.
 - **Network:** the service listens on `127.0.0.1` and the computer's Tailscale address, port 7717, and answers only registered computers. A code works once. `cloudycloud host status` lists the registered computers and `cloudycloud host revoke NAME` removes one. Every registered computer can use all sandboxes on the host.
@@ -268,7 +268,7 @@ cloudycloud setup --provider boat
 
 Setup asks for the API key (`boat_…` from the boat dashboard), checks it with one read-only `GET /sandboxes?limit=1`, asks whether credential values may go on the VMs, and asks for `GH_TOKEN` and the model keys — saved as plain values in `~/.config/cloudy-cloud/env` with mode 600, because boat has no proxy-secret service.
 
-- **Consent (required):** boat has no request-level secret substitution, so real credential values are written to `/home/user/.cloudy-cloud-env` (mode 600) on each worker. Setup asks once and saves `CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX=yes`; without it `cloud_agent` refuses before any API call. It is read at each start, so removing it stops new machines from getting credentials — machines already running keep what they have (`cloudycloud machines stop --all` deletes them).
+- **Consent (required):** boat has no request-level secret substitution, so real credential values are written to `/home/user/.cloudy-cloud-env` (mode 600) on each worker. Setup asks once and saves `CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX=yes`; without it `cloud_agent` refuses before any API call. It is read at each start, so removing it stops new machines from getting credentials — machines already running keep what they have (`cloudycloud machines rm --all` deletes them).
 - **Ownership:** every worker is labelled `purpose=cloudy-cloud`, `install=<this installation's id>` (the stable id in `~/.config/cloudy-cloud/install-id`) plus a per-run `ccid`. An organization key lists other people's sandboxes, so `list` filters by the labels server-side *and* re-checks every result; `delete`, `connect` and `open` refuse anything without a matching `install` as `not_found`. The per-session `owner` label only scopes the reaper. Foreign machines are never touched.
 - **Lifetime:** the worker's deadline goes in as boat's `ttlSeconds` (server-side auto-stop) plus a `deleteAt` label swept on every `list`. `cloudycloud machines stop` permanently deletes the sandbox — it is not merely stopped and kept.
 - **Private by default:** sandboxes are created `visibility: private` with `noEnv` (account secrets are not inherited) and `snapshots: false`. `cloudycloud open <id> <port> --share` publishes a port through boat's `host` endpoint; the URL is token-gated by boat, not world-readable.
@@ -451,7 +451,7 @@ Both kinds of coordinator work from a git clone or an npm install: a coordinator
 | `cloudycloud statusline` | Prints one line of agent activity for a Claude Code status line. |
 | `cloudycloud jobs [ID] [--since 7d] [--json]` | Lists your jobs with provider, outcome, duration and estimated cost, or shows one. |
 | `cloudycloud providers` \| `add NAME` \| `rm NAME` | Lists your providers in the order they are tried, or changes the list. |
-| `cloudycloud machines` \| `machines stop <id-or-name\|--all> [--yes]` | Lists machines across configured providers or deletes them. Use `provider:id` or `provider:name` when selecting a machine across providers; ambiguous bare IDs and names are refused. `stop --all` asks first unless you pass `--yes`. |
+| `cloudycloud machines` \| `machines rm <id-or-name\|--all> [--yes]` | Lists machines across configured providers or deletes them. Use `provider:id` or `provider:name` when selecting a machine across providers; ambiguous bare IDs and names are refused. `stop --all` asks first unless you pass `--yes`. |
 | `cloudycloud protect [owner/repo] [--yes]` | Creates a GitHub ruleset named "cloudy-cloud: protect the default branch" on the default branch: changes need a pull request, force pushes and deletion are refused, and the ruleset has no bypass actors, so nobody it covers can push around it — including you and the cloud agents, which push as you. A repo admin can still edit or disable the ruleset, and the command changes nothing when an equivalent ruleset or classic branch protection already covers the branch. Asks first unless you pass `--yes`; needs `gh` signed in and repo admin. |
 | `cloudycloud branches prune [--yes] [--dry-run]` | Deletes empty or merged `cloudy-cloud/<id>` and `cloudy-cloud/issue-<n>-<id>` branches on origin. A dry run unless you pass `--yes`. |
 | `cloudycloud open <agent> <port> [--share\|--unshare]` | Reaches an app running on a cloud machine. |
@@ -528,7 +528,7 @@ When you start a session in a terminal, Cloudy Cloud prints one line if a newer 
 
 ## Uninstall
 
-Delete any leftover machines first: `cloudycloud machines` lists them and `cloudycloud machines stop --all` deletes them. Then:
+Delete any leftover machines first: `cloudycloud machines` lists them and `cloudycloud machines rm --all` deletes them. Then:
 
 ```sh
 cloudycloud off   # if you turned on every session

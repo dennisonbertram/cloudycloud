@@ -86,7 +86,7 @@ test('the refusal: a real PARTICLE_API_KEY with no proxy entry makes a glm worke
   const r = await runSubagent({ description: 'd', prompt: 'hi', profile: 'glm' }, deps);
   assert.equal(r.isError, true);
   assert.match(text(r), /keeps keys off machines/);
-  assert.match(text(r), /cloudy-cloud setup/);
+  assert.match(text(r), /cloudycloud setup/);
   assert.ok(!text(r).includes(CANARY.PARTICLE_API_KEY));
   assert.equal(provider.log.create.length, 0);
 });

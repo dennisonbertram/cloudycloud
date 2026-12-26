@@ -325,7 +325,7 @@ test('boat: a sandbox stamped with another installation\'s id is never ours', as
   assert.ok(!z.log.some((l) => l.method !== 'GET'), 'no mutation was ever attempted');
 });
 
-test('boat: a teammate\'s cloudy-cloud sandbox is not ours — without our install id every op is refused', async () => {
+test('boat: a teammate\'s cloudycloud sandbox is not ours — without our install id every op is refused', async () => {
   const z = fakeBoat({ serverLabelFilter: false });
   const p = mk(z, {}, { owner: 'o1' });
   // Same org, same purpose label, different installation owner: must be invisible to us.
@@ -672,7 +672,7 @@ test('boat: plan maps GET /limits into a plan row', async () => {
 test('boat: caps tell the truth about TTL, and list returns archiveAt in epoch ms', async () => {
   const z = fakeBoat();
   const p = mk(z);
-  assert.equal(p.caps.hasServerTTL, false, 'Boat archives at the deadline — cloudy-cloud sweeps and deletes');
+  assert.equal(p.caps.hasServerTTL, false, 'Boat archives at the deadline — cloudycloud sweeps and deletes');
   assert.equal(p.caps.hasSudo, true, 'the worker user has passwordless sudo — apt packages may install');
   const s = await create(p, { labels: { purpose: 'cloudy-cloud', owner: 'o1' } });
   try {

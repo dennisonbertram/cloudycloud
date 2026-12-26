@@ -16,7 +16,7 @@ function wrap(text, first = '', indent = '') {
 
 // usages: arrays of pieces that stay together when a line wraps. Returns the wrapped Usage line(s) only.
 function usageLines(usages) {
-  return usages.flatMap((u, i) => wrap(u.map((x) => x.replaceAll(' ', '\u00a0')).join(' '), i ? '       cloudy-cloud' : 'Usage: cloudy-cloud', '         ').map((l) => l.replaceAll('\u00a0', ' ')));
+  return usages.flatMap((u, i) => wrap(u.map((x) => x.replaceAll(' ', '\u00a0')).join(' '), i ? '       cloudycloud' : 'Usage: cloudycloud', '         ').map((l) => l.replaceAll('\u00a0', ' ')));
 }
 
 // usages: arrays of pieces that stay together when a line wraps; rows: [option, meaning].
@@ -34,8 +34,8 @@ export function render({ desc, usages, rows = [], note }) {
   return out.join('\n');
 }
 
-const ID = '<agent-id-or-machine>';
-const WHERE = 'The id is the agent_id from cloud_agent or cloud_agent_list, or shown in the dashboard. Use provider:id or provider:name to select a machine when needed.';
+const ID = '<id>';
+const WHERE = '<id> is an agent id or a machine name, as `cloudycloud ls` prints them. Use provider:id or provider:name to select a machine when needed.';
 const cmds = {
   cloud: { desc: 'Start a cloud coordinator for this repository and attach to its Claude session, in one command. Run inside a git clone whose origin is on github.com.', usages: [['cloud', '[--name N]', '[--branch B]', '[--max-hours H]', '[--model M]', '[--env FILE]...', '[--account LABEL]', '[--no-attach]', '[--json]']], rows: [
     ['--name N', 'Coordinator name (default: <owner>-<repo>-<branch> as a slug)'],
@@ -47,28 +47,28 @@ const cmds = {
     ['--no-attach', 'Start the coordinator without attaching'],
     ['--json', 'Print the start result as JSON'],
   ], note: 'The repo is the origin URL and the machine clones from GitHub, so local commits and uncommitted edits are flagged first — on a terminal you confirm, off one the command refuses and names the push command. A running coordinator of the same name whose repo and branch match is reattached to instead of restarted.' },
-  on: { desc: 'Turn on cloud agents in every session of your coding agents, so plain `claude`, `codex`, `opencode`, `pi` and `omp` can use them.', usages: [['on', '[claude] [codex] [opencode] [pi] [omp]']], note: 'With no name it covers every one of these agents that is installed. It adds the MCP server `cloud` to the agent\'s own user settings and lets the agent use its tools without asking. The agent\'s built-in subagents stay available. Restart open sessions afterwards. Undo: cloudy-cloud off' },
-  off: { desc: 'Turn off cloud agents in ordinary sessions of your coding agents.', usages: [['off', '[claude] [codex] [opencode] [pi] [omp]']], note: 'With no name it covers every agent that is installed. Removes only what `cloudy-cloud on` added. Your keys stay saved, and `cloudy-cloud` still starts a session with cloud agents. OMP also reads the MCP servers of Claude Code, Codex and opencode, so turn those off too if OMP should not have cloud agents.' },
+  on: { desc: 'Turn on cloud agents in every session of your coding agents, so plain `claude`, `codex`, `opencode`, `pi` and `omp` can use them.', usages: [['on', '[claude] [codex] [opencode] [pi] [omp]'], ['on', '--status']], rows: [['--status', 'Print which installed agents have cloud agents on']], note: 'With no name it covers every one of these agents that is installed. It adds the MCP server `cloud` to the agent\'s own user settings and lets the agent use its tools without asking. The agent\'s built-in subagents stay available. Restart open sessions afterwards. Undo: cloudycloud off' },
+  off: { desc: 'Turn off cloud agents in ordinary sessions of your coding agents.', usages: [['off', '[claude] [codex] [opencode] [pi] [omp]']], note: 'With no name it covers every agent that is installed. Removes only what `cloudycloud on` added. Your keys stay saved, and `cloudy-cloud` still starts a session with cloud agents. OMP also reads the MCP servers of Claude Code, Codex and opencode, so turn those off too if OMP should not have cloud agents.' },
   ls: { desc: 'List your Cloudy Cloud machines (short for `machines ls`).', usages: [['ls', '[--json]']] },
-  setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider instabox|self-hosted|microsandbox|boat|e2b']], rows: [
+  setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider instabox|self-hosted|microsandbox|host|boat|e2b']], rows: [
     ['--more', 'Add coordinators, usage alerts and other model keys'],
     ['--check-only', 'Check everything and change nothing'],
-    ['--provider NAME', 'Check or configure one provider: instabox, self-hosted, microsandbox, boat or e2b'],
-    ['--default-profile NAME', 'Set the worker profile used when a request omits profile'],
+    ['--provider NAME', 'Check or configure one provider: instabox, self-hosted, microsandbox, host, boat or e2b'],
+    ['--default-profile NAME', 'Set the profile used when a request omits profile'],
     ['CLOUDY_CLOUD_PROVIDERS', 'Set a comma-separated provider list to check readiness for every configured provider'],
   ], note: 'Run it in a terminal: it asks for your keys.' },
-  providers: { desc: 'List, add or remove the sandbox providers that run your subagents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'rm', '<name>']], rows: [
+  providers: { desc: 'List, add or remove the sandbox providers that run your cloud agents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'rm', '<name>']], rows: [
     ['(no command)', 'Each provider: key present or missing, where your keys go, and what would stop it'],
     ['add <name>', 'Add instabox, self-hosted, microsandbox, host, boat or e2b and keep the others'],
     ['--first', 'Try the added provider before the others'],
     ['rm <name>', 'Take a provider off the list; its key stays saved'],
   ], note: 'All providers in one list must handle your keys the same way. No key value is printed.' },
-  host: { desc: 'Run sandboxes on your own computers instead of a sandbox service.', usages: [['host', 'start', '[--slots N]'], ['host', 'add', '<name>', '<code>'], ['host', 'add', '--local'], ['host', 'list', '[--json]'], ['host', 'keys'], ['host', 'rm', '<name>'], ['host', 'code|status|stop'], ['host', 'revoke', '<computer>']], rows: [
+  host: { desc: 'Run sandboxes on your own computers instead of a sandbox service.', usages: [['host', 'start', '[--slots N]'], ['host', 'add', '<name>', '<code>'], ['host', 'add', '--local'], ['host', 'ls', '[--json]'], ['host', 'keys'], ['host', 'rm', '<name>'], ['host', 'code|status|stop'], ['host', 'revoke', '<computer>']], rows: [
     ['start', 'On the computer that runs sandboxes: set it up, start its background service and print the command that registers it'],
     ['--slots N', 'How many sandboxes may run there at once'],
     ['add <name> <code>', 'On the computer you work on: register a host'],
     ['add --local', 'Use this same computer as a host'],
-    ['list', 'Your hosts, whether they are online, and how full they are'],
+    ['ls', 'Your hosts, whether they are online, and how full they are'],
     ['keys', 'Save the GitHub and Claude tokens that jobs on your hosts use'],
     ['rm <name>', 'Stop using a host'],
     ['code', 'On the host: print a new registration command'],
@@ -94,73 +94,73 @@ const cmds = {
     ['--share', 'Publish a share link (private link on Instabox, token-gated on Boat, public URL on E2B)'],
     ['--unshare', 'Remove that link (where supported by the provider)'],
   ], note: "Start the app in the background on the machine (nohup npm run dev > /tmp/dev.log 2>&1 &), because a turn's foreground processes end with the turn. The tunnel and link stop when the machine is deleted." },
-  mcp: { desc: 'Choose which MCP servers cloud subagents get.', usages: [['mcp', 'add', '<name>', '[--allow-literal]'], ['mcp', 'ls', '[--json]'], ['mcp', 'rm', '<name>']], rows: [
-    ['add <name>', 'Give subagents the MCP server <name> from your Claude Code settings'],
-    ['ls [--json]', 'List the servers subagents get (or as JSON)'],
-    ['rm <name>', 'Stop giving subagents that server'],
-    ['--allow-literal', 'Copy the actual credential value into the worker config file on subagent machines'],
+  mcp: { desc: 'Choose which MCP servers cloud agents get.', usages: [['mcp', 'add', '<name>', '[--allow-literal]'], ['mcp', 'ls', '[--json]'], ['mcp', 'rm', '<name>']], rows: [
+    ['add <name>', 'Give cloud agents the MCP server <name> from your Claude Code settings'],
+    ['ls [--json]', 'List the servers cloud agents get (or as JSON)'],
+    ['rm <name>', 'Stop giving cloud agents that server'],
+    ['--allow-literal', 'Copy the actual credential value into the agent\'s config file on agent machines'],
   ], note: "Claude Code's own `mcp list` and `mcp add <name> -- <command>` still go to claude." },
   'mcp-server': { desc: 'Run the Cloudy Cloud MCP server on stdio, for MCP clients other than the built-in hosts.', usages: [['mcp-server', '[--repo PATH]', '[--session NAME]']], rows: [
-    ['--repo PATH', 'Bind workers to this workspace (default: the current directory)'],
-    ['--session NAME', 'Share workers across MCP client connections and reconnects; combine with --repo'],
-  ], note: 'Named sessions use one private local owner process while workers are open. The server reads its keys from ~/.config/cloudy-cloud/env itself; run `cloudy-cloud setup` once first. For Claude Code, `cloudy-cloud on` registers this server for you. Codex, opencode and pi sessions get the same tools through their own cloudy-cloud host command.' },
-  run: { desc: 'Run one Cloudy Cloud worker in the foreground and print its result when it finishes.', usages: [['run', '[--repo PATH]', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--max-minutes N]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
+    ['--repo PATH', 'Bind cloud agents to this workspace (default: the current directory)'],
+    ['--session NAME', 'Share cloud agents across MCP client connections and reconnects; combine with --repo'],
+  ], note: 'Named sessions use one private local owner process while agents are open. The server reads its keys from ~/.config/cloudy-cloud/env itself; run `cloudycloud setup` once first. For Claude Code, Codex, opencode, pi and OMP, `cloudycloud on` registers this server for you.' },
+  run: { desc: 'Give one cloud agent a task and print its result when it finishes.', usages: [['run', '[--repo PATH]', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--max-minutes N]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
     ['--repo PATH', 'Repository with a github.com origin (default: the one you are in)'],
-    ['--profile NAME', 'Worker profile (default: saved default profile)'],
-    ['--workspace PATH', 'Run the worker in a directory inside the bound repository'],
+    ['--profile NAME', 'Profile (model and agent program) (default: saved default profile)'],
+    ['--workspace PATH', 'Run the agent in a directory inside the bound repository'],
     ['--session NAME', 'Attach to a named MCP owner session; without it, the command creates a temporary owner'],
     ['--timeout SECONDS', 'Maximum wait (default: 2100 seconds; maximum: 86400)'],
-    ['--description TEXT', 'Short worker label'],
-    ['--model NAME', 'Model override where the worker profile supports it'],
+    ['--description TEXT', 'Short label'],
+    ['--model NAME', 'Model override where the profile supports it'],
     ['--issue N', 'GitHub issue number or URL'],
     ['--base REF', 'Branch name or commit SHA to start from'],
-    ['--check COMMAND', 'Shell command that tests the pushed commit on the worker machine; exit is nonzero unless it passes'],
-    ['--check-rounds N', 'Times a failed check goes back to the worker, 0 to 5 (default: 2)'],
+    ['--check COMMAND', 'Shell command that tests the pushed commit on the agent\'s machine; exit is nonzero unless it passes'],
+    ['--check-rounds N', 'Times a failed check goes back to the agent, 0 to 5 (default: 2)'],
     ['--check-timeout MINUTES', 'Time limit for one check run, 1 to 60 (default: 15)'],
     ['--on-loss continue', 'If the machine is confirmed gone during a turn, continue the job once on a new machine from the last pushed commit'],
     ['--max-minutes N', 'Cap for the whole job, 15 or more, counted from the machine start; its work is pushed and the machine deleted before then (default: no cap)'],
-    ['--explain', 'Preview local eligibility without starting a worker'],
+    ['--explain', 'Preview local eligibility without starting an agent'],
     ['--prompt TEXT', 'Task prompt, equivalent to text after --'],
     ['--json', 'Write one structured result object to stdout'],
-  ], note: 'A real run prints its run ID to stderr after worker admission and record persistence, before waiting. Resume it as the same local user with `cloudy-cloud resume RUN-ID`; the saved repo is used. Use -- to separate options from the prompt. Any legacy-config migration notice is written to stderr.' },
+  ], note: 'A real run prints its run ID to stderr once the agent is accepted, before waiting. Resume it as the same local user with `cloudycloud resume RUN-ID`; the saved repo is used. Use -- to separate options from the prompt. Any legacy-config migration notice is written to stderr.' },
   resume: { desc: 'Reconnect to a foreground run started on this computer.', usages: [['resume', 'RUN-ID', '[--json]', '[--timeout SECONDS]']], rows: [
-    ['RUN-ID', 'The ID printed by `cloudy-cloud run`'],
+    ['RUN-ID', 'The ID printed by `cloudycloud run`'],
     ['--json', 'Write one structured result object to stdout'],
-    ['--timeout SECONDS', 'Maximum wait for the worker result'],
-  ], note: 'Default timeout: 2100 seconds; maximum: 86400. Run as the same local user; the saved repo is used. A cached result remains available after its owner exits. Active work needs the original owner running. Resume never starts a replacement worker.' },
-  exec: { desc: 'Run a command in a fresh Linux sandbox seeded from a local git snapshot.', usages: [['exec', '[--repo PATH]', '[--timeout SECONDS]', '[--json]', '--', 'COMMAND', '[ARG ...]']], rows: [
+    ['--timeout SECONDS', 'Maximum wait for the result'],
+  ], note: 'Default timeout: 2100 seconds; maximum: 86400. Run as the same local user; the saved repo is used. A cached result remains available after its owner exits. Active work needs the original owner running. Resume never starts a replacement agent.' },
+  exec: { desc: 'Run a command on a fresh Linux machine that starts from a local git snapshot.', usages: [['exec', '[--repo PATH]', '[--timeout SECONDS]', '[--json]', '--', 'COMMAND', '[ARG ...]']], rows: [
     ['--repo PATH', 'Local git repository to snapshot (default: the one you are in)'],
     ['--timeout SECONDS', 'Maximum command execution time'],
     ['--json', 'Write one structured result object to stdout'],
-    ['-- COMMAND', 'Literal command and arguments for the sandbox'],
-  ], note: 'No model or GitHub credentials are sent. The default timeout is 2100 seconds (35 minutes); minimum 1, maximum 86400. Clean, unchanged sandboxes are deleted. Dirty or uncertain state is retained with an inspection command. The CLI streams output where supported; buffered adapters report it at completion.' },
+    ['-- COMMAND', 'Literal command and arguments'],
+  ], note: 'No model or GitHub credentials are sent. The default timeout is 2100 seconds (35 minutes); minimum 1, maximum 86400. Clean, unchanged machines are deleted. Dirty or uncertain state is retained with an inspection command. The CLI streams output where supported; buffered adapters report it at completion.' },
   protect: { desc: "Block direct pushes to a repo's default branch with a GitHub ruleset.", usages: [['protect', '[owner/repo]', '[--yes]']], rows: [
     ['owner/repo', 'The repo (default: the repo of the current folder)'],
     ['--yes', 'Do not ask first (you are saying yes to the change shown)'],
   ], note: 'Changes need a pull request, no force pushes, no deletion, and no bypass actors (it covers you and the cloud agents). A repo admin can still edit or disable the ruleset. Uses your own gh sign-in; you must be a repo admin.' },
-  doctor: { desc: 'Check that everything cloud agents need is set up and working.', usages: [['doctor']], note: 'Changes nothing. Checks your tools, keys and provider like `cloudy-cloud setup --check-only`; with the self-hosted provider it checks your own machine.' },
+  doctor: { desc: 'Check that everything cloud agents need is set up and working.', usages: [['doctor', '[--json]']], rows: [['--json', 'Write one object to stdout: ok, checks (status, message, detail, hints), next_step and agents_on']], note: 'Changes nothing. Checks your tools, keys and provider like `cloudycloud setup --check-only`; with the self-hosted provider it checks your own machine.' },
   dashboard: { desc: 'Open a read-only web page about your cloud machines.', usages: [['dashboard', '[--demo]', '[--port N]', '[--no-open]'], ['dashboard', '--prune']], rows: [
     ['--demo', 'Show made-up machines instead of yours'],
     ['--port N', 'Listen on port N (default: 4477)'],
     ['--no-open', 'Print the link but do not open a browser'],
     ['--prune', 'Delete every file in the streams folder older than 30 days (then the oldest over 1 GB), then exit'],
   ], note: 'The page is served on 127.0.0.1 only. Press Ctrl+C to stop.' },
-  watch: { desc: 'Follow what your cloud agents do, like tail -f: one line per new step.', usages: [['watch', '[NAME|ID]', '[--json]']], rows: [
-    ['NAME|ID', 'Follow one agent (default: every running agent of this install)'],
+  watch: { desc: 'Follow what your cloud agents do, like tail -f: one line per new step.', usages: [['watch', '[<id>]', '[--json]']], rows: [
+    ['<id>', 'Follow one agent (default: every running agent of this install)'],
     ['--json', 'Print one JSON object per line'],
   ], note: 'Each line shows the time, the agent and its step. While it runs, it also reads your running coordinators every 10 seconds. Press Ctrl+C to stop.' },
-  statusline: { desc: 'Print one short line of agent activity for a Claude Code status line.', usages: [['statusline']], note: 'Reads local files only and prints nothing when no agent runs. Coordinators show while cloudy-cloud watch or dashboard runs. Set it in Claude Code settings: "statusLine": {"type": "command", "command": "cloudy-cloud statusline"}.' },
-  machines: { desc: 'List or delete the Cloudy Cloud machines of the active provider.', usages: [['machines', '[ls]', '[--json]'], ['machines', 'stop', ID], ['machines', 'stop', '--all', '[--yes]']], rows: [
+  statusline: { desc: 'Print one short line of agent activity for a Claude Code status line.', usages: [['statusline']], note: 'Reads local files only and prints nothing when no agent runs. Coordinators show while cloudycloud watch or dashboard runs. Set it in Claude Code settings: "statusLine": {"type": "command", "command": "cloudycloud statusline"}.' },
+  machines: { desc: 'List or delete the Cloudy Cloud machines of the active provider.', usages: [['machines', '[ls]', '[--json]'], ['machines', 'rm', ID], ['machines', 'rm', '--all', '[--yes]']], rows: [
     ['ls [--json]', 'One line per machine (or JSON): name, provider, role, state, age and deletion time'],
-    ['stop <id>', 'Delete one machine at once (an id, a machine name or an agent id)'],
-    ['stop --all', 'Delete every machine in the list (asks once on a terminal)'],
+    ['rm <id>', 'Delete one machine at once (an id, a machine name or an agent id)'],
+    ['rm --all', 'Delete every machine in the list (asks once on a terminal)'],
     ['--yes', 'Say yes to that question, or delete without a terminal'],
   ], note: `Only machines Cloudy Cloud made are listed or deleted (labels purpose=cloudy-cloud and the older purpose=claude-cloud); a machine without one is never touched. Use provider:id or provider:name to resolve a shared ID or name. On microsandbox, listing also removes expired microVMs. ${WHERE}` },
-  jobs: { desc: 'List the cloud agent jobs recorded on this computer, newest first, with cost and per-provider start results.', usages: [['jobs', '[--since 7d]', '[--repo OWNER/NAME]', '[--json]', '[ID]']], rows: [
+  jobs: { desc: 'List the cloud agent jobs recorded on this computer, newest first, with cost and per-provider start results.', usages: [['jobs', '[--since 7d]', '[--repo OWNER/NAME]', '[--json]', '[<id>]']], rows: [
     ['--since 7d', 'Only jobs created in the last N minutes (m), hours (h) or days (d)'],
     ['--repo OWNER/NAME', 'Only jobs of one repository'],
     ['--json', 'Write one structured result object to stdout'],
-    ['ID', 'One job in detail'],
+    ['<id>', 'One job in detail; the id is the agent id'],
   ], note: 'Records live in ~/.config/cloudy-cloud/jobs (CLOUDY_CLOUD_JOBS), private to you. They hold no prompt, reply, command output or key. Costs are estimates; a cost that is not known reads unknown.' },
   branches: { desc: 'List or delete the cloudy-cloud/<id> branches on origin that add nothing to the default branch (empty, or already merged).', usages: [['branches', 'prune', '[--yes]', '[--dry-run]', '[--json]']], rows: [
     ['(default)', 'Dry run: list what would be deleted'],
@@ -194,22 +194,22 @@ const guides = {
     ['--env FILE', 'Bridge variables from a dotenv file (repeatable)'],
     ['--account LABEL', 'Sign in with the saved account LABEL (default: the free account used least recently)'],
     ['--json', 'Print the result as JSON (includes started: true)'],
-  ], 'No image step is needed. A free saved account (cloudy-cloud accounts ls) signs the coordinator in itself; with none free the coordinator waits for its own Claude sign-in: finish it with coordinator login NAME. Stop the coordinator when you are done.'],
-  attach: ['Open a coordinator\'s Claude session.', 'attach NAME', [], 'On a terminal it opens the session. When piped, it prints cloudy-cloud coordinator attach NAME instead; run that in your own terminal.'],
+  ], 'No image step is needed. A free saved account (cloudycloud accounts ls) signs the coordinator in itself; with none free the coordinator waits for its own Claude sign-in: finish it with coordinator login NAME. Stop the coordinator when you are done.'],
+  attach: ['Open a coordinator\'s Claude session.', 'attach NAME', [], 'On a terminal it opens the session. When piped, it prints cloudycloud coordinator attach NAME instead; run that in your own terminal.'],
   login: ['Finish a coordinator\'s Claude sign-in and save it as an account the next coordinator reuses.', 'login NAME [--code CODE|-] [--account LABEL]', [
     ['NAME', 'The coordinator that waits for sign-in'],
     ['--code CODE', 'The code the browser sign-in showed, sent to the pane\'s prompt (letters, digits, #, _ and -)'],
     ['--code -', 'Read the code from stdin (first line) — the recommended form for agents'],
     ['--account LABEL', 'Save the sign-in under this label instead of the account email'],
-  ], 'Without --code it attaches to the session so you sign in there. With --code it types the code for you — how an agent finishes a sign-in the user did in the browser. A finished sign-in is saved as an account (cloudy-cloud accounts ls) unless the machine already leases one.'],
+  ], 'Without --code it attaches to the session so you sign in there. With --code it types the code for you — how an agent finishes a sign-in the user did in the browser. A finished sign-in is saved as an account (cloudycloud accounts ls) unless the machine already leases one.'],
   ls: ['List your cloud coordinators and whether one waits on a prompt.', 'ls [--json]', [
     ['--json', 'Print the list as a JSON array'],
   ], 'When piped without --json, prints tab-separated NAME, STATE, CREATED, MACHINE, DELETES, WAITING, or "No coordinators.". It reads each running coordinator\'s screen once. "waiting for Claude sign-in" finishes with coordinator login NAME.'],
   status: ['Show one coordinator: state, the prompt it waits on (if any) and the attach command.', 'status NAME [--json]', [], 'Read-only. Reads the screen once. A coordinator runs with permission checks off, so a waiting prompt is unexpected: attach and answer it. A coordinator waiting for its Claude sign-in shows the login command.'],
-  stop: ['Delete one coordinator machine.', 'stop NAME', [], 'Use provider:NAME when coordinator names are shared across providers. Its workers are cleaned up separately; check for remaining machines afterwards.'],
+  stop: ['Delete one coordinator machine.', 'stop NAME', [], 'Use provider:NAME when coordinator names are shared across providers. Its cloud agents are cleaned up separately; check for remaining machines afterwards.'],
   finish: ['Run on a coordinator machine by the coordinator: check nothing is lost, then delete this machine.', 'finish [--force]', [
-    ['--force', 'Skip the git and worker checks'],
-  ], 'Refuses while work is unpushed or workers are running.'],
+    ['--force', 'Skip the git and agent checks'],
+  ], 'Refuses while work is unpushed or agents are running.'],
 };
 
 
@@ -233,7 +233,7 @@ export function coordinatorUsage(command) {
 export function coordinatorHelp(command) {
   if (command && guides[command]) {
     const [desc, usage, rows, note] = guides[command];
-    return render({ desc, usages: [['coordinator', ...usagePieces(usage)]], rows, note: `${note} All coordinator commands: cloudy-cloud coordinator --help` });
+    return render({ desc, usages: [['coordinator', ...usagePieces(usage)]], rows, note: `${note} All coordinator commands: cloudycloud coordinator --help` });
   }
   return render({
     desc: 'Cloudy Cloud coordinators: always-on Claude Code sessions on their own cloud machines. A coordinator always runs Claude Code, never pi, omp, Codex or opencode.',
@@ -248,27 +248,27 @@ export function coordinatorHelp(command) {
       ['stop NAME', 'Delete one'],
       ['finish [--force]', 'Used by a coordinator itself to delete its own machine'],
     ],
-    note: 'More on one command: cloudy-cloud coordinator <command> --help. Each coordinator signs in to Claude for itself (coordinator login); a finished sign-in is saved as an account the next coordinator reuses — see cloudy-cloud accounts --help. Machines do not pause on their own. Stop coordinators when you are done.',
+    note: 'More on one command: cloudycloud coordinator <command> --help. Each coordinator signs in to Claude for itself (coordinator login); a finished sign-in is saved as an account the next coordinator reuses — see cloudycloud accounts --help. Machines do not pause on their own. Stop coordinators when you are done.',
   });
 }
 
 const hosts = {
-  codex: 'starts the Codex CLI with the cloud_agent tools. Its own help: cloudy-cloud codex --help',
-  opencode: 'starts opencode with the cloud_agent tools. Its own help: cloudy-cloud opencode --help',
-  pi: 'starts pi as the main session with the cloud_agent tools. Its own help: cloudy-cloud pi --help',
-  omp: 'starts OMP (oh-my-pi) as the main session with the cloud_agent tools. Its own help: cloudy-cloud omp --help',
-  'free-pi': 'starts free-pi as the main session with the cloud_agent tools. Its own help: cloudy-cloud free-pi --help',
+  codex: 'starts the Codex CLI with the cloud_agent tools. Its own help: cloudycloud codex --help',
+  opencode: 'starts opencode with the cloud_agent tools. Its own help: cloudycloud opencode --help',
+  pi: 'starts pi as the main session with the cloud_agent tools. Its own help: cloudycloud pi --help',
+  omp: 'starts OMP (oh-my-pi) as the main session with the cloud_agent tools. Its own help: cloudycloud omp --help',
+  'free-pi': 'starts free-pi as the main session with the cloud_agent tools. Its own help: cloudycloud free-pi --help',
 };
 
 // `node cli-help.mjs <command> [subcommand]` (from bin/cloudy-cloud for `help <command>` and `<command> --help`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [name, sub, ...extra] = process.argv.slice(2).filter((a) => a !== '--help' && a !== '-h');
-  const subs = { providers: ['add', 'rm'], mcp: ['add', 'ls', 'rm'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
+  const subs = { providers: ['add', 'ls', 'rm'], mcp: ['add', 'ls', 'rm'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
   // Options after a known command do not change which help is shown (e.g. `machines stop --all --help`).
   const opts = extra.every((a) => a.startsWith('-'));
   const ok = (name === 'coordinator' && (sub === undefined || Object.hasOwn(guides, sub)) && opts)
     || ((Object.hasOwn(cmds, name) || Object.hasOwn(hosts, name)) && (sub === undefined || subs[name]?.includes(sub)) && opts);
-  if (!ok) { console.error(`cloudy-cloud: no help for "${[name, sub].filter(Boolean).join(' ')}". See: cloudy-cloud --help`); process.exitCode = 2; }
+  if (!ok) { console.error(`cloudycloud: no help for "${[name, sub].filter(Boolean).join(' ')}". See: cloudycloud --help`); process.exitCode = 2; }
   else if (name === 'coordinator') console.log(coordinatorHelp(sub));
-  else console.log(Object.hasOwn(hosts, name) ? `cloudy-cloud ${name} ${hosts[name]}` : helpText(name));
+  else console.log(Object.hasOwn(hosts, name) ? `cloudycloud ${name} ${hosts[name]}` : helpText(name));
 }

@@ -128,7 +128,7 @@ test('created but the API shows it is not active: says so', async () => {
 
 test('bad repository argument', async () => {
   const s = setup({}, { yes: true });
-  assert.equal(await s.run(['not a repo']), 1);
+  assert.equal(await s.run(['not a repo']), 2);
   assert.match(s.err.join('\n'), /owner\/repo/);
 });
 

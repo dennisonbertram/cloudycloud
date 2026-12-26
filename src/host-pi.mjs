@@ -51,11 +51,11 @@ export const freePiFile = () => join(homedir(), '.free-pi/agent/mcp.json');
 // in anything but its description is not ours to replace. Returns {} or { error }.
 export function registerFreePi(file, name, entry) {
   let j = {};
-  try { j = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') return { error: `Could not read ${file}: ${e.message}\nNext step: fix or remove that file, then run cloudy-cloud free-pi again.` }; }
-  if (!j || typeof j !== 'object' || Array.isArray(j) || (j.mcpServers !== undefined && (typeof j.mcpServers !== 'object' || !j.mcpServers || Array.isArray(j.mcpServers)))) return { error: `${file} is not a free-pi MCP file (expected an object with mcpServers).\nNext step: fix or remove that file, then run cloudy-cloud free-pi again.` };
+  try { j = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') return { error: `Could not read ${file}: ${e.message}\nNext step: fix or remove that file, then run cloudycloud free-pi again.` }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j) || (j.mcpServers !== undefined && (typeof j.mcpServers !== 'object' || !j.mcpServers || Array.isArray(j.mcpServers)))) return { error: `${file} is not a free-pi MCP file (expected an object with mcpServers).\nNext step: fix or remove that file, then run cloudycloud free-pi again.` };
   const old = j.mcpServers?.[name];
   const same = (x) => JSON.stringify({ ...x, description: undefined }) === JSON.stringify({ ...entry, description: undefined });
-  if (old !== undefined && !same(old)) return { error: `${file} already has a server named ${name} that cloudy-cloud did not write (or that points at another install).\nNext step: run: free-pi-cli mcp remove ${name}, then run cloudy-cloud free-pi again.` };
+  if (old !== undefined && !same(old)) return { error: `${file} already has a server named ${name} that cloudycloud did not write (or that points at another install).\nNext step: run: free-pi-cli mcp remove ${name}, then run cloudycloud free-pi again.` };
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify({ ...j, mcpServers: { ...j.mcpServers, [name]: entry } }, null, 2)}\n`, { mode: 0o600 });
   return {};
@@ -63,7 +63,7 @@ export function registerFreePi(file, name, entry) {
 
 function main(agent, args) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  if (!['pi', 'omp', 'free-pi'].includes(agent)) { console.error('usage: cloudy-cloud pi|omp|free-pi [args]'); return 2; }
+  if (!['pi', 'omp', 'free-pi'].includes(agent)) { console.error('usage: cloudycloud pi|omp|free-pi [args]'); return 2; }
   const start = ({ cmd, args: a }) => {
     const r = spawnSync(cmd, a, { stdio: 'inherit', env: { ...process.env, CLOUDY_CLOUD_BIN: join(root, 'bin/cloudy-cloud') } });
     if (r.error) { console.error(`Could not start ${cmd}: ${r.error.message}`); return 1; }
@@ -73,12 +73,12 @@ function main(agent, args) {
   if (args.length === 1 && ['-h', '--help', '-v', '--version'].includes(args[0])) return start(hostPlan(agent, { root, env: process.env, args }).run);
   const env = loadEnv();
   const missing = missingSetup(env);
-  if (missing) { console.error(`cloudy-cloud is not set up yet: no ${missing} in ${process.env.CLOUDY_CLOUD_CONFIG || '~/.config/cloudy-cloud/env'}\n  Next step: run cloudy-cloud setup`); return 1; }
+  if (missing) { console.error(`cloudycloud is not set up yet: no ${missing} in ${process.env.CLOUDY_CLOUD_CONFIG || '~/.config/cloudy-cloud/env'}\n  Next step: run cloudycloud setup`); return 1; }
   const note = defaultWorkerNote(env);
   if (note) console.error(`  ! ${note.replace(/\n/g, '\n    ')}`);
   const plan = hostPlan(agent, { root, env: process.env, args, note });
   if (plan.on) {
-    try { if (agentOn(agent, root, process.env)) console.error(`  Cloud agents are now on in every OMP session. Undo: cloudycloud off ${agent}`); } catch (e) { console.error(`cloudy-cloud ${agent}: ${e.message}`); return 1; }
+    try { if (agentOn(agent, root, process.env)) console.error(`  Cloud agents are now on in every OMP session. Undo: cloudycloud off ${agent}`); } catch (e) { console.error(`cloudycloud ${agent}: ${e.message}`); return 1; }
   }
   if (plan.register) {
     const r = registerFreePi(freePiFile(), plan.register.name, plan.register.entry);

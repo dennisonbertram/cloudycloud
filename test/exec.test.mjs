@@ -181,8 +181,8 @@ test('exec keeps dirty work and a clean new commit for inspection', async () => 
     assert.equal(dirtyResult.preserve_machine, true);
     assert.equal(dirty.state.deleted, 0);
     assert.equal(dirtyResult.owner.selector, 'fake:same-id');
-    assert.match(dirtyResult.action, /cloudy-cloud shell 'fake:same-id'/);
-    assert.equal(dirtyResult.cleanup_command, "cloudy-cloud machines stop 'fake:same-id'");
+    assert.match(dirtyResult.action, /cloudycloud shell 'fake:same-id'/);
+    assert.equal(dirtyResult.cleanup_command, "cloudycloud machines stop 'fake:same-id'");
 
     const commitResult = await invoke(repo, committed, [
       'sh', '-c', 'echo committed > new.txt && git add new.txt && git -c user.name=exec -c user.email=exec@test.invalid commit -qm saved',
@@ -228,7 +228,7 @@ test('CLI returns zero and prints the locator when a successful command leaves d
       writeErr: (text) => { output.err += text; },
     });
     assert.equal(code, 0);
-    assert.match(output.err, /cloudy-cloud shell 'fake:same-id'/);
+    assert.match(output.err, /cloudycloud shell 'fake:same-id'/);
     assert.equal(instance.state.deleted, 0);
   } finally { await Promise.all([rm(repo, { recursive: true, force: true }), rm(instance.home, { recursive: true, force: true })]); }
 });
@@ -274,7 +274,7 @@ test('exec refuses duplicate matches after an uncertain create and returns provi
     assert.equal(uncertain.state.createAttempts, 1);
     assert.equal(next.state.createAttempts, 0);
     assert.deepEqual(result.owners.map((owner) => owner.selector), ['first:same-id', 'first:other-id']);
-    assert.match(result.action, /cloudy-cloud machines ls/);
+    assert.match(result.action, /cloudycloud machines ls/);
   } finally { await Promise.all([rm(repo, { recursive: true, force: true }), rm(uncertain.home, { recursive: true, force: true })]); }
 });
 
@@ -327,9 +327,9 @@ test('exec tells the truth when a retained machine has no shell', async () => {
     const result = await invoke(repo, instance, ['node', '-e', "require('fs').writeFileSync('left.txt','work')"]);
     assert.equal(result.preserve_machine, true);
     assert.match(result.action, /no shell/);
-    assert.doesNotMatch(result.action, /cloudy-cloud shell/);
+    assert.doesNotMatch(result.action, /cloudycloud shell/);
     assert.match(result.action, /noshell:same-id/);
-    assert.match(result.cleanup_command, /cloudy-cloud machines stop 'noshell:same-id'/);
+    assert.match(result.cleanup_command, /cloudycloud machines stop 'noshell:same-id'/);
   } finally { await Promise.all([rm(repo, { recursive: true, force: true }), rm(instance.home, { recursive: true, force: true })]); }
 });
 

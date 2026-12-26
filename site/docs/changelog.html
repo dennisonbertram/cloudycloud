@@ -78,6 +78,10 @@
 <h2 id="v0-10-0">0.10.0 — 2026-12-25</h2>
 <ul>
 <li><strong>Cloud agents in every session of your coding agent.</strong> <code>cloudycloud on</code> adds the cloud agent tools to plain <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>pi</code> and <code>omp</code>, whichever you have, with permission to use them. <code>cloudycloud off</code> removes them. Setup offers it at the end.</li>
+<li><strong>One consistent command line.</strong> Every message says <code>cloudycloud</code> (<code>cloudy-cloud</code> still works), the main help starts with what to do first, listing is always <code>ls</code>, deleting is always <code>rm</code> (<code>stop</code> still works for machines and coordinators), and a wrong option always exits with 2.</li>
+<li><code>cloudycloud doctor --json</code> gives every check, the next step and which coding agents have cloud agents on, for scripts and agents. <code>cloudycloud on --status</code> prints the last part.</li>
+<li>When the Claude account of your cloud agents reaches its session or weekly limit, the result says so, says when it resets, and says how to go on with another model key.</li>
+<li>When an agent runs <code>cloudycloud setup</code>, it gets the exact message to pass on to you. <code>cloudycloud on</code> says when a key is still missing.</li>
 <li><code>cloudycloud omp</code> starts OMP (oh-my-pi) as the main session.</li>
 <li><strong>Setup with one Enter.</strong> A first setup lists what it will do and asks once. It signs you in to Instabox with your browser and creates the API key, does the same for Claude, and uses your GitHub CLI sign-in as the GitHub token. Without <code>gh</code>, GitHub's token page opens with the permissions filled in. Answer <code>n</code> to choose each step, paste your own keys, or limit the token to some repos.</li>
 <li>The MCP server now tells the session when and how to use cloud agents, so it works without the launcher's prompt.</li>

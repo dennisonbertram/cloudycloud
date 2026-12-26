@@ -26,6 +26,6 @@ try {
     socket.on('close', () => { process.stdin.setRawMode?.(false); process.exit(0); });
   }
 } catch (e) {
-  console.error(`cloudy-cloud shell: ${e.message}`);
+  console.error(`cloudycloud shell: ${e.message}`);
   process.exitCode = 1;
 }

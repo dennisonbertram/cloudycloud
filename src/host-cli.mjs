@@ -182,7 +182,7 @@ async function add(ctx, args) {
   const host = { name, address: at.address, port: at.port };
   // One computer has one name: a second one would list its machines twice, and a rename would orphan the running ones.
   const before = parseHosts(savedEnv(ctx.env)), same = before.find((h) => h.name !== name && h.address === at.address && h.port === at.port);
-  if (same) stop(`That computer is already registered as ${same.name}.`, `cloudycloud host list; to rename it, first run cloudycloud host rm ${same.name}`);
+  if (same) stop(`That computer is already registered as ${same.name}.`, `cloudycloud host ls; to rename it, first run cloudycloud host rm ${same.name}`);
   let r;
   try { r = await call(host, 'POST', '/v1/register', { json: { secret: at.secret, client: hostname().split('.')[0] } }); } catch (e) {
     if (e.code === 'bad_code') stop('The host refused that code: it is wrong, already used or older than 10 minutes.', `run cloudycloud host code on ${name}, then use the command it prints`);
@@ -227,6 +227,7 @@ async function useHosts(ctx) {
 }
 
 async function list(ctx, args) {
+  if (args.some((a) => a !== '--json')) { ctx.err(helpText('host', true)); return 2; }
   const env = loadEnv(ctx.env), hosts = parseHosts(env);
   if (!hosts.length) { ctx.out(args.includes('--json') ? '{"hosts":[]}' : createProvider(env).text.noKeyFix); return 0; }
   const { up, down } = await createProvider(env).survey();
@@ -241,7 +242,7 @@ async function list(ctx, args) {
 
 async function rm(ctx, [name]) {
   const hosts = parseHosts(savedEnv(ctx.env)), host = hosts.find((h) => h.name === name);
-  if (!host) stop('No registered host has that name.', 'cloudycloud host list');
+  if (!host) stop('No registered host has that name.', 'cloudycloud host ls');
   const rest = hosts.filter((h) => h !== host), names = providerNames(savedEnv(ctx.env));
   const told = await call(host, 'DELETE', '/v1/clients/self', { timeoutMs: 10_000 }).then(() => true, (e) => e.code === 'no_key');
   saveHosts(ctx, rest);
@@ -265,12 +266,12 @@ export async function main(argv, ctx = {}) {
     if (cmd === 'revoke') return revoke(ctx, args);
     if (cmd === 'stop' && !args.length) { if (process.platform !== 'darwin') stop('Cloudy Cloud did not start the host service on this computer, so it cannot stop it.', 'end the program that runs cloudycloud host serve'); { await unload(); rmSync(plistFile(), { force: true }); } ctx.out('The host service is stopped and will not start again by itself. Running sandboxes stay until their deadline.'); return 0; }
     if (cmd === 'add') return await add(ctx, args);
-    if (cmd === 'list' || cmd === 'ls') return await list(ctx, args);
+    if (cmd === 'ls' || cmd === 'list') return await list(ctx, args);
     if (cmd === 'keys') return await keys(ctx);
     if (cmd === 'rm') return await rm(ctx, args);
   } catch (e) { ctx.err(`cloudycloud host: ${e.message}`); return 1; }
   ctx.err(helpText('host', true));
-  return 1;
+  return 2;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) { const code = await main(process.argv.slice(2)); if (code !== undefined) process.exit(code); }

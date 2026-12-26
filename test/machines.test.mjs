@@ -50,7 +50,7 @@ test('ls on a terminal prints a table ending with the count and a Next', async (
   assert.match(text, /NAME\s+ROLE\s+STATE\s+AGE\s+DELETES/);
   assert.match(text, /w-one\s+worker\s+running/);
   assert.match(text, /2 running\./);
-  assert.match(text, /Next: cloudy-cloud machines stop/);
+  assert.match(text, /Next: cloudycloud machines stop/);
 });
 
 test('ls with no machines prints the empty line in both modes', async () => {
@@ -316,11 +316,11 @@ test('the provider key under its CLOUDY_CLOUD_ name counts as signed in', async 
   const { provider, out, d } = deps();
   d.env = { CLOUDY_CLOUD_FAKE_API_KEY: 'k' };
   assert.equal(await run([], d), 0);
-  assert.equal(provider.log.list.length, 2, 'the cloudy-cloud purpose plus the historical claude-cloud one');
+  assert.equal(provider.log.list.length, 2, 'the cloudycloud purpose plus the historical claude-cloud one');
   assert.deepEqual(out, ['No Cloudy Cloud machines running.']);
 });
 
-test('machines without the cloudy-cloud purpose label are never listed or deleted', async () => {
+test('machines without the cloudycloud purpose label are never listed or deleted', async () => {
   const { provider, d } = deps();
   const ours = await make(provider, { name: 'w-one' });
   const row = (m, extra = {}) => ({ id: m.id ?? m, name: m.name ?? m, labels: {}, state: 'running', status: 'running', startedAt: Date.now(), ...extra });
@@ -334,7 +334,7 @@ test('machines without the cloudy-cloud purpose label are never listed or delete
   assert.match(err.join('\n'), /Unknown id "not-ours"/);
 });
 
-test('the provider is asked only for our machines: the cloudy-cloud purpose and the historical claude-cloud one', async () => {
+test('the provider is asked only for our machines: the cloudycloud purpose and the historical claude-cloud one', async () => {
   const { provider, d } = deps();
   await run([], d);
   assert.deepEqual(provider.log.list, [{ purpose: 'cloudy-cloud' }, { purpose: 'claude-cloud' }]);
@@ -361,7 +361,7 @@ test('bad arguments print usage to stderr and exit 2', async () => {
   for (const args of [['bogus'], ['stop'], ['ls', 'extra']]) {
     const err = [];
     assert.equal(await run(args, { ...deps().d, err: (s) => err.push(s) }), 2, args.join(' '));
-    assert.match(err.join('\n'), /Usage: cloudy-cloud machines/);
+    assert.match(err.join('\n'), /Usage: cloudycloud machines/);
   }
 });
 
@@ -384,7 +384,7 @@ test('on microsandbox an msb found by the path ladder counts as ready (CLOUDY_CL
   const provider = msbProvider();
   const d = { provider, env: { HOME: home, PATH: bin }, events: () => [], tty: false, ui: pipeUi(), out: () => {}, err: () => {} };
   assert.equal(await run(['ls'], d), 0);
-  assert.equal(provider.log.list.length, 2, 'the cloudy-cloud purpose plus the historical claude-cloud one');
+  assert.equal(provider.log.list.length, 2, 'the cloudycloud purpose plus the historical claude-cloud one');
 });
 
 test('on microsandbox with no msb anywhere the error is the provider noKeyFix, not a sign-in line', async () => {
@@ -395,7 +395,7 @@ test('on microsandbox with no msb anywhere the error is the provider noKeyFix, n
   assert.equal(await run(['ls'], d), 1);
   assert.equal(provider.log.list.length, 0, 'the provider is never asked');
   assert.match(err.join('\n'), /microsandbox CLI \(msb\) was not found/);
-  assert.doesNotMatch(err.join('\n'), /is not signed in\. Run: cloudy-cloud setup/);
+  assert.doesNotMatch(err.join('\n'), /is not signed in\. Run: cloudycloud setup/);
 });
 
 test('on a terminal a missing key prints the fix text as an indented command Next', async () => {
@@ -418,7 +418,7 @@ test('on a terminal a missing fake key ends on the setup Next', async () => {
   const text = err.join('\n');
   assert.match(text, /✖/);
   assert.match(text, /Set FAKE_API_KEY\./);
-  assert.match(text, /Next: cloudy-cloud setup/);
+  assert.match(text, /Next: cloudycloud setup/);
 });
 
 test('on a terminal stop errors print ✖ + dim detail + one Next, all within the width', async () => {
@@ -429,7 +429,7 @@ test('on a terminal stop errors print ✖ + dim detail + one Next, all within th
   const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
   assert.match(plain, /✖ Unknown id "nope"\./);
   assert.match(plain, /Running machines: w-one\./);
-  assert.match(plain, /Next: cloudy-cloud machines ls/);
+  assert.match(plain, /Next: cloudycloud machines ls/);
   assertWidths(text.split('\n'), 80);
 });
 
@@ -441,7 +441,7 @@ test('on a terminal a duplicated name error keeps the ids inside the width', asy
   const text = err.join('\n');
   assert.match(text, /✖/);
   assert.match(text, /fake-1/);
-  assert.match(text, /Next: cloudy-cloud machines ls/);
+  assert.match(text, /Next: cloudycloud machines ls/);
   assertWidths(text.split('\n'), 80);
 });
 
@@ -498,8 +498,8 @@ test('bad arguments on a terminal print ✖, usage and a help Next', async () =>
   assert.equal(await run(['bogus'], d), 2);
   const text = err.join('\n');
   assert.match(text, /✖/);
-  assert.match(text, /Usage: cloudy-cloud machines/);
-  assert.match(text, /Next: cloudy-cloud machines --help/);
+  assert.match(text, /Usage: cloudycloud machines/);
+  assert.match(text, /Next: cloudycloud machines --help/);
   assertWidths(text.split('\n'), 80);
 });
 
@@ -515,7 +515,7 @@ test('a provider delete error cannot supply the headline or the Next', async () 
   const text = err.join('\n');
   const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
   assert.doesNotMatch(plain, /EVIL HEADLINE/);
-  assert.match(plain, /Next: cloudy-cloud machines/);
+  assert.match(plain, /Next: cloudycloud machines/);
   assert.doesNotMatch(plain, /Next:.*(?:curl|evil|fallback)/);
   // the foreign message survives only as dim detail
   const foreign = text.split('\n').filter((l) => l.includes('curl') || l.includes('boom'));
@@ -550,8 +550,8 @@ test('piped bulk-stop failure keeps the original stdout and stderr wording', asy
   assert.equal(await run(['stop', '--all', '--yes'], d), 1);
   assert.deepEqual(out, ['Deleted w-one (fake-1).', 'Deleted 1 machine, 1 failed.']);
   assert.deepEqual(err, [
-    'cloudy-cloud machines: could not delete w-two (fake-2): nope',
-    'cloudy-cloud machines: 1 of 2 machines could not be deleted. List what is left: cloudy-cloud machines',
+    'cloudycloud machines: could not delete w-two (fake-2): nope',
+    'cloudycloud machines: 1 of 2 machines could not be deleted. List what is left: cloudycloud machines',
   ]);
 });
 

@@ -13,7 +13,7 @@ import { PROVIDER_KEY, DEFAULT_PROVIDER_KEY, proxySecrets, aptPackages, turnMinu
 import { loadMcp, checkServer, cleanEntry, isLiteralSecret, mcpFile, mcpConfigText, forHarness } from './mcpsync.mjs';
 import { ownsRepo, toolBundle, toolInstallCmd } from './toolbundle.mjs';
 import { resolveProfile, preflightProfile, coordinatorKeys, profileHint, profileHost, gatewayConfig, claudeEnv, GATEWAY_PORT, MODEL, PI_VERSION, PI_PROVIDER, piModels, OMP_VERSION, ompModels, ompConfig, ompCommand } from './profiles.mjs';
-import { guide, classify, SECRET_HOSTS } from './errors.mjs';
+import { guide, classify, accountLimit, SECRET_HOSTS } from './errors.mjs';
 import { createProgress, mcpLine, parseStream, statusLine, totalLine, modelLine, STATUS_MAX } from './progress.mjs';
 import { createPiProgress, parsePiStream } from './progress-pi.mjs';
 import { createOmpProgress, parseOmpStream } from './progress-omp.mjs';
@@ -277,7 +277,7 @@ function agentMcp(env, proxy = true) {
       if (!refs(e).length) continue;
       if (!out.literal.includes(name) && raw[name]?.[ALLOW] !== true) {
         delete out.servers[name];
-        out.skipped.push({ name, reason: `its token would be copied from your environment to this machine; allow it with: cloudy-cloud mcp add ${name} --allow-literal` });
+        out.skipped.push({ name, reason: `its token would be copied from your environment to this machine; allow it with: cloudycloud mcp add ${name} --allow-literal` });
       } else {
         if (!out.literal.includes(name)) out.literal.push(name);
         refs(e).forEach((n) => { out.secrets.add(n); if (env[n]?.length >= 6) out.values.add(env[n]); });
@@ -292,7 +292,7 @@ const active = (a) => a.status === 'queued' || a.status === 'starting' || a.stat
 export async function resolveWorkspace(boundPath, workspace) {
   let boundRoot;
   try { boundRoot = await realpath(await git(boundPath, 'rev-parse', '--show-toplevel')); }
-  catch { throw new Error('cloudy-cloud needs a bound git repository with at least one commit. Run `git init` and commit your files, then retry.'); }
+  catch { throw new Error('cloudycloud needs a bound git repository with at least one commit. Run `git init` and commit your files, then retry.'); }
   if (workspace !== undefined && (typeof workspace !== 'string' || !workspace.trim())) throw new Error('workspace must be a non-empty path inside the bound repo');
   const target = resolve(boundRoot, workspace ?? '.');
   const rel = relative(boundRoot, target);
@@ -707,7 +707,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
       ? '\nThe sandbox is retained because workspace or push state may be uncommitted or unconfirmed. No session ID was reported, so this conversation cannot be resumed. Inspect the workspace or explicitly stop the agent.'
       : '';
     const last = t.progress.final ?? PARSE[h](failure.stdout ?? '').final;
-    return { error: true, modelError: pat(scrub(providerErrorOf(h, last))), sessionId: last?.session_id, gone: turnGone, ...(unreachable && { unreachable }), preserve_worker: !!preserve_worker, workspace_dirty, push_status, uncertainExecution: !turnGone && (failure.exitCode === undefined || commandNotFound), ...(checkpointSha && { checkpointSha }), text: pat(`Subagent failed, exit code ${code}.${limit}\n${stderr}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`),
+    return { error: true, ...(h === 'claude' && last?.is_error && { limitText: pat(scrub(String(last.result ?? ''))) }), modelError: pat(scrub(providerErrorOf(h, last))), sessionId: last?.session_id, gone: turnGone, ...(unreachable && { unreachable }), preserve_worker: !!preserve_worker, workspace_dirty, push_status, uncertainExecution: !turnGone && (failure.exitCode === undefined || commandNotFound), ...(checkpointSha && { checkpointSha }), text: pat(`Subagent failed, exit code ${code}.${limit}\n${stderr}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`),
       classText: pat(`Subagent failed, exit code ${code}.${limit}\n${classified}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`) };
   }
   // A sandbox that does not stream still returns the whole output; parse that instead.
@@ -808,7 +808,7 @@ function credentialsFor(candidate, a, env) {
 // For cloud_agent_explain: why this provider's credentials would be refused, or undefined. Names keys, never values.
 const HOSTED_KEYS = { INSTABOX_API_KEY: ['INSTABOX_API_KEY', 'CLOUDY_CLOUD_INSTABOX_API_KEY'], BOAT_API_KEY: ['BOAT_API_KEY'], E2B_API_KEY: ['E2B_API_KEY'], CLOUDY_CLOUD_HOSTS: ['CLOUDY_CLOUD_HOSTS'] };
 function credentialProblem(p, a, env) {
-  const missing = (name) => `${name} is not set, and provider ${p.name} needs it.\nNext step: run cloudy-cloud setup, or add ${name}=... to ~/.config/cloudy-cloud/env, then call cloud_agent_explain again.`;
+  const missing = (name) => `${name} is not set, and provider ${p.name} needs it.\nNext step: run cloudycloud setup, or add ${name}=... to ~/.config/cloudy-cloud/env, then call cloud_agent_explain again.`;
   if (HOSTED_KEYS[p.keyName]?.every((n) => !env[n])) return missing(p.keyName);
   if ((!p.caps.hasProxySecrets || p.caps.localSecrets) && !env.GH_TOKEN) return missing('GH_TOKEN');
   try { credentialsFor(p, a, env); } catch (e) { return e.message; }
@@ -1243,7 +1243,7 @@ function autofix(a, ctx, t) {
     let v = await view();
     if (!v.pr || v.pr.state !== 'OPEN') {
       say('opening the pull request');
-      const body = [a.issue ? `Fixes #${a.issue}.` : '', 'Opened by cloudy-cloud autofix.'].filter(Boolean).join(' '); // every part is validated text: an issue number and fixed words; the preview link never goes in a public PR body
+      const body = [a.issue ? `Fixes #${a.issue}.` : '', 'Opened by cloudycloud autofix.'].filter(Boolean).join(' '); // every part is validated text: an issue number and fixed words; the preview link never goes in a public PR body
       const c = await gh(`pr create --head ${branch} --title '${branch}' --body '${body}'`);
       if (!c.ok) return stop(`gh could not create a pull request for ${branch}. gh said: ${c.err || tail(c.out)}`);
     }
@@ -1427,7 +1427,7 @@ async function attempt(a, message, first, ctx, t, deadline) {
         if (PREVIEW_URL.test(String(url))) a.previewUrl = url;
         else throw new Error('the provider returned no usable link');
       } catch (e) {
-        r = { ...r, text: `${r.text}\n\nThe preview link could not be created${e?.message ? ` (${ctx.scrub(e.message)})` : ''}. To make it by hand: cloudy-cloud open ${a.id} ${a.previewPort} --share` };
+        r = { ...r, text: `${r.text}\n\nThe preview link could not be created${e?.message ? ` (${ctx.scrub(e.message)})` : ''}. To make it by hand: cloudycloud open ${a.id} ${a.previewPort} --share` };
       }
     }
     if (a.previewUrl) r = { ...r, text: `${r.text}\n\nPreview: ${a.previewUrl}\nAnyone with this link can open the app until the machine is deleted.` };
@@ -1576,7 +1576,9 @@ async function work(a, message, first, ctx, t) {
   // A failed turn fails the agent only when it cannot be resumed: its sandbox is gone, or the first turn never announced a session id.
   const fresh = first || onReplacement(a, t);
   const dead = r.capped ? false : fresh ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
-  if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(dead ? 'agent_failed' : fresh ? 'turn_failed_open' : 'worker_error', { id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
+  const limit = r.error && !dead && !r.capped && !r.pushOnly ? accountLimit(r.text) ?? accountLimit(r.limitText) : undefined;
+  if (limit) r = { ...r, usageLimit: true };
+  if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(limit ? 'usage_limit' : dead ? 'agent_failed' : fresh ? 'turn_failed_open' : 'worker_error', { ...limit, id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
   if (a.check && fresh && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
   if (r.check) r = { ...r, text: `${checkText(a, r)}\n\n${r.text}` }; // the outcome is the first line
@@ -1731,7 +1733,7 @@ export async function runSubagent(args, deps) {
   const route = routeMode(ctx.env), machineCap = maxMachines(ctx.env);
   if (route.error ?? machineCap.error) return fail(route.error ?? machineCap.error, true);
   let why;
-  if ((why = narrow((p) => p.caps.hasProxySecrets || p.caps.hasConsentedSecrets, (p) => `Provider ${p.name} cannot keep the GitHub token off the machine; cloudy-cloud only runs on providers with proxy secrets. On your own machine you can allow it: run cloudy-cloud setup and answer yes to the GitHub token question. That means the token is stored on your machine (in memory only, never on disk) while an agent runs.`))) return fail(why);
+  if ((why = narrow((p) => p.caps.hasProxySecrets || p.caps.hasConsentedSecrets, (p) => `Provider ${p.name} cannot keep the GitHub token off the machine; cloudycloud only runs on providers with proxy secrets. On your own machine you can allow it: run cloudycloud setup and answer yes to the GitHub token question. That means the token is stored on your machine (in memory only, never on disk) while an agent runs.`))) return fail(why);
   const proxyMode = Boolean(cands[0].caps.hasProxySecrets);
   if ((why = narrow((p) => Boolean(p.caps.hasProxySecrets) === proxyMode, (p) => `${p.name} uses a different credential model than ${cands[0].name}; failover cannot cross credential models.`))) return fail(why);
   const { hasProxySecrets, hasConsentedSecrets } = cands[0].caps;
@@ -1836,7 +1838,7 @@ export async function runSubagent(args, deps) {
   if (cap.minutes && (why = narrow((p) => capFits(cap.minutes, p), (p) => capTooLong(cap.minutes, p)))) return fail(why, true);
   if (apt.list.length && (why = narrow((p) => p.caps.hasSudo ?? p.caps.hasProxySecrets, (p) => `CLOUDY_CLOUD_APT_PACKAGES needs sudo on the worker, and the ${p.name} image has none. Add the packages to the image (docker/worker.Dockerfile) and rebuild it, then clear CLOUDY_CLOUD_APT_PACKAGES.`))) return fail(why);
   if (egress.list.length) {
-    if (role === 'coordinator') return fail('CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only. Next step: start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off cloudy-cloud coordinator start — or call cloud_agent with role "worker".', false, { local: true, short: 'CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only.', next: 'start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off cloudy-cloud coordinator start — or call cloud_agent with role "worker"' });
+    if (role === 'coordinator') return fail('CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only. Next step: start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off cloudycloud coordinator start — or call cloud_agent with role "worker".', false, { local: true, short: 'CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only.', next: 'start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off cloudycloud coordinator start — or call cloud_agent with role "worker"' });
     if (profile?.baseUrl && !URL.canParse(profile.baseUrl)) return fail(`CLOUDY_CLOUD_EGRESS_ALLOW needs the model's baseUrl to name its host, but profile ${profile.name} has an invalid baseUrl "${String(profile.baseUrl).slice(0, 80)}". Fix the profile, or remove CLOUDY_CLOUD_EGRESS_ALLOW from ~/.config/cloudy-cloud/env.`, false, { local: true, short: `CLOUDY_CLOUD_EGRESS_ALLOW needs the model's baseUrl to name its host, but profile ${profile.name} has an invalid baseUrl.`, next: 'fix the profile, or remove CLOUDY_CLOUD_EGRESS_ALLOW from ~/.config/cloudy-cloud/env' });
   }
   const kind = parseMachine(args.machine);
@@ -1945,7 +1947,7 @@ export async function runSubagent(args, deps) {
     if (apt.list.length) downloads.push('CLOUDY_CLOUD_APT_PACKAGES is installed with apt-get (deb.debian.org, security.debian.org, cli.github.com)');
     // The check refuses every startup download, so allowing its hosts cannot work: the recovery is removing
     // the download source or unsetting the policy for this call — never adding hosts.
-    const dlFix = 'remove the download source (cloudy-cloud mcp rm <name> for an MCP server, clear CLOUDY_CLOUD_APT_PACKAGES for apt packages), or remove CLOUDY_CLOUD_EGRESS_ALLOW from ~/.config/cloudy-cloud/env, then call cloud_agent again';
+    const dlFix = 'remove the download source (cloudycloud mcp rm <name> for an MCP server, clear CLOUDY_CLOUD_APT_PACKAGES for apt packages), or remove CLOUDY_CLOUD_EGRESS_ALLOW from ~/.config/cloudy-cloud/env, then call cloud_agent again';
     if (downloads.length) return fail(`CLOUDY_CLOUD_EGRESS_ALLOW would block a download this agent makes at start: ${downloads.join('; ')}. Next step: ${dlFix}.`, false, { local: true, short: 'CLOUDY_CLOUD_EGRESS_ALLOW would block a download this agent makes at start.', next: dlFix });
     allowList = egressHosts(profile, mcp, ctx.env, egress.list);
   }
@@ -2005,7 +2007,7 @@ export async function runSubagent(args, deps) {
   work(a, msg, true, ctx, t);
   if (ctx.asTask) return taskAnswer(t, ctx, `It will push to ${a.branch}.${a.egressAllow ? ` Network: only ${a.egressAllow.join(', ')}.` : ''}`);
   const skippedCoordinatorKeys = role === 'coordinator' ? coordinatorKeys(ctx.env, cands[0], { single: true }).skipped ?? [] : [];
-  return ok(`agent_id: ${id}\nstatus: starting\nIt will push to ${a.branch}.\n${baseInfo ? `Started from ${baseInfo.ref} at ${baseInfo.sha.slice(0, 7)}; uncommitted edits are ignored.\n` : ''}${skippedCoordinatorKeys.length ? `Not sent to the coordinator (not stored as proxy secrets): ${skippedCoordinatorKeys.join(', ')}. Store them with \`cloudy-cloud setup --more\`.\n` : ''}${EXPENSIVE.includes(kind.name) ? `${PRICE[kind.name]}. Stop it with cloud_agent_stop as soon as it is done.\n` : ''}${size ? `${priceOf({ size, sizeNote })}\n` : ''}${a.egressAllow ? `Network: only ${a.egressAllow.join(', ')}.\n` : ''}${a.maxMinutes ? `Cap: the whole job ends at most ${a.maxMinutes} minutes after its machine starts.\n` : ''}Call cloud_agent_wait with the agent_ids to get the result.`, lifecycle(a));
+  return ok(`agent_id: ${id}\nstatus: starting\nIt will push to ${a.branch}.\n${baseInfo ? `Started from ${baseInfo.ref} at ${baseInfo.sha.slice(0, 7)}; uncommitted edits are ignored.\n` : ''}${skippedCoordinatorKeys.length ? `Not sent to the coordinator (not stored as proxy secrets): ${skippedCoordinatorKeys.join(', ')}. Store them with \`cloudycloud setup --more\`.\n` : ''}${EXPENSIVE.includes(kind.name) ? `${PRICE[kind.name]}. Stop it with cloud_agent_stop as soon as it is done.\n` : ''}${size ? `${priceOf({ size, sizeNote })}\n` : ''}${a.egressAllow ? `Network: only ${a.egressAllow.join(', ')}.\n` : ''}${a.maxMinutes ? `Cap: the whole job ends at most ${a.maxMinutes} minutes after its machine starts.\n` : ''}Call cloud_agent_wait with the agent_ids to get the result.`, lifecycle(a));
 }
 
 // The answer to a repeated request_id: the first agent and its current status. Nothing is started.
@@ -2118,7 +2120,7 @@ export async function waitAgents(args = {}, deps) {
 async function allMachines({ provider, env }) {
   const providerErrors = [];
   const rows = await provider.list({ purpose: 'cloudy-cloud' }, { onError: (error) => providerErrors.push(error) });
-  if (!rows.length) return { text: 'No cloudy-cloud machines.', agents: [], providerErrors };
+  if (!rows.length) return { text: 'No cloudycloud machines.', agents: [], providerErrors };
   let mine = '';
   try { mine = installId(env); } catch { /* an unreadable install id marks nothing */ }
   const mark = (m) => (mine && m.labels?.role === 'coordinator' && m.labels?.install === mine ? '  (this installation)' : '');
@@ -2169,7 +2171,7 @@ export async function listAgents(args, deps) {
     let fleet;
     try { fleet = await allMachines(ctx); }
     catch (error) {
-      const message = ctx.scrub(`Could not list cloudy-cloud machines${error?.provider ? ` on ${error.provider}` : ''}: ${error?.message ?? error}`);
+      const message = ctx.scrub(`Could not list cloudycloud machines${error?.provider ? ` on ${error.provider}` : ''}: ${error?.message ?? error}`);
       const failed = ctx.fail(message, true);
       return { ...failed, structuredContent: ctx.cleanValue({ ...failed.structuredContent, scope: 'provider', agents: [], provider_errors: [{ provider: error?.provider ?? null, code: error?.code ?? 'provider_list_failed', message }] }) };
     }
@@ -2311,7 +2313,7 @@ export async function stopAgents(args = {}, deps) {
       const live = await recheckWorkspace(a, ctx);
       if (!live.safe) {
         const message = `The worker workspace changed after this result was collected: ${live.detail}. The worker stays open.`;
-        const action = 'Inspect the workspace with cloudy-cloud shell or cloud_agent_list, preserve or push the new work, then call cloud_agent_stop again without the turn guard.';
+        const action = 'Inspect the workspace with cloudycloud shell or cloud_agent_list, preserve or push the new work, then call cloud_agent_stop again without the turn guard.';
         return { state: lifecycle(a, { status: 'not-stopped', error: false, message, action, ...(live.check?.workspace_dirty !== undefined && { workspace_dirty: live.check.workspace_dirty }) }), text: `${id}: not stopped (the workspace changed after this result was collected).\nNext step: ${action}` };
       }
       if (staleTurn()) return stale();

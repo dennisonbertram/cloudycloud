@@ -45,7 +45,7 @@ export async function run(argv, deps = {}) {
     const Name = provider.name[0].toUpperCase() + provider.name.slice(1);
     let machines;
     try { machines = await (deps.list ?? listMachines)(env, provider); } catch (e) {
-      if (e.code === 'no_key') fail(`${Name} is not signed in. Run: cloudy-cloud setup`);
+      if (e.code === 'no_key') fail(provider.text.noKeyFix);
       fail(`Could not list your machines (${e.message}). Check your internet connection and that ${provider.keyName} is still valid.`);
     }
     const events = (deps.events ?? (() => readEvents(eventsFile(env))))();
@@ -69,7 +69,7 @@ export async function run(argv, deps = {}) {
         if (CODES.includes(e.code) && e.code !== 'unknown') fail(guide(e.code, { provider: selected.name, id: a.id }));
         // A display request runs through the SDK, never the provider CLI — naming one would be wrong
         // (Instabox's would suggest npx, a whole different install). doctor checks self-hosted boxes only.
-        fail(`${selectedName} could not complete the display request. Try again${selected.name === 'self-hosted' ? ', or run: cloudy-cloud doctor' : ''}.`);
+        fail(`${selectedName} could not complete the display request. Try again${selected.name === 'self-hosted' ? ', or run: cloudycloud doctor' : ''}.`);
       }
     };
     if (a.unshare) {
@@ -94,11 +94,11 @@ export async function run(argv, deps = {}) {
     let r;
     try { r = await call(() => selected.displayLink(machineId, { control: a.control, ttlSeconds: a.ttl })); } finally { clearTimeout(timer); }
     out(r.url);
-    err(`Anyone with the link can ${a.control ? 'view and control' : 'view'} the screen. The link stops working for new viewers at ${new Date(r.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} (${new Date(r.expiresAt).toLocaleDateString()}). To cut off anyone already connected, run: cloudy-cloud display ${a.id} --unshare`);
+    err(`Anyone with the link can ${a.control ? 'view and control' : 'view'} the screen. The link stops working for new viewers at ${new Date(r.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} (${new Date(r.expiresAt).toLocaleDateString()}). To cut off anyone already connected, run: cloudycloud display ${a.id} --unshare`);
     return 0;
   } catch (e) {
-    err(e.message.startsWith('Usage') ? e.message : `cloudy-cloud display: ${e.message.replace(/https?:\/\/\S*#\S*/g, '[link removed]')}`);
-    return 1;
+    err(e.message.startsWith('Usage') ? e.message : `cloudycloud display: ${e.message.replace(/https?:\/\/\S*#\S*/g, '[link removed]')}`);
+    return /(^|\n)Usage: /.test(e.message) ? 2 : 1; // a usage text means the arguments were wrong
   }
 }
 

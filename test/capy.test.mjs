@@ -177,7 +177,7 @@ test('issue + autofix: the pull request body says Fixes #<n> and the title is th
   const create = g.calls.find((c) => c.startsWith('gh pr create'));
   assert.ok(create, 'a PR was created');
   assert.match(create, new RegExp(`--head ${branch} --title '${branch}'`));
-  assert.match(create, /--body 'Fixes #12\. Opened by cloudy-cloud autofix\.'/);
+  assert.match(create, /--body 'Fixes #12\. Opened by cloudycloud autofix\.'/);
   assert.match(r, /Autofix: pull request .* is clean/);
 });
 
@@ -226,7 +226,7 @@ test('preview_port + autofix: the preview URL stays out of the pull request body
   const create = g.calls.find((c) => c.startsWith('gh pr create'));
   assert.ok(create);
   assert.doesNotMatch(create, /fake\.example|Preview/);
-  assert.match(create, /--body 'Opened by cloudy-cloud autofix\.'/);
+  assert.match(create, /--body 'Opened by cloudycloud autofix\.'/);
   assert.match(r, new RegExp(`Preview: https://fake\\.example/${machine}/8080`));
 });
 
@@ -238,7 +238,7 @@ test('preview_port: a publish failure leaves the turn successful and names the b
   assert.match(r, /status: idle/);
   assert.match(r, /hello/);
   assert.doesNotMatch(r, /Preview: https/);
-  assert.match(r, new RegExp(`cloudy-cloud open ${id} 3000 --share`));
+  assert.match(r, new RegExp(`cloudycloud open ${id} 3000 --share`));
 });
 
 test('preview_port: an unusable URL is left out of the result and the PR body', async () => {
@@ -247,11 +247,11 @@ test('preview_port: an unusable URL is left out of the result and the PR body', 
   const id = await start({ autofix: true, preview_port: 3000 });
   const r = await wait([id]);
   assert.doesNotMatch(r, /Preview: /);
-  assert.match(r, new RegExp(`cloudy-cloud open ${id} 3000 --share`));
+  assert.match(r, new RegExp(`cloudycloud open ${id} 3000 --share`));
   const create = g.calls.find((c) => c.startsWith('gh pr create'));
   assert.ok(create);
   assert.doesNotMatch(create, /Preview/);
-  assert.match(create, /--body 'Opened by cloudy-cloud autofix\.'/);
+  assert.match(create, /--body 'Opened by cloudycloud autofix\.'/);
 });
 
 test('invalid preview_port is rejected before any machine exists', async () => {

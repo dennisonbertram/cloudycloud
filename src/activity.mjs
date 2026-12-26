@@ -326,11 +326,11 @@ export async function follow({ read, out, json = false, filter, sleep = (ms) => 
   }
 }
 
-// `cloudy-cloud watch [NAME|ID] [--json]`
+// `cloudy-cloud watch [<id>] [--json]`
 export async function watchMain(argv, deps = {}) {
   const { out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s), env = loadEnv(), now = Date.now, sleep, intervalMs, getProvider } = deps;
   const json = argv.includes('--json'), rest = argv.filter((a) => a !== '--json');
-  if (rest.some((a) => a.startsWith('-')) || rest.length > 1) { err('Usage: cloudy-cloud watch [NAME|ID] [--json]\n'); return 2; }
+  if (rest.some((a) => a.startsWith('-')) || rest.length > 1) { err('Usage: cloudycloud watch [<id>] [--json]\n'); return 2; }
   const ac = new AbortController();
   let timer, poller;
   const stop = () => { ac.abort(); poller?.stop(); clearInterval(timer); };

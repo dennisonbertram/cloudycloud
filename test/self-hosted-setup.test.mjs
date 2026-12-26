@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, chmodSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { saveEnv, slotsFor } from '../src/self-hosted-setup.mjs';
+import { doctorReport, saveEnv, slotsFor } from '../src/self-hosted-setup.mjs';
 import { loadEnv, consentHostId } from '../src/config.mjs';
 
 const script = resolve('src/self-hosted-setup.mjs');
@@ -100,7 +100,7 @@ test('doctor: healthy Mac prints ok lines, no fail, exit 0', () => {
   assert.match(r.out, /ok\s+Container runtime: docker 27\.3\.1 at \/usr\/local\/bin\/docker/);
   assert.match(r.out, new RegExp(`ok\\s+Worker image: cloudy-cloud-worker:${version.replace(/\./g, '\\.')}`));
   assert.match(r.out, /ok\s+Disk: 476 GB free/);
-  assert.match(r.out, /ok\s+Capacity: .*4 subagents at once/);
+  assert.match(r.out, /ok\s+Capacity: .*4 cloud agents at once/);
   assert.match(r.out, /ok\s+Sleep: the Mac does not sleep/);
   assert.match(r.out, /ok\s+Containers: none running/);
   assert.match(r.out, /ok\s+Settings: /);
@@ -125,15 +125,15 @@ test('doctor: missing image fails and says how to build it', () => {
   const r = g.run(['doctor']);
   assert.equal(r.code, 1);
   assert.match(r.out, /fail\s+Worker image: cloudy-cloud-worker:\S+ is not on the machine/);
-  assert.match(r.out, /fix: cloudy-cloud setup --provider self-hosted/);
+  assert.match(r.out, /fix: cloudycloud setup --provider self-hosted/);
 });
 
 test('doctor: image label that does not match the package version fails', () => {
   const g = rig(mac({ 'image inspect': { out: '0.0.1\n' } }), { env: SAVED });
   const r = g.run(['doctor']);
   assert.equal(r.code, 1);
-  assert.match(r.out, new RegExp(`fail\\s+Worker image: .*labelled 0\\.0\\.1 but this cloudy-cloud is ${version.replace(/\./g, '\\.')}`));
-  assert.match(r.out, /fix: cloudy-cloud setup --provider self-hosted/);
+  assert.match(r.out, new RegExp(`fail\\s+Worker image: .*labelled 0\\.0\\.1 but this cloudycloud is ${version.replace(/\./g, '\\.')}`));
+  assert.match(r.out, /fix: cloudycloud setup --provider self-hosted/);
 });
 
 test('doctor: low disk warns (exit 0) with a fix', () => {
@@ -165,7 +165,7 @@ test('doctor: a Mac that sleeps warns and names the setting to change', () => {
 test('doctor: slots above what the machine can hold warn; docker not answering fails', () => {
   const g = rig(mac(), { env: SAVED.replace('SLOTS=4', 'SLOTS=9') });
   const r = g.run(['doctor']);
-  assert.match(r.out, /warn\s+Capacity: 9 subagents at once is more than this machine suggests \(4\)/);
+  assert.match(r.out, /warn\s+Capacity: 9 cloud agents at once is more than this machine suggests \(4\)/);
   const g2 = rig(mac({ 'info --format': { err: 'Cannot connect to the Docker daemon\n', code: 1 } }), { env: SAVED });
   const r2 = g2.run(['doctor']);
   assert.equal(r2.code, 1);
@@ -204,7 +204,7 @@ test('setup on a Mac: prompts, checks, builds the image, saves settings at mode 
   assert.match(r.out, /Path to your SSH key/);
   assert.match(r.out, /ok\s+SSH: me@mac-studio answered/);
   assert.match(r.out, /ok\s+Container runtime: docker 27\.3\.1 at \/usr\/local\/bin\/docker/);
-  assert.match(r.out, /How many subagents may run at once\? \[4\]/);
+  assert.match(r.out, /How many cloud agents may run at once\? \[4\]/);
   assert.match(r.out, /Building the worker image/);
   assert.match(r.out, /ok\s+Worker image: cloudy-cloud-worker:/);
   assert.match(r.out, /Allow the GitHub token on me@mac-studio\? \[y\/N\]/);
@@ -249,7 +249,7 @@ test('setup: finds docker in a known path when the login shell does not know it,
   assert.equal(r.code, 0, r.text);
   assert.match(lines(g.cfg).join('\n'), /CLOUDY_CLOUD_CONTAINER_BIN=\/Users\/me\/\.orbstack\/bin\/docker\nCLOUDY_CLOUD_CONTAINER_RUNTIME=docker\n/);
   assert.match(lines(g.cfg).join('\n'), /CLOUDY_CLOUD_SELF_HOSTED_CPUS=4\nCLOUDY_CLOUD_SELF_HOSTED_MEMORY=3276m\n/);
-  assert.match(r.out, /How many subagents may run at once\? \[2\]/); // min(8/2, 8 GiB/4)
+  assert.match(r.out, /How many cloud agents may run at once\? \[2\]/); // min(8/2, 8 GiB/4)
   assert.ok(g.calls().some((c) => c.cmd.includes('.orbstack/bin/docker')));
 });
 
@@ -308,7 +308,7 @@ test('setup on Linux uses nproc and /proc/meminfo, and checks /var/lib/docker', 
   }));
   const r = g.run(['setup'], 'me@box\n\n\nn\n');
   assert.equal(r.code, 0, r.text);
-  assert.match(r.out, /How many subagents may run at once\? \[6\]/); // min(12/2, 32/4=8)
+  assert.match(r.out, /How many cloud agents may run at once\? \[6\]/); // min(12/2, 32/4=8)
   const cmds = g.calls().map((c) => c.cmd).join('\n');
   assert.match(cmds, /df -Pk \/var\/lib\/docker/);
   assert.ok(!/pmset/.test(cmds));
@@ -423,4 +423,10 @@ test('saveEnv refuses a value with CR, LF or NUL, naming the key but never the v
     assert.ok(!e.message.includes('INJECTED') && !e.message.includes('x\ry') && !e.message.includes('x\0y'), e.message);
   }
   assert.equal(readFileSync(file, 'utf8'), 'CLOUDY_CLOUD_SSH_HOST=me@box\n');
+});
+
+test('doctor --json data: self-hosted failures carry their fix as the next step', () => {
+  const d = doctorReport('  ok    Sleep: fine\n  fail  Settings: no host\n        fix: first\n        fix: second\n');
+  assert.deepEqual(d.checks.map((c) => c.status), ['ok', 'fail']);
+  assert.equal(d.next_step, 'first second');
 });

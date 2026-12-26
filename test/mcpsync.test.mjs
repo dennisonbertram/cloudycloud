@@ -78,7 +78,7 @@ test('rejects http and private hosts', () => {
 });
 
 test('rejects literal secrets in env and headers', () => {
-  const msg = /contains a secret value; run cloudy-cloud mcp add to store it as an Instabox secret instead/;
+  const msg = /contains a secret value; run cloudycloud mcp add to store it as an Instabox secret instead/;
   assert.match(reason('s', { command: 'npx', env: { GITHUB_TOKEN: 'abc' } }), msg);
   assert.match(reason('s', { command: 'npx', env: { MY_PASSWORD: 'abc' } }), msg);
   assert.match(reason('s', { command: 'npx', env: { OTHER: 'ghp_abcdefghijklmnop' } }), msg);

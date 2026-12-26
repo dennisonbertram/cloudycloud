@@ -167,9 +167,9 @@ export function defaultWorkerNote(env) {
   const proxyOnly = !['self-hosted', 'microsandbox', 'host', 'boat', 'e2b'].includes(env.CLOUDY_CLOUD_PROVIDER || 'instabox');
   const profile = [['codex'], ['codex-chatgpt'], ['pi-glm'], ['openrouter', ' (also pass model, an OpenRouter model id)']].find(([n]) => resolveProfile(n, 'x', env, { proxyOnly }).ok);
   const head = 'No Claude token is saved, so a cloud_agent call without a profile is refused.';
-  const step = proxyOnly && !env.INSTABOX_API_KEY ? 'run: cloudy-cloud setup'
+  const step = proxyOnly && !env.INSTABOX_API_KEY ? 'run: cloudycloud setup'
     : proxyOnly
-    ? 'run: cloudy-cloud setup --more (save OPENAI_API_KEY, PARTICLE_API_KEY or OPENROUTER_API_KEY as a proxy secret, or a Claude token).'
+    ? 'run: cloudycloud setup --more (save OPENAI_API_KEY, PARTICLE_API_KEY or OPENROUTER_API_KEY as a proxy secret, or a Claude token).'
     : `add OPENAI_API_KEY, PARTICLE_API_KEY or OPENROUTER_API_KEY (or a Claude token) to ~/.config/cloudy-cloud/env; the ${env.CLOUDY_CLOUD_PROVIDER} provider reads the value on this computer.`;
   return profile ? `${head}\nNext step: pass profile: ${profile[0]}${profile[1] ?? ''} on every cloud_agent call.`
     : `${head}\nNext step: ${step}`;

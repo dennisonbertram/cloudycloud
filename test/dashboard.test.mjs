@@ -194,7 +194,7 @@ test('401 explains the fix and never contains the token', async () => {
     for (const path of ['/', '/?t=wrong', '/api/state']) {
       const r = await get(port, path);
       assert.equal(r.status, 401);
-      assert.equal(r.body, 'This dashboard link is missing its access key, or it is from an earlier run.\nOpen the newest link that cloudy-cloud dashboard printed in your terminal, or run cloudy-cloud dashboard again.\n');
+      assert.equal(r.body, 'This dashboard link is missing its access key, or it is from an earlier run.\nOpen the newest link that cloudycloud dashboard printed in your terminal, or run cloudycloud dashboard again.\n');
       assert.ok(!r.body.includes(TOKEN));
       assert.equal(r.headers['content-type'], 'text/plain; charset=utf-8');
     }
@@ -941,8 +941,8 @@ test('demo has android and gpu boxes, and no linux demo box has a kind', () => {
 
 test('the page shows kind badges, shell and display command rows once each, hides display for omarchy and no-display providers, and has no link or token', () => {
   const html = readFileSync(new URL('../src/dashboard.html', import.meta.url), 'utf8');
-  assert.equal(html.split('cloudy-cloud shell ').length - 1, 1);
-  assert.equal(html.split('cloudy-cloud display ').length - 1, 1);
+  assert.equal(html.split('cloudycloud shell ').length - 1, 1);
+  assert.equal(html.split('cloudycloud display ').length - 1, 1);
   assert.match(html, /machineKind/);
   assert.match(html, /omarchy/);
   assert.match(html, /caps\.hasDisplay/);

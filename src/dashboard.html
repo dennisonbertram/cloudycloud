@@ -260,7 +260,7 @@
     <b>Cloudy Cloud</b>
   </div>
   <div class="summary" id="summary" aria-live="polite">Loading…</div>
-  <span class="tag" id="demo" title="Sample data from cloudy-cloud dashboard --demo" hidden>Demo</span>
+  <span class="tag" id="demo" title="Sample data from cloudycloud dashboard --demo" hidden>Demo</span>
   <div class="toggle" role="group" aria-label="View">
     <button id="v-list" aria-pressed="true">List</button>
     <button id="v-fleet" aria-pressed="false">Fleet</button>
@@ -302,7 +302,7 @@
   const copyIcon = () => svg('<g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></g>', '', '0 0 16 16');
   const okIcon = () => svg('<path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="1.8"/>', '', '0 0 16 16');
 
-  const openCmd = (id) => 'cloudy-cloud open ' + id + ' '; // the only place the open syntax lives (copied without <port>: a pasted <port> is a zsh redirect)
+  const openCmd = (id) => 'cloudycloud open ' + id + ' '; // the only place the open syntax lives (copied without <port>: a pasted <port> is a zsh redirect)
   const now = () => Date.now() + (S.skew || 0);
   const dur = (ms) => {
     ms = Math.max(0, ms); const s = Math.floor(ms / 1000);
@@ -393,7 +393,7 @@
       h('div', { class: 'l1' }, kids && h('span', { class: 'chev', 'aria-hidden': 'true', title: open ? 'Hide workers' : 'Show workers', text: open ? '▾' : '▸', onclick: (e) => { e.stopPropagation(); setOpen(b.id, !open); } }), dot(b.status), h('span', { class: 'title', text: titleOf(b) }), t && live('rel', t, 'rel', 'Time since last activity')),
       h('div', { class: 'l2' }, l2),
       ul && h('div', { class: 'l2 mono' }, ul, quietTag(b) && ' ', quietTag(b)),
-      b.waiting && h('div', { class: 'l3 err' }, h('b', { text: b.fatal ? 'Not working: ' : 'Waiting on a prompt: ' }), b.waiting, b.fatal ? ' · sign in again or check the plan, then restart it · ' : ' · ', h('code', { text: 'cloudy-cloud coordinator attach ' + (b.labels && b.labels.name || b.id) })),
+      b.waiting && h('div', { class: 'l3 err' }, h('b', { text: b.fatal ? 'Not working: ' : 'Waiting on a prompt: ' }), b.waiting, b.fatal ? ' · sign in again or check the plan, then restart it · ' : ' · ', h('code', { text: 'cloudycloud coordinator attach ' + (b.labels && b.labels.name || b.id) })),
       a && h('div', { class: 'l3' + (a.err ? ' err' : '') }, a.tool && h('b', { text: a.tool }), a.text));
     return el;
   }
@@ -449,7 +449,7 @@
   const openable = (b) => (b.status === 'running' || b.status === 'idle') && (b.machineState == null || b.machineState === 'running');
   const openApp = (b) => {
     if (!safeId(b.id) || b.capabilities?.hasPortForward === false) return null;
-    const e = prop('Open app', h('span', { class: 'mono', text: 'cloudy-cloud open ' + b.id + ' <port>' }), copyBtn(openCmd(b.id), 'open command')), v = e.querySelector('.pv');
+    const e = prop('Open app', h('span', { class: 'mono', text: 'cloudycloud open ' + b.id + ' <port>' }), copyBtn(openCmd(b.id), 'open command')), v = e.querySelector('.pv');
     e.classList.add('full'); v.classList.add('openapp');
     v.title = 'Private tunnel from 127.0.0.1:<port> on your computer to an app on this machine. Start the app in the background there first (nohup npm run dev &). Add --share for a private link that anyone with it can open.';
     return e;
@@ -461,7 +461,7 @@
     if (k === 'macos') { const p = { m2: 0.45, m2pro: 0.85, m4: 0.75, m4pro: 1.25 }[type]; return (p ? '$' + p.toFixed(2) + ' per hour for ' + type + ', with a 24-hour minimum lease ($' + (p * 24).toFixed(2) + ') that cannot be cut short.' : '$0.45 to $1.25 per hour by model, with a 24-hour minimum lease that cannot be cut short.') + stop; }
     return null;
   };
-  const shellCmd = (id) => 'cloudy-cloud shell ' + id, displayCmd = (id) => 'cloudy-cloud display ' + id; // the only places these syntaxes live
+  const shellCmd = (id) => 'cloudycloud shell ' + id, displayCmd = (id) => 'cloudycloud display ' + id; // the only places these syntaxes live
   const cliId = (b) => b.source === 'log' || !b.machine ? b.id : (b.provider ? b.provider + ':' + b.machine : b.machine); // use provider-qualified ids when a raw machine id can collide
   const shellRow = (b) => { if (!safeId(cliId(b))) return null; const e = prop('Shell', h('span', { class: 'mono', text: shellCmd(cliId(b)) }), copyBtn(shellCmd(cliId(b)), 'shell command')); e.classList.add('full'); e.querySelector('.pv').title = 'Opens a shell on this machine. Add -- <command> to run one command.'; return e; };
   // Display is a command to run, never a link: the link is a bearer token and only the command line makes one.
@@ -658,7 +658,7 @@
   }
 
   function terminalView(b) {
-    const cmd = 'cloudy-cloud coordinator attach ' + b.id, p = S.pane && S.pane.box === b.id ? S.pane : null;
+    const cmd = 'cloudycloud coordinator attach ' + b.id, p = S.pane && S.pane.box === b.id ? S.pane : null;
     const text = !p ? 'Loading…' : p.err || (p.lines.length ? p.lines.join('\n') : '(the terminal is empty)');
     return h('div', { class: 'term' }, h('div', { class: 'termnote' }, 'Read-only view of the tmux session.', safeId(b.id) && [' Attach with: ', h('code', { text: cmd }), copyBtn(cmd, 'attach command')]),
       h('pre', { class: 'mono tpre', tabindex: '0', 'aria-label': 'Terminal output', text }));
@@ -737,7 +737,7 @@
         wide(prop('Branch', b.branch && h('span', { class: 'branch' }, h('span', { text: b.branch }), copyBtn(b.branch, 'branch name')), b.branch && b.push && [' · ', pushView(b.push)], b.branch && b.push?.sha && copyBtn(b.push.sha, 'commit hash'))),
         canExpire(b) ? prop('Deletes', h('span', { title: deadlineTitle(b) }, live('until', b.deadline)))
           : gone && b.stoppedAt ? prop('Ended', h('span', { title: 'The machine is deleted when an agent ends' }, live('ago', b.stoppedAt)),
-            b.sessionEnded && [' · ', h('span', { title: 'The cloudy-cloud session that started this agent ended, so the agent was stopped', text: 'session closed' })]) : null,
+            b.sessionEnded && [' · ', h('span', { title: 'The cloudycloud session that started this agent ended, so the agent was stopped', text: 'session closed' })]) : null,
       ),
       openable(b) && h('div', { class: 'props cmds' }, openApp(b), kindRows(b)), usageBlock(b)); // no height cap on a phone: a capped, internally scrolling header hid these rows
     updateBadge(b);
@@ -854,7 +854,7 @@
   function banner() {
     const b = $('banner'), d = S.data;
     let node = null;
-    if (d && S.net === 'down') node = ['', h('span', {}, 'The dashboard server is not answering. Last update ' + clock(S.lastOk) + ', so the list below may be out of date. To restart it, run ', h('code', { text: 'cloudy-cloud dashboard' }), ' and open the new link it prints.')];
+    if (d && S.net === 'down') node = ['', h('span', {}, 'The dashboard server is not answering. Last update ' + clock(S.lastOk) + ', so the list below may be out of date. To restart it, run ', h('code', { text: 'cloudycloud dashboard' }), ' and open the new link it prints.')];
     else if (d && S.net === 'error') node = ['', h('span', {}, 'The dashboard server hit an error (last update ' + clock(S.lastOk) + ', trying again every 3 seconds): ', S.err)];
     else if (d && S.net === 'ok' && d.machines?.ok && d.machines.providerErrors?.length) node = ['warn', h('span', {}, h('b', { text: 'Some providers could not be listed. ' }), d.machines.providerErrors.map((e) => (e.provider || 'Provider') + ': ' + e.message).join(' · '), ' Other providers are still shown.')];
     else if (d && S.net === 'ok' && d.machines && !d.machines.ok) node = ['warn', h('span', {}, h('b', { text: 'Live machines unavailable. ' }), d.machines.message, d.boxes.length ? ' Session history below still works.' : '', h('span', { class: 'fix', text: 'Fix: ' + d.machines.fix }))];
@@ -878,9 +878,9 @@
       if (S.net === null) { put($('summary'), 'Loading…'); $('rail').replaceChildren(h('div', { class: 'sk' }), h('div', { class: 'sk' }), h('div', { class: 'sk' }), h('div', { class: 'sk' })); $('panel').replaceChildren(); }
       else {
         put($('summary'));
-        const full = S.net === 'auth' ? [h('h2', { tabindex: '-1', text: 'This link is from an earlier run' }), h('p', { text: 'The dashboard was restarted, and each start makes a new link. Open the newest link in your terminal, or start the dashboard again:' }), h('code', { text: 'cloudy-cloud dashboard' })]
+        const full = S.net === 'auth' ? [h('h2', { tabindex: '-1', text: 'This link is from an earlier run' }), h('p', { text: 'The dashboard was restarted, and each start makes a new link. Open the newest link in your terminal, or start the dashboard again:' }), h('code', { text: 'cloudycloud dashboard' })]
           : S.net === 'error' ? [h('h2', { tabindex: '-1', text: 'The dashboard server hit an error' }), h('p', { text: S.err }), h('p', { text: 'Trying again every 3 seconds.' })]
-          : [h('h2', { tabindex: '-1', text: 'The dashboard cannot reach its server' }), h('p', { text: 'Start it again from a terminal and open the new link it prints.' }), h('code', { text: 'cloudy-cloud dashboard' })];
+          : [h('h2', { tabindex: '-1', text: 'The dashboard cannot reach its server' }), h('p', { text: 'Start it again from a terminal and open the new link it prints.' }), h('code', { text: 'cloudycloud dashboard' })];
         const had = main.contains(document.activeElement);
         if (put(main, h('div', { class: 'state full' }, full)) && had) main.querySelector('h2').focus();
       }
@@ -896,8 +896,8 @@
       put($('summary'));
       const had = main.contains(document.activeElement);
       if (put(main, h('div', { class: 'state full' }, h('h2', { tabindex: '-1', text: 'No cloud boxes yet' }),
-        h('p', { text: d.machines.ok ? 'When you start a subagent from a cloudy-cloud session, it appears here with its messages.' : 'Nothing recorded in the session log yet, and live machines could not be listed (see the message above).' }),
-        h('code', { text: 'cloudy-cloud' }), h('p', { style: 'margin-top:12px;font-size:13px', text: 'Or look around first with sample data:' }), h('code', { text: 'cloudy-cloud dashboard --demo' }))) && had) main.querySelector('h2').focus();
+        h('p', { text: d.machines.ok ? 'When you start a subagent from a cloudycloud session, it appears here with its messages.' : 'Nothing recorded in the session log yet, and live machines could not be listed (see the message above).' }),
+        h('code', { text: 'cloudy-cloud' }), h('p', { style: 'margin-top:12px;font-size:13px', text: 'Or look around first with sample data:' }), h('code', { text: 'cloudycloud dashboard --demo' }))) && had) main.querySelector('h2').focus();
       return;
     }
     if (!boxes.some((b) => b.id === S.sel)) S.sel = groupsOf(roots)[0][1][0].id;

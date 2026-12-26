@@ -54,8 +54,8 @@ export function createProvider(env = process.env, deps = {}) {
   async function docker(args, opts = {}) {
     try { return await getSsh().run([q(bin), ...args.map(q)].join(' '), opts); } catch (e) {
       if (/Cannot connect to the (Docker|Podman) daemon|connect to podman/i.test(`${e.stderr ?? ''}${e.message}`))
-        throw fail('transient', `${runtime} is not running on ${host ?? 'the box'}. Check it with: cloudy-cloud doctor`);
-      if (local && e.exitCode === 127) throw new Error(`The docker CLI is missing in this coordinator's image. On your computer run: cloudy-cloud setup --provider self-hosted (it rebuilds the worker image), then cloudy-cloud coordinator image.`);
+        throw fail('transient', `${runtime} is not running on ${host ?? 'the box'}. Check it with: cloudycloud doctor`);
+      if (local && e.exitCode === 127) throw new Error(`The docker CLI is missing in this coordinator's image. On your computer run: cloudycloud setup --provider self-hosted (it rebuilds the worker image), then cloudycloud coordinator image.`);
       throw e;
     }
   }
@@ -135,7 +135,7 @@ export function createProvider(env = process.env, deps = {}) {
         } else {
           const have = await docker(['image', 'inspect', '--format', '{{index .Config.Labels "cloudy-cloud.image"}}', image])
             .then((r) => r.stdout.trim(), (e) => { if (e.exitCode !== undefined) return 'missing'; throw e; });
-          if (have !== VERSION) throw new Error(`The worker image on ${host} is version ${have} but cloudy-cloud is ${VERSION}. Run: cloudy-cloud setup --provider self-hosted`);
+          if (have !== VERSION) throw new Error(`The worker image on ${host} is version ${have} but cloudycloud is ${VERSION}. Run: cloudycloud setup --provider self-hosted`);
         }
 
         // A coordinator (and only a coordinator) gets the box's Docker socket, so it can start its workers as siblings. The socket's
@@ -144,7 +144,7 @@ export function createProvider(env = process.env, deps = {}) {
         if (role === 'coordinator') {
           if (!coordsOk) throw new Error(api.text.coordinatorRefusal);
           const gid = (await docker(['run', '--rm', '--entrypoint', 'stat', '-v', `${sock}:${SOCK_IN}`, img, '-c', '%g', SOCK_IN])).stdout.trim();
-          if (!/^\d+$/.test(gid)) throw new Error(`Could not read the group of the Docker socket ${sock} on ${host ?? 'the box'}. Run: cloudy-cloud doctor`);
+          if (!/^\d+$/.test(gid)) throw new Error(`Could not read the group of the Docker socket ${sock} on ${host ?? 'the box'}. Run: cloudycloud doctor`);
           socket = ['-v', `${sock}:${SOCK_IN}`, '--group-add', gid];
         }
 
@@ -243,7 +243,7 @@ export function createProvider(env = process.env, deps = {}) {
     // container IP, this works with Docker Desktop on a Mac, whose container network is not routable from the host.
     // ponytail: one ssh session per connection on the shared master (MaxSessions 10); fine for a browser on a dev server.
     async forwardPort(id, localRemote, { signal } = {}) {
-      if (local) throw new Error('cloudy-cloud open is not available from a coordinator; run it on your own computer.');
+      if (local) throw new Error('cloudycloud open is not available from a coordinator; run it on your own computer.');
       const [lport, remote = lport] = String(localRemote).split(':');
       if (!/^\d+$/.test(lport) || !/^\d+$/.test(remote)) throw new Error(`port must be a number or local:remote, not "${localRemote}"`);
       await api.connect(id);
@@ -308,15 +308,15 @@ export function createProvider(env = process.env, deps = {}) {
         const inner = [bin, 'ps', '--filter', `label=${PREFIX}purpose`].map(q).join(' ');
         return local ? inner : `ssh${sshOpts().map((o) => ` ${q(o)}`).join('')} ${q(host ?? '<CLOUDY_CLOUD_SSH_HOST>')} ${inner}`;
       })(),
-      noKeyFix: 'Set CLOUDY_CLOUD_SSH_HOST=user@host in ~/.config/cloudy-cloud/env or run: cloudy-cloud setup',
-      apiFix: `Check that ${host ?? 'the host'} is reachable: cloudy-cloud doctor`,
+      noKeyFix: 'No self-hosted machine is set.\nNext step: run cloudycloud setup --provider self-hosted, or put CLOUDY_CLOUD_SSH_HOST=user@host in ~/.config/cloudy-cloud/env.',
+      apiFix: `Check that ${host ?? 'the host'} is reachable: cloudycloud doctor`,
       hostLabel: local ? 'the Docker host' : String(host ?? '').split('@').pop(), // the full user@host is the key value, which the core scrubs
       // A coordinator's containers need the box's Docker socket, which gives them full control of Docker there: setup asks once.
-      ...(!coordsOk && { coordinatorRefusal: `Coordinators on ${host ?? 'your machine'} are not allowed yet: a coordinator starts its workers through the Docker socket on that machine, which gives it full control of Docker there. To allow it, run: cloudy-cloud setup --provider self-hosted and answer yes to the coordinators question. Until then start workers directly from your own session with cloud_agent.` }),
-      githubTokenHelp: 'Allow the GitHub token on your machine and save one with write access: run cloudy-cloud setup --provider self-hosted and answer yes to the GitHub token question.',
+      ...(!coordsOk && { coordinatorRefusal: `Coordinators on ${host ?? 'your machine'} are not allowed yet: a coordinator starts its workers through the Docker socket on that machine, which gives it full control of Docker there. To allow it, run: cloudycloud setup --provider self-hosted and answer yes to the coordinators question. Until then start workers directly from your own session with cloud_agent.` }),
+      githubTokenHelp: 'Allow the GitHub token on your machine and save one with write access: run cloudycloud setup --provider self-hosted and answer yes to the GitHub token question.',
     },
   };
-  function noDisplay() { return fail('display_unsupported', 'self-hosted machines have no desktop display. Use `cloudy-cloud shell`, or set CLOUDY_CLOUD_PROVIDER=instabox.'); }
+  function noDisplay() { return fail('display_unsupported', 'self-hosted machines have no desktop display. Use `cloudycloud shell`, or set CLOUDY_CLOUD_PROVIDER=instabox.'); }
   function sshOpts() {
     return [...(env.CLOUDY_CLOUD_SSH_KEY ? ['-i', env.CLOUDY_CLOUD_SSH_KEY] : []), ...(env.CLOUDY_CLOUD_SSH_PORT ? ['-p', env.CLOUDY_CLOUD_SSH_PORT] : [])];
   }

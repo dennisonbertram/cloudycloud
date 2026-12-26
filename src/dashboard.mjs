@@ -296,7 +296,7 @@ export function createHandler({ token, getState, html, streamsDir: sdir = stream
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'Read-only\n');
     const url = new URL(req.url, 'http://localhost');
     const given = url.searchParams.get('t') ?? '';
-    if (!eq(given, token)) return send(401, 'This dashboard link is missing its access key, or it is from an earlier run.\nOpen the newest link that cloudy-cloud dashboard printed in your terminal, or run cloudy-cloud dashboard again.\n');
+    if (!eq(given, token)) return send(401, 'This dashboard link is missing its access key, or it is from an earlier run.\nOpen the newest link that cloudycloud dashboard printed in your terminal, or run cloudycloud dashboard again.\n');
     if (url.pathname === '/') {
       let page;
       try { page = typeof html === 'function' ? html() : html; } catch (e) { return send(500, 'Could not read the dashboard page: ' + redact(e.message) + '\n'); }
@@ -523,6 +523,8 @@ export function listen(handler, port = DEFAULT_PORT) {
 export const openBrowser = (url) => execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {}).on('error', () => {});
 
 export async function main(argv = process.argv.slice(2)) {
+  const bad = argv.find((a, i) => !['--prune', '--demo', '--no-open', '--port'].includes(a) && argv[i - 1] !== '--port');
+  if (bad) { console.error(`cloudycloud dashboard: unknown option ${bad}\nNext step: cloudycloud dashboard --help`); process.exit(2); }
   if (argv.includes('--prune')) { // delete stored agent streams older than 30 days, then the oldest until the folder is under 1 GB
     const dir = streamsDir(), r = pruneStreams(dir);
     console.log(`Pruned ${dir}: removed ${r.removed} file${r.removed === 1 ? '' : 's'} (${Math.round(r.freed / 1024)} KB).`);
@@ -531,7 +533,7 @@ export async function main(argv = process.argv.slice(2)) {
   const demo = argv.includes('--demo');
   const pi = argv.indexOf('--port');
   const port = pi >= 0 ? Number(argv[pi + 1]) : DEFAULT_PORT;
-  if (pi >= 0 && !(port >= 0 && port < 65536)) { console.error('cloudy-cloud dashboard: --port needs a number from 0 to 65535'); process.exit(1); }
+  if (pi >= 0 && !(Number.isInteger(port) && port >= 0 && port < 65536)) { console.error('cloudycloud dashboard: --port needs a number from 0 to 65535'); process.exit(2); }
   const env = loadEnv();
   const token = randomBytes(18).toString('base64url');
   // one provider and one reader per process; consented MCP token values are read at each use, so values added later are covered

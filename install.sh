@@ -447,6 +447,7 @@ check_proxy_secrets() { # optional $1: the Instabox key
   return $rc
 }
 
+MSB_DOCS=https://github.com/dennisonbertram/cloudycloud#run-on-this-computer-with-microsandbox-experimental
 # check_setup: setup --check-only. Runs every check without asking or changing anything, and ends with a verdict.
 # Exit status is 1 when something needs fixing; warnings (a check that could not run) do not fail it.
 check_setup_provider() {
@@ -473,8 +474,8 @@ check_setup_provider() {
         ok "The worker image cloudy-cloud-worker:$v is loaded"
       else
         bad "The worker image cloudy-cloud-worker:${v:-?} is not loaded"; fails=1
-        hint "Build and load it (needs Docker); see \"Run on this computer"
-        hint "with microsandbox\" in the README."
+        hint "Build and load it (needs Docker):"
+        hint "$MSB_DOCS"
       fi
     fi
   elif [ "$provider" = boat ]; then
@@ -497,7 +498,7 @@ check_setup_provider() {
       hint "CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX=yes to $(cfg)."
     else ok "Credential values are allowed on boat sandboxes"; fi
   elif [ "$provider" = host ]; then
-    if [ -n "$(eff CLOUDY_CLOUD_HOSTS)" ]; then ok "Your hosts are registered" "see if they are online: cloudycloud host list"
+    if [ -n "$(eff CLOUDY_CLOUD_HOSTS)" ]; then ok "Your hosts are registered" "see if they are online: cloudycloud host ls"
     else bad "No host is registered"; fails=1; hint "On the computer that runs the sandboxes: cloudycloud host start"; fi
   elif [ "$provider" = self-hosted ]; then
     host=$(eff CLOUDY_CLOUD_SSH_HOST)
@@ -552,7 +553,7 @@ check_setup_provider() {
     for n in OPENAI_API_KEY PARTICLE_API_KEY OPENROUTER_API_KEY; do [ -n "$(eff $n)" ] && any=1; done
     if agents_has claude; then
       if [ -n "$cname" ]; then ok "A Claude credential is saved" "the value stays on this computer"
-      else bad "No Claude token is saved, so subagents cannot sign in"; fails=1
+      else bad "No Claude token is saved, so cloud agents cannot sign in"; fails=1
         hint "Add CLAUDE_CODE_OAUTH_TOKEN=<your Claude token> to $(cfg);"
         hint "it is put only into requests to api.anthropic.com."
       fi
@@ -568,7 +569,7 @@ check_setup_provider() {
     for n in OPENAI_API_KEY PARTICLE_API_KEY OPENROUTER_API_KEY; do [ -n "$(eff $n)" ] && any=1; done
     if agents_has claude; then
       if [ -n "$cname" ]; then ok "A Claude credential is saved" "the value is written onto each sandbox"
-      else bad "No Claude token is saved, so subagents cannot sign in"; fails=1
+      else bad "No Claude token is saved, so cloud agents cannot sign in"; fails=1
         hint "Add CLAUDE_CODE_OAUTH_TOKEN=<your Claude token> to $(cfg)."
       fi
     elif [ -n "$cname" ] || [ -n "$any" ]; then ok "A worker credential is saved" "the value is written onto each sandbox"
@@ -621,7 +622,7 @@ check_setup_provider() {
     # e2b and self-hosted write the credential VALUE onto the box, so a proxy-secret name alone does not count there.
     if [ -z "$name" ] && { [ -n "$(eff $n)" ] || { [ "$provider" = instabox ] && is_proxied $n; }; }; then name=$n; [ -z "$(eff $n)" ] || lit=1; fi
   done
-  if [ -z "$name" ]; then bad "No Claude token is saved, so subagents cannot sign in"; fails=1; setupfix=1
+  if [ -z "$name" ]; then bad "No Claude token is saved, so cloud agents cannot sign in"; fails=1; setupfix=1
   elif [ "$provider" != self-hosted ] && [ "$provider" != e2b ] && [ -n "$lit" ] && ! is_proxied "$name"; then
     bad "$name is a plain value, not a proxy secret"; fails=1; setupfix=1
     hint "Instabox refuses to copy a real key to a machine."
@@ -631,7 +632,7 @@ check_setup_provider() {
   step 4 "GitHub token, secrets and coordinators"
   if [ "$provider" = microsandbox ] || [ "$provider" = host ]; then
     if [ -z "$(eff GH_TOKEN)" ]; then
-      bad "GH_TOKEN is not saved, so subagents cannot push"; fails=1
+      bad "GH_TOKEN is not saved, so cloud agents cannot push"; fails=1
       hint "Add GH_TOKEN=<a token with write access> to $(cfg);"
       hint "it is put only into requests to github.com."
     else ok "GH_TOKEN is saved" "the value stays on this computer"; fi
@@ -663,10 +664,10 @@ check_setup_provider() {
       esac
     else ok "No egress allow list is set" "workers get microsandbox's default network policy"; fi
   elif [ "$provider" = boat ]; then
-    if [ -z "$(eff GH_TOKEN)" ]; then bad "GH_TOKEN is not saved, so subagents cannot push"; fails=1
+    if [ -z "$(eff GH_TOKEN)" ]; then bad "GH_TOKEN is not saved, so cloud agents cannot push"; fails=1
       hint "Add GH_TOKEN=<a token with write access> to $(cfg)."
     elif [ "$(eff CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX)" != yes ]; then
-      bad "GH_TOKEN is not allowed on boat sandboxes, so subagents cannot push"; fails=1
+      bad "GH_TOKEN is not allowed on boat sandboxes, so cloud agents cannot push"; fails=1
       hint "Add CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX=yes to $(cfg)."
     else ok "GH_TOKEN is saved and allowed on boat sandboxes"; fi
     # boat has no egress policy, so a configured allow list is a refusal, not a warning: the runtime
@@ -694,13 +695,13 @@ check_setup_provider() {
       esac
     fi
   elif [ "$provider" = self-hosted ]; then
-    if [ -z "$(eff GH_TOKEN)" ]; then bad "GH_TOKEN is not saved, so subagents cannot push"; fails=1; setupfix=1
+    if [ -z "$(eff GH_TOKEN)" ]; then bad "GH_TOKEN is not saved, so cloud agents cannot push"; fails=1; setupfix=1
     elif [ "$(eff CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX)" != yes ]; then
-      bad "GH_TOKEN is not allowed on your own machine, so subagents cannot push"; fails=1; setupfix=1
+      bad "GH_TOKEN is not allowed on your own machine, so cloud agents cannot push"; fails=1; setupfix=1
       hint "Set CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX=yes to allow it"
     else ok "GH_TOKEN is saved and allowed on your own machine"; fi
   elif [ "$provider" = e2b ]; then
-    if [ -z "$(eff GH_TOKEN)" ]; then bad "GH_TOKEN is not saved, so subagents cannot push"; fails=1; setupfix=1
+    if [ -z "$(eff GH_TOKEN)" ]; then bad "GH_TOKEN is not saved, so cloud agents cannot push"; fails=1; setupfix=1
       hint "Add GH_TOKEN=<a token with write access> to $(cfg);"
       if [ "$(eff CLOUDY_CLOUD_E2B_KEYS_AT_PROXY)" = yes ]; then hint "E2B's network proxy adds it to GitHub requests."
       else hint "it is written into each sandbox you consented to."; fi
@@ -713,8 +714,9 @@ check_setup_provider() {
     state=$(gh_secret_state "$key")
     case $state in
       yes) ok "GH_TOKEN is stored in Instabox" ;;
-      no) bad "GH_TOKEN is not stored in Instabox, so subagents cannot push"; fails=1; setupfix=1 ;;
-      *) warn "Could not confirm GH_TOKEN" "check with: npx --yes instabox@latest secrets ls" ;;
+      no) bad "GH_TOKEN is not stored in Instabox, so cloud agents cannot push"; fails=1; setupfix=1 ;;
+      *) if [ -z "$(eff INSTABOX_API_KEY)" ]; then warn "GH_TOKEN was not checked" "that needs the Instabox key"
+        else warn "Could not confirm GH_TOKEN" "check with: npx --yes instabox@latest secrets ls"; fi ;;
     esac
     if [ -n "$(eff CLOUDY_CLOUD_COORDINATOR_SNAPSHOT)" ]; then ok "Coordinator image is saved"
     elif coordinators_offered; then hint "No coordinator image is set up (optional)."; coord_hint=1; fi
@@ -734,7 +736,10 @@ check_setup_provider() {
   fi
   echo
   if [ "$fails" = 0 ]; then ok "Check passed: nothing needs fixing"
-  else bad "Check failed: fix the items above" "$([ -n "$setupfix" ] && printf 'run %s%s%s' "$(rerun_cmd)" "${more:+ --more}" "$prov")"; fi
+  else
+    [ "$provider" != instabox ] || hint "cloudycloud exec needs only the Instabox key. Agents need every item."
+    bad "Check failed: fix the items above" "$([ -n "$setupfix" ] && printf 'run %s%s%s' "$(rerun_cmd)" "${more:+ --more}" "$prov")"
+  fi
   [ -z "$coord_hint" ] || [ "$fails" != 0 ] || hint "Run: $(rerun_cmd) --more"
   return "$fails"
 }
@@ -804,7 +809,7 @@ check_prereqs() {
 }
 
 warn_shell_env() {
-  [ -z "${!1:-}" ] || warn "$1 is also set in your shell" "cloudy-cloud uses the shell value, not the saved one"
+  [ -z "${!1:-}" ] || warn "$1 is also set in your shell" "cloudycloud uses the shell value, not the saved one"
 }
 
 # from_npm ROOT: true when this copy was installed by npm or npx (it sits inside node_modules) instead of cloned.
@@ -820,11 +825,11 @@ install_global() {
     case $target in
       */node_modules/cloudycloud/*) ;;
       *)
-        ask "An older cloudy-cloud command is already installed" "$bin points to $target" \
+        ask "An older cloudycloud command is already installed" "$bin points to $target" \
           "It comes from the old package name cloudy-cloud, or from npm link on a git clone." \
           "npm cannot install over it. Replacing it removes only that link and package."
         if yn "Replace it (npm rm -g cloudy-cloud, then npm install -g cloudycloud)?"; then
-          spin_start "Replacing the old cloudy-cloud command"
+          spin_start "Replacing the old cloudycloud command"
           [ -e "$bin" ] || rm -f "$bin" # a link to a package that is gone: npm rm would not remove it
           out=$(npm rm -g cloudy-cloud 2>&1 >/dev/null); rc=$?
           [ "$rc" -ne 0 ] || { out=$(npm install -g cloudycloud 2>&1 >/dev/null); rc=$?; }
@@ -846,13 +851,13 @@ install_global() {
 install_global_done() {
   local line
   if [ "$1" -eq 0 ]; then
-    ok "Installed the cloudy-cloud command"
+    ok "Installed the cloudycloud command"
     command -v cloudy-cloud >/dev/null ||
       warn "Add this to your shell profile" "export PATH=\"$(npm prefix -g)/bin:\$PATH\""
     return
   fi
   line=$(printf '%s\n' "$2" | grep -v 'npm error code\|A complete log\|^npm error *$' | grep -m1 '[[:alnum:]]')
-  bad "npm could not install the cloudy-cloud command" "${line#npm error }"
+  bad "npm could not install the cloudycloud command" "${line#npm error }"
   hint "To fix it yourself, run: $3"
   hint "If that fails, check what is at $(npm prefix -g 2>/dev/null)/bin/cloudy-cloud, move it away yourself, then run: npm install -g cloudycloud"
   warn "Continuing without it. Run it with npx cloudycloud"
@@ -887,22 +892,22 @@ link_command() { # link_command ROOT
     cur=$(path_cloudy_cloud "$root")
     if [ -n "$cur" ]; then
       if ! is_npm_global_copy "$cur"; then
-        if yn "cloudy-cloud on your PATH runs from $(dirname "$(real_path "$cur")" | sed 's|/bin$||'). Replace it with the npm global install?"; then
+        if yn "cloudycloud on your PATH runs from $(dirname "$(real_path "$cur")" | sed 's|/bin$||'). Replace it with the npm global install?"; then
           install_global
           cur=$(path_cloudy_cloud "$root")
           if [ -n "$cur" ] && ! is_npm_global_copy "$cur"; then
-            warn "cloudy-cloud on your PATH is still the old copy" "$cur"
+            warn "cloudycloud on your PATH is still the old copy" "$cur"
             hint "Remove it ($cur), or put $(npm prefix -g 2>/dev/null)/bin first on your PATH"
           fi
         else
           warn "Left it in place. Replace it later: npm install -g cloudycloud"
         fi
       else
-        ok "cloudy-cloud is already on your PATH" "$cur"
+        ok "cloudycloud is already on your PATH" "$cur"
       fi
       return
     fi
-    if yn_yes "Install the cloudy-cloud command globally (npm install -g cloudycloud)?"; then
+    if yn_yes "Install the cloudycloud command globally (npm install -g cloudycloud)?"; then
       install_global
     else
       warn "Skipped. Run it with npx cloudycloud, or install later: npm install -g cloudycloud"
@@ -920,19 +925,19 @@ link_command() { # link_command ROOT
   [ -L "$oldpkg" ] && rm -f "$oldpkg"
   if [ -z "$cur" ]; then
     (cd "$root" && npm link >/dev/null) || { bad "npm link failed" >&2; exit 1; }
-    ok "Linked the cloudy-cloud command"
+    ok "Linked the cloudycloud command"
     command -v cloudy-cloud >/dev/null ||
       warn "Add this to your shell profile" "export PATH=\"$(npm prefix -g)/bin:\$PATH\""
     return
   fi
   other=$(node -e 'console.log(require("fs").realpathSync(process.argv[1]))' "$cur")
   if [ "$other" = "$root/bin/cloudy-cloud" ]; then
-    ok "cloudy-cloud already runs from this folder"
+    ok "cloudycloud already runs from this folder"
   else
     other=${other%/bin/cloudy-cloud}
-    if yn "cloudy-cloud on your PATH runs from $other. Point it at this folder instead?"; then
+    if yn "cloudycloud on your PATH runs from $other. Point it at this folder instead?"; then
       (cd "$root" && npm link >/dev/null) || { bad "npm link failed" >&2; exit 1; }
-      ok "Linked the cloudy-cloud command to this folder"
+      ok "Linked the cloudycloud command to this folder"
     fi
   fi
 }
@@ -945,7 +950,7 @@ LOCAL_ACCOUNT=""
 
 # rerun_cmd: the command that runs setup again.
 rerun_cmd() {
-  if command -v cloudy-cloud >/dev/null 2>&1; then printf 'cloudy-cloud setup'
+  if command -v cloudy-cloud >/dev/null 2>&1; then printf 'cloudycloud setup'
   elif from_npm "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; then printf 'npx cloudycloud setup'
   else printf './install.sh'; fi
 }
@@ -1008,7 +1013,7 @@ parse_boat() {
   PARSED=""
   raw=$(clean_paste "$1")
   if [[ $raw =~ (boat|box)_[A-Za-z0-9_-]{8,} ]]; then PARSED=${BASH_REMATCH[0]}; return 0; fi
-  bad "That does not look like a Boat API key." "It should start with boat_. Create one at https://boat.dev (Settings -> API keys), or run: boat api-key create cloudy-cloud --preset ci"
+  bad "That does not look like a Boat API key." "It should start with boat_. Create one at https://boat.dev (Settings -> API keys), or run: boat api-key create cloudycloud --preset ci"
   hint "The dashboard shows a key only once, when you create it. If you lost it, create a new one."
   return 1
 }
@@ -1222,7 +1227,7 @@ setup_boat() {
   fi
   while [ "$tries" -lt 3 ]; do
     drain_tty
-    ask "Boat API key" "Create one at https://boat.dev (Settings -> API keys), or run: boat api-key create cloudy-cloud --preset ci" "It starts with boat_."
+    ask "Boat API key" "Create one at https://boat.dev (Settings -> API keys), or run: boat api-key create cloudycloud --preset ci" "It starts with boat_."
     ask_line "Paste it (nothing shows as you paste${saved:+; Enter keeps the saved key}):"
     read_secret key
     if [ -z "$key" ]; then
@@ -1284,12 +1289,12 @@ setup_github_boat() {
     yn "Replace it?" || return 0
   fi
   drain_tty
-  ask "GitHub token" "Subagents push their branches with it. Boat has no proxy secrets," \
+  ask "GitHub token" "Cloud agents push their branches with it. Boat has no proxy secrets," \
     "so the value is written onto each worker sandbox (the consent above covers it)." \
     "Create a fine-grained token at https://github.com/settings/personal-access-tokens/new" \
     "Repository access: only the repos you will use with cloudy-cloud." "Permissions: Contents, Pull requests and Workflows read and write; Actions read." \
-    "(Workflows lets a subagent push .github/workflows; Actions lets it see CI.)" \
-    "Nothing shows as you paste. Enter skips — subagents cannot push without it."
+    "(Workflows lets a cloud agent push .github/workflows; Actions lets it see CI.)" \
+    "Nothing shows as you paste. Enter skips — cloud agents cannot push without it."
   ask_line "Paste it:"
   read_secret key
   key=$(clean_paste "$key")
@@ -1383,7 +1388,7 @@ setup_gh_on_box() {
     yn "Replace it?" || return 0
   fi
   drain_tty
-  ask "GitHub token" "Subagents push their branches with it. It is written into each E2B sandbox," \
+  ask "GitHub token" "Cloud agents push their branches with it. It is written into each E2B sandbox," \
     "which you allowed above. Create a fine-grained token at" \
     "https://github.com/settings/personal-access-tokens/new" \
     "Repository access: only the repos you will use with cloudy-cloud." \
@@ -1391,7 +1396,7 @@ setup_gh_on_box() {
   ask_line "Paste it (nothing shows as you paste; Enter to skip):"
   read_secret key
   if [ -z "$key" ]; then
-    warn "Skipped GH_TOKEN; subagents cannot push without it." "run $(rerun_cmd) again to add it"
+    warn "Skipped GH_TOKEN; cloud agents cannot push without it." "run $(rerun_cmd) again to add it"
     GH_RESULT="not saved"; return
   fi
   key=$(clean_paste "$key")
@@ -1418,7 +1423,7 @@ setup_claude() {
     fi
     yn "Replace it?" || return 0
   elif [ -n "$(get_saved ANTHROPIC_API_KEY)" ] || { [ "${PROVIDER:-}" = instabox ] && is_proxied ANTHROPIC_API_KEY; }; then
-    warn "Subagents use a saved ANTHROPIC_API_KEY" "billed per use"
+    warn "Cloud agents use a saved ANTHROPIC_API_KEY" "billed per use"
     yn "Replace it with a setup-token?" || return 0
   elif [ "${PROVIDER:-}" = instabox ] && secret_named CLAUDE_CODE_OAUTH_TOKEN; then
     ok "Your Instabox workspace already has a Claude token"
@@ -1428,8 +1433,8 @@ setup_claude() {
         saved=$(get_saved CLOUDY_CLOUD_PROXY_SECRETS)
         write_env CLOUDY_CLOUD_PROXY_SECRETS "${saved:+$saved,}CLAUDE_CODE_OAUTH_TOKEN" || { bad "Could not write $(cfg)." >&2; exit 1; }
         STATUS_CLAUDE="OK (stored in Instabox)"
-        hint "Setup cannot read it to test it. If subagents report a rejected sign-in, run $(rerun_cmd) and replace it."
-      else warn "That token is not allowed to reach api.anthropic.com, so subagents cannot use it" "run $(rerun_cmd) again to replace it"; fi
+        hint "Setup cannot read it to test it. If cloud agents report a rejected sign-in, run $(rerun_cmd) and replace it."
+      else warn "That token is not allowed to reach api.anthropic.com, so cloud agents cannot use it" "run $(rerun_cmd) again to replace it"; fi
       return 0
     fi
   fi
@@ -1437,7 +1442,7 @@ setup_claude() {
     drain_tty
     if [ "$EXPRESS" = 1 ] && [ "$auto" = 1 ]; then :
     elif [ "$auto" = 1 ]; then
-      ask "Claude token for subagents" "Press Enter to sign in now (a browser opens), or paste a token." "Subagents use the account you sign in with. Your own claude login is not changed."
+      ask "Claude token for cloud agents" "Press Enter to sign in now (a browser opens), or paste a token." "Cloud agents use the account you sign in with. Your own claude login is not changed."
       ask_line "Enter, or paste a token (nothing shows as you paste):"
     else
       ask_line "Paste the token (starts with sk-ant-oat01-; nothing shows as you paste${saved:+; Enter keeps the saved token}):"
@@ -1479,7 +1484,7 @@ setup_claude() {
     if [ -n "$acct" ]; then write_env CLOUDY_CLOUD_TOKEN_ACCOUNT "$acct"; else del_env CLOUDY_CLOUD_TOKEN_ACCOUNT; fi
     STATUS_CLAUDE="OK ($(mask sk-ant-oat01- "$key")${acct:+, $acct})"
     ok "Saved the Claude token" "$(mask sk-ant-oat01- "$key")"
-    hint "Subagents use the Claude account the token was made with${acct:+ ($acct)}."
+    hint "Cloud agents use the Claude account the token was made with${acct:+ ($acct)}."
     return
   done
   if [ -n "$saved" ]; then STATUS_CLAUDE="OK ($(mask sk-ant-oat01- "$saved"), unchanged)"; warn "Stopped the Claude step after 3 tries. Your saved token is unchanged. Run $(rerun_cmd) again to retry."
@@ -1638,8 +1643,8 @@ open_url() { # opens a page when there is a browser; the caller has printed the 
 # setup_github_gh: offers the GitHub CLI's own sign-in as GH_TOKEN. Succeeds only when Instabox confirms the secret.
 setup_github_gh() {
   gh_signed_in || return 1
-  [ "$EXPRESS" = 1 ] || ask "GitHub access" "Subagents push their branches with a GitHub token. Instabox stores it;" "subagent machines only see a placeholder." \
-    "You are signed in to the GitHub CLI (gh), so setup can use that sign-in now." "It lets subagents reach every repo you can. To limit them to chosen repos," "answer n and create a token for those repos instead."
+  [ "$EXPRESS" = 1 ] || ask "GitHub access" "Cloud agents push their branches with a GitHub token. Instabox stores it;" "agent machines only see a placeholder." \
+    "You are signed in to the GitHub CLI (gh), so setup can use that sign-in now." "It lets cloud agents reach every repo you can. To limit them to chosen repos," "answer n and create a token for those repos instead."
   [ "$EXPRESS" = 1 ] || yn "Use your gh sign-in?" || return 1
   ibx_signin || return 1
   gh_token | tr -d '\r\n' | set_gh_token >/dev/null || { warn "Could not store the gh sign-in, so create a token instead"; return 1; }
@@ -1647,7 +1652,7 @@ setup_github_gh() {
   GH_RESULT="OK (GH_TOKEN stored in Instabox)"; ok "GitHub access is stored" "from your gh sign-in"
   case $(env -u GH_TOKEN -u GITHUB_TOKEN gh api -i user 2>/dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:') in
     ''|*workflow*) ;;
-    *) warn "Subagents cannot push changes to .github/workflows with this sign-in" "to allow it, run env -u GH_TOKEN -u GITHUB_TOKEN gh auth refresh -h github.com -s workflow, then $(rerun_cmd) and replace the token" ;;
+    *) warn "Cloud agents cannot push changes to .github/workflows with this sign-in" "to allow it, run env -u GH_TOKEN -u GITHUB_TOKEN gh auth refresh -h github.com -s workflow, then $(rerun_cmd) and replace the token" ;;
   esac
 }
 setup_github() {
@@ -1666,10 +1671,10 @@ setup_github() {
   fi
   if [ "$state" = named ]; then
     warn "Your Instabox workspace has a GH_TOKEN that is not allowed to reach both github.com and api.github.com"
-    yn "Replace it?" || { GH_RESULT="not confirmed"; hint "Kept it. Subagents may not be able to push."; return 0; }
+    yn "Replace it?" || { GH_RESULT="not confirmed"; hint "Kept it. Cloud agents may not be able to push."; return 0; }
   fi
   if setup_github_gh; then return; fi
-  ask "GitHub token" "Subagents push their branches with it. Instabox stores it;" "subagent machines only see a placeholder." \
+  ask "GitHub token" "Cloud agents push their branches with it. Instabox stores it;" "agent machines only see a placeholder." \
     "GitHub's token page opens with the permissions filled in. Choose the repos" "you will use, click Generate token, then copy it and paste it below." \
     "Nothing shows as you paste. If no page opens, use this link:"
   printf '    %s\n' "$GH_FORM"
@@ -1733,7 +1738,7 @@ choose_provider() {
   esac
   case $def in self-hosted) d2=" (saved, Enter keeps it)"; defnum=2 ;; boat) d3=" (saved, Enter keeps it)"; defnum=3 ;; e2b) d4=" (saved, Enter keeps it)"; defnum=4 ;; *) d1=" (default)" ;; esac
   drain_tty
-  ask "Where should subagents run?" "1  Instabox cloud$d1" "2  your own machine over SSH (a Mac or Linux box you control)$d2" "3  boat.dev cloud (a persistent Ubuntu VM)$d3" "4  E2B cloud (a Firecracker microVM)$d4"
+  ask "Where should cloud agents run?" "1  Instabox cloud$d1" "2  your own machine over SSH (a Mac or Linux box you control)$d2" "3  boat.dev cloud (a persistent Ubuntu VM)$d3" "4  E2B cloud (a Firecracker microVM)$d4"
   ask_line "Type 1, 2, 3 or 4 (Enter for $defnum):"
   IFS= read -r a </dev/tty || a=""
   case $a in 1) PROVIDER=instabox ;; 2) PROVIDER=self-hosted ;; 3) PROVIDER=boat ;; 4) PROVIDER=e2b ;; *) PROVIDER=$def ;; esac
@@ -1841,7 +1846,7 @@ list_hint() {
   hint "$cc providers add $1"
 }
 
-usage() { echo "usage: install.sh [--more] [--provider instabox|self-hosted|microsandbox|boat|e2b] [--default-profile NAME] [--check-only]" >&2; }
+usage() { echo "Usage: cloudycloud setup [--more] [--provider instabox|self-hosted|microsandbox|host|boat|e2b] [--default-profile NAME] [--check-only]" >&2; }
 
 # offer_always_on ROOT: cloud agents in plain `claude`, `codex`, `opencode`, `pi` and `omp` sessions, so nobody has to remember a separate command.
 ALWAYS_ON=0
@@ -1882,11 +1887,11 @@ offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER ROOT
     ibx_env npx --yes --package instabox@latest -- sh -c 'command -v instabox' >"$PREFETCH_FILE" 2>/dev/null </dev/null & PREFETCH_PID=$!
   fi
   local gh="create a token on a page that opens filled in, then paste it here"
-  ! gh_signed_in || gh="use your gh sign-in, so subagents can reach every repo you can"
+  ! gh_signed_in || gh="use your gh sign-in, so cloud agents can reach every repo you can"
   ask "Setup will do this now" \
     "1. Install the cloudycloud command and its Claude Code skills" \
     "2. Instabox: sign in with your browser and save a key" \
-    "3. Claude: sign in with your browser to make a token for subagents" \
+    "3. Claude: sign in with your browser to make a token for cloud agents" \
     "4. GitHub: $gh" \
     "5. Turn on cloud agents in every session (undo: cloudycloud off) of:" "   $(PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin" node "$3/src/always-on.mjs" found)" \
     "Answer n to choose each step yourself."
@@ -1923,7 +1928,7 @@ main() {
     fi
     ok "Your jobs run on your own hosts" "they have their own commands"
     hint "On the computer that runs the sandboxes: cloudycloud host start"
-    hint "Here: cloudycloud host list, cloudycloud host keys"
+    hint "Here: cloudycloud host ls, cloudycloud host keys"
     exit 0
   fi
   if [ "$check_only" = 0 ] && [ "${provider_arg:-${CLOUDY_CLOUD_PROVIDER:-$saved_provider}}" = microsandbox ]; then
@@ -1933,13 +1938,25 @@ main() {
     ok "The provider is microsandbox" "setup does not configure it"
     hint "Keys stay on this computer in the env file:"
     hint "$(cfg)"
-    hint "See \"Run on this computer with microsandbox\" in the README."
+    hint "How to set it up: $MSB_DOCS"
     hint "Check that setup: $(rerun_cmd) --check-only"
     exit 0
   fi
   if [ "$check_only" = 0 ] && [ ! -t 0 ]; then
-    case $0 in */node_modules/*) echo "Setup asks for keys, so run it in a terminal: cloudy-cloud setup" ;;
-      *) echo "install.sh asks for keys, so run it in a terminal: ./install.sh" ;; esac; exit 1
+    local again; again=$(rerun_cmd); [ "$again" != ./install.sh ] || again="$root/install.sh"
+    local how="It asks for each key it needs."
+    [ "${provider_arg:-${saved_provider:-instabox}}" != instabox ] || how="It opens your browser to sign in to Instabox (https://instabox.sh, which runs the cloud machines) and to Claude, creates the keys, and uses your GitHub CLI sign-in (gh auth login) for GitHub."
+    [ -z "$provider_arg" ] || again="$again --provider $provider_arg"
+    local check="$again --check-only"
+    [ "$more" != 1 ] || again="$again --more"
+    [ -z "$default_profile_arg" ] || again="$again --default-profile $default_profile_arg"
+    cat >&2 <<EOT
+Setup signs in and saves keys, so a person has to run it in a terminal: $again
+Nothing was changed.
+Next step: to see what is missing, run: $check
+Tell the user: run $again in your own terminal. $how
+EOT
+    exit 1
   fi
   if [ -n "$default_profile_arg" ] && [ "$check_only" = 0 ]; then
     write_env CLOUDY_CLOUD_DEFAULT_PROFILE "$default_profile_arg" || { bad "Could not update $(cfg)." >&2; exit 1; }
@@ -1950,7 +1967,8 @@ main() {
   if [ "$check_only" = 1 ]; then
     AGENTS=$(eff CLOUDY_CLOUD_AGENTS); [ -n "$AGENTS" ] || AGENTS=claude
     tools_out=$(check_prereqs) || PREREQ_FAIL=1
-    [ -z "$tools_out" ] || { step 1 Tools; printf '%s\n' "$tools_out"; }
+    step 1 Tools
+    if [ -n "$tools_out" ]; then printf '%s\n' "$tools_out"; else ok "git, node, npm and curl are installed"; fi
     check_setup; exit $?
   fi
   step 1 Tools
@@ -2068,13 +2086,13 @@ main() {
   if from_npm "$root"; then
     hint "To update, run: npm install -g cloudycloud@latest"
   else
-    hint "cloudy-cloud runs from $root"
+    hint "cloudycloud runs from $root"
     hint "It is on branch $branch at $sha."
     hint "To update, run this in that folder: git pull && npm install"
   fi
   local prov=""; case $PROVIDER in self-hosted|boat|e2b) prov=" --provider $PROVIDER" ;; esac
   hint "To change a key later, run: $(rerun_cmd)$prov"
-  hint "Restart any open cloudy-cloud session to use the new keys."
+  hint "Restart any open cloudycloud session to use the new keys."
   list_hint "$PROVIDER"
   fi
   if [ -n "$INCOMPLETE" ]; then
@@ -2090,12 +2108,12 @@ main() {
   box_text "In a repo with a github.com origin, run:"
   host=${AGENTS%%,*}; ! agents_has claude || host=""
   if [ "$ALWAYS_ON" = 1 ]; then box_text "  ${host:-claude}" "$C_B$C_ACC"
-  else box_text "  cloudy-cloud${host:+ $host}" "$C_B$C_ACC"; fi
+  else box_text "  cloudycloud${host:+ $host}" "$C_B$C_ACC"; fi
   box_text "then type:"
   box_text "  use a cloud agent to run hostname, write it to proof.txt," "$C_ACC"
   box_text "  commit and push, and tell me the result" "$C_ACC"
   box_close
-  hint "Recommended: block direct pushes to your main branch. In a repo, run: cloudy-cloud protect"
+  hint "Recommended: block direct pushes to your main branch. In a repo, run: cloudycloud protect"
   echo
   printf '  %s\n' "Setup complete."
   case $PROVIDER in self-hosted|boat|e2b)

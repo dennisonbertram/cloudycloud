@@ -100,7 +100,7 @@ export function codexAuth(env = process.env) {
   if (st.mode & 0o077) return { error: `The Codex login file ${file} can be read by other users.\nNext step: run: chmod 600 ${file}` };
   let j;
   try { j = JSON.parse(text); } catch { /* checked below */ }
-  if (j && typeof j === 'object' && typeof j.OPENAI_API_KEY === 'string' && j.OPENAI_API_KEY) return { error: `${file} holds an OPENAI_API_KEY, which is an API key, not a ChatGPT login. A key must never be sent to a worker as a file.\nNext step: store the key as a proxy secret with cloudy-cloud setup and use profile codex, or sign in with ChatGPT (codex logout, then codex login and choose "Sign in with ChatGPT"), then run: ${AUTH_INSTALL}` };
+  if (j && typeof j === 'object' && typeof j.OPENAI_API_KEY === 'string' && j.OPENAI_API_KEY) return { error: `${file} holds an OPENAI_API_KEY, which is an API key, not a ChatGPT login. A key must never be sent to a worker as a file.\nNext step: store the key as a proxy secret with cloudycloud setup and use profile codex, or sign in with ChatGPT (codex logout, then codex login and choose "Sign in with ChatGPT"), then run: ${AUTH_INSTALL}` };
   const t = j?.tokens;
   if (!j || typeof j !== 'object' || !t || typeof t !== 'object' || typeof t.access_token !== 'string' || typeof t.refresh_token !== 'string') return { error: `${file} is not a Codex login file (expected the JSON that codex login writes to ~/.codex/auth.json after signing in with ChatGPT).\nNext step: run: codex login, then: ${AUTH_INSTALL}` };
   // Only what codex reads leaves this computer; any other field of the file stays here.

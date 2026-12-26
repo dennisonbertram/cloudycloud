@@ -188,7 +188,7 @@ export async function main(argv, ctx = {}) {
     return 1;
   }
   ctx.err(`${helpText('providers', true)}\nNext step: cloudycloud providers --help`);
-  return 1;
+  return 2;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exit(await main(process.argv.slice(2)));

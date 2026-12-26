@@ -85,7 +85,7 @@ test('CLI returns a recoverable worker after failure and a separate MCP stdio co
   const runId = /Run ID: ([0-9a-f-]{36})/.exec(cli.stderr)?.[1];
   assert.ok(runId, 'the CLI must expose the durable run handle on stderr');
   assert.equal(result.run_id, runId);
-  assert.match(result.action, /cloudy-cloud mcp-server --session/);
+  assert.match(result.action, /cloudycloud mcp-server --session/);
 
   const mcp = rpcProcess(process.execPath, [resolve(root, 'src/server.mjs'), '--session', f.session, '--repo', f.repo], f.repo, f.env);
   t.after(() => mcp.child.kill());
@@ -144,7 +144,7 @@ test('run help documents required repo and does not migrate legacy config', asyn
   assert.match(result.stdout, /Repository with a github\.com origin/);
   assert.equal(result.stderr, '');
   const topLevel = await exec(resolve(root, 'bin/cloudy-cloud'), ['--help'], { env: f.env });
-  assert.match(topLevel.stdout, /run \[--repo PATH\]/);
+  assert.match(topLevel.stdout, /run \[--json\] -- PROMPT/);
   await assert.rejects(access(join(f.home, '.config', 'cloudy-cloud')));
   assert.equal(await readFile(join(legacy, 'env'), 'utf8'), original);
 });
@@ -199,7 +199,7 @@ test('CLI retries cleanup while the named owner is connected and reports reconne
   assert.equal(result.session, session);
   assert.equal(result.repo, f.repo);
   assert.match(result.message, /not confirmed after three attempts/);
-  assert.match(result.action, new RegExp(`cloudy-cloud mcp-server --session ${session} --repo`));
+  assert.match(result.action, new RegExp(`cloudycloud mcp-server --session ${session} --repo`));
   assert.match(result.action, new RegExp(`cloud_agent_stop for ${result.agent_id}`));
 
   const mcp = rpcProcess(process.execPath, [resolve(root, 'src/server.mjs'), '--session', session, '--repo', f.repo], f.repo, f.env);

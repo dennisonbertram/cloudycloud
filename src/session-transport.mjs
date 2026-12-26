@@ -358,7 +358,7 @@ export async function createNamedSessionTransport(options) {
 export async function bridgeNamedSessionStdio(options, { input = process.stdin, output = process.stdout, error = process.stderr } = {}) {
   const paths = await startNamedSession(options);
   const socket = createConnection(paths.socket);
-  socket.once('error', (e) => { error.write(`cloudy-cloud: named session connection failed: ${e.message}\n`); process.exitCode = 1; });
+  socket.once('error', (e) => { error.write(`cloudycloud: named session connection failed: ${e.message}\n`); process.exitCode = 1; });
   socket.once('connect', () => {
     input.pipe(socket);
     socket.pipe(output);

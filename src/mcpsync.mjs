@@ -14,7 +14,7 @@ const REFS = /\$\{[^}]*\}/g;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const strMap = (v) => isObj(v) && Object.values(v).every((x) => typeof x === 'string');
 const CRED_NAME = /pass(word)?|secret|token|key|auth|credential/i;
-const LITERAL = 'contains a secret value; run cloudy-cloud mcp add to store it as an Instabox secret instead';
+const LITERAL = 'contains a secret value; run cloudycloud mcp add to store it as an Instabox secret instead';
 
 function privateHost(host) {
   const h = host.replace(/^\[|\]$/g, '').toLowerCase();
@@ -85,14 +85,14 @@ export function checkServer(name, entry) {
     let u;
     try { u = new URL(entry.url.replace(REFS, 'x')); } catch { return no('url is not valid'); }
     if (u.protocol !== 'https:') return no(u.protocol === 'http:' && privateHost(u.hostname) ? 'url points at localhost, which does not exist on the machine' : 'url must be https');
-    if (u.username || u.password) return no('url carries a secret value; send it in a header instead, which cloudy-cloud mcp add stores as an Instabox secret');
+    if (u.username || u.password) return no('url carries a secret value; send it in a header instead, which cloudycloud mcp add stores as an Instabox secret');
     if (privateHost(u.hostname)) return no('url points at localhost, which does not exist on the machine');
     if (!HOST_RE.test(u.hostname)) return no('url host is not a plain hostname');
     const bad = take(entry.url);
     if (bad) return no(bad);
     // Instabox only swaps secrets into request headers, so a key in the url would sit on the machine as plain text.
     if (isLiteralSecret(undefined, entry.url) || [...u.searchParams].some(([k, v]) => isLiteralSecret(k, v)))
-      return no('url carries a secret value; send it in a header instead, which cloudy-cloud mcp add stores as an Instabox secret');
+      return no('url carries a secret value; send it in a header instead, which cloudycloud mcp add stores as an Instabox secret');
   } else if (type === 'stdio') {
     if (entry.command !== 'npx' && entry.command !== 'uvx') return no('the command is not npx or uvx; only npx and uvx servers can run on a cloud machine');
     const args = entry.args ?? [];
@@ -102,7 +102,7 @@ export function checkServer(name, entry) {
       if (a.startsWith('/') || a.includes('~') || a.split(/[/\\]/).includes('..')) return no(`argument ${i + 1} is a local path, which does not exist on the machine`);
       const bad = take(a);
       if (bad) return no(bad);
-      if (secret.includes(i)) return no(`argument ${i + 1} carries a secret value; pass it in env instead, which cloudy-cloud mcp add stores as an Instabox secret`);
+      if (secret.includes(i)) return no(`argument ${i + 1} carries a secret value; pass it in env instead, which cloudycloud mcp add stores as an Instabox secret`);
     }
   } else return no('this server type is not supported on a cloud machine');
   // Only the fields of this type are kept (cleanEntry), so everything delivered was checked here.
@@ -162,8 +162,8 @@ export function forHarness(mcp, harness) {
   for (const [name, e] of Object.entries(mcp.servers)) {
     if (harness === 'pi' && e.type === 'sse') skipped.push({ name, reason: 'pi does not support the SSE transport' });
     else if (harness === 'codex' && codexReason(e)) skipped.push({ name, reason: codexReason(e) });
-    else if (harness === 'opencode' && opencodeUnsafe(e)) skipped.push({ name, reason: 'a name or value contains {env:...} or {file:...}, which opencode would replace with a variable or a file from the worker; use a ${MCP_<NAME>_TOKEN} reference with cloudy-cloud mcp add' });
-    else if (harness === 'omp' && ompUnsafe(e)) skipped.push({ name, reason: 'a header or env value starts with ! or is a bare variable name, which omp would run or replace with the worker\'s own variable; put the value in a ${MCP_<NAME>_TOKEN} reference with cloudy-cloud mcp add, or prefix the value with text such as "Bearer "' });
+    else if (harness === 'opencode' && opencodeUnsafe(e)) skipped.push({ name, reason: 'a name or value contains {env:...} or {file:...}, which opencode would replace with a variable or a file from the worker; use a ${MCP_<NAME>_TOKEN} reference with cloudycloud mcp add' });
+    else if (harness === 'omp' && ompUnsafe(e)) skipped.push({ name, reason: 'a header or env value starts with ! or is a bare variable name, which omp would run or replace with the worker\'s own variable; put the value in a ${MCP_<NAME>_TOKEN} reference with cloudycloud mcp add, or prefix the value with text such as "Bearer "' });
     else servers[name] = e;
   }
   // A skipped server's proxy secret is not attached to the machine and its name is not reported as delivered.

@@ -29,7 +29,7 @@ test('--help prints usage with where the id comes from and exits 0', async () =>
   const out = [], err = [];
   const log = console.log; console.log = (m) => out.push(m);
   try { assert.equal(await run(['--help'], { err: (m) => err.push(m), env: {} }), 0); } finally { console.log = log; }
-  assert.match(out.join('\n'), /Usage: cloudy-cloud shell[\s\S]*cloud_agent_list/);
+  assert.match(out.join('\n'), /Usage: cloudycloud shell[\s\S]*`cloudycloud ls`/);
   assert.deepEqual(err, []);
 });
 
@@ -113,5 +113,5 @@ test('a failed shell spawn names the binary to install; doctor is a self-hosted 
   assert.doesNotMatch(s.err.join('\n'), /doctor/);
   const h = setup(); h.d.provider.name = 'self-hosted'; h.d.spawn = () => ({ error: new Error('spawn ssh ENOENT') });
   assert.equal(await run(['box-aaa', '--', 'ls'], h.d), 1);
-  assert.match(h.err.join('\n'), /cloudy-cloud doctor/);
+  assert.match(h.err.join('\n'), /cloudycloud doctor/);
 });

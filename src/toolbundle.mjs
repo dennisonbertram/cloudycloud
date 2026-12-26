@@ -70,7 +70,7 @@ function snapshotCommit(root, indexFile) {
   for (const p of dropped) g('update-index', '--force-remove', '--', p);
   const tree = g('write-tree');
   if (!dropped.length && tree === g('rev-parse', 'HEAD^{tree}')) return { sha: g('rev-parse', 'HEAD'), dropped };
-  const sha = g('commit-tree', tree, ...(dropped.length ? [] : ['-p', 'HEAD']), '-m', 'cloudy-cloud tool snapshot');
+  const sha = g('commit-tree', tree, ...(dropped.length ? [] : ['-p', 'HEAD']), '-m', 'cloudycloud tool snapshot');
   return { sha, dropped };
 }
 

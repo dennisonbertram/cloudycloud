@@ -83,7 +83,7 @@ const errScreen = (u, e) => {
   return [
     ...wrapText(u, head, u.width - markW).map((l, i) => (i ? `    ${u.dim(l)}` : u.err(l))),
     ...body.flatMap((l) => (l.trim() ? wrapText(u, l) : [''])).map((l) => (l ? `    ${u.dim(l)}` : '')),
-    nextFit(u, next ?? (ours ? e.fallback : undefined) ?? 'cloudy-cloud machines ls'),
+    nextFit(u, next ?? (ours ? e.fallback : undefined) ?? 'cloudycloud machines ls'),
   ].join('\n');
 };
 
@@ -137,7 +137,7 @@ async function ls(c, { json = false } = {}) {
   const nameRoom = u.width - 2 - 3 * 4 - fixed.reduce((a, b) => a + b, 0);
   const running = rows.filter((m) => m.status === 'running').length;
   const count = running === rows.length ? `${running} running.` : `${running} of ${rows.length} running.`;
-  const foot = ['', `  ${count}`, nextFit(u, 'cloudy-cloud machines stop NAME')];
+  const foot = ['', `  ${count}`, nextFit(u, 'cloudycloud machines stop NAME')];
   if (nameRoom < 8) {
     // Too narrow for the table: a fitted line per machine, the id on a wrapped sub-line.
     return c.out([...rows.flatMap((m) => [
@@ -171,7 +171,7 @@ function resolve(token, rows, events) {
   const qualified = qualifiedMachine(token, rows);
   if (qualified) return qualified;
   const unique = (found, kind) => {
-    if (found.length > 1) fail(`"${one(token)}" matches multiple machines by ${kind}; use the provider shown in the machine list.`, { next: 'cloudy-cloud machines ls' });
+    if (found.length > 1) fail(`"${one(token)}" matches multiple machines by ${kind}; use the provider shown in the machine list.`, { next: 'cloudycloud machines ls' });
     return found[0];
   };
   const byId = unique(rows.filter((m) => m.id === token), 'id');
@@ -182,12 +182,12 @@ function resolve(token, rows, events) {
   if (machineId) {
     const m = unique(rows.filter((x) => x.id === machineId && (!placement.provider || x.provider === placement.provider)), 'recorded machine id');
     if (m) return m;
-    fail(`Agent ${one(token)} is not running (its machine is gone).`, { next: 'cloudy-cloud machines ls' });
+    fail(`Agent ${one(token)} is not running (its machine is gone).`, { next: 'cloudycloud machines ls' });
   }
   const named = rows.filter((m) => m.cname === token || m.machineName === token);
-  if (named.length > 1) fail(`"${one(token)}" is the name of ${named.length} machines (${named.map((m) => one(m.id)).join(', ')}).\nStop one by id instead.`, { next: 'cloudy-cloud machines ls' });
+  if (named.length > 1) fail(`"${one(token)}" is the name of ${named.length} machines (${named.map((m) => one(m.id)).join(', ')}).\nStop one by id instead.`, { next: 'cloudycloud machines ls' });
   if (named.length) return named[0];
-  fail(`Unknown id "${one(token)}".\nRunning machines: ${rows.map((m) => m.name).join(', ') || 'none'}.`, { next: 'cloudy-cloud machines ls' });
+  fail(`Unknown id "${one(token)}".\nRunning machines: ${rows.map((m) => m.name).join(', ') || 'none'}.`, { next: 'cloudycloud machines ls' });
 }
 
 const oneDeleted = (c, m) => (c.ui.term
@@ -205,7 +205,7 @@ const reportOtherProviderErrors = (c, rows, owner, reported) => {
     const key = `${e.provider ?? ''}:${e.code ?? ''}`;
     if (reported.has(key)) continue;
     reported.add(key);
-    c.err(`cloudy-cloud machines: could not list ${one(e.provider ?? 'a provider')}: ${one(e.message)}`);
+    c.err(`cloudycloud machines: could not list ${one(e.provider ?? 'a provider')}: ${one(e.message)}`);
   }
 };
 
@@ -226,15 +226,15 @@ async function stop(c, { all, yes, pos }) {
     const still = refreshed.find((x) => machineKey(x) === machineKey(m));
     if (!still) return c.out(`${m.name} (${one(m.id)}) is already gone; nothing to delete.`);
     try { await providerFor(c.provider, still).delete(still.id, { sdk: true }); }
-    catch (e) { fail(`Could not delete ${still.name}.\n${one(e.message)}`, { next: 'cloudy-cloud machines ls' }); }
+    catch (e) { fail(`Could not delete ${still.name}.\n${one(e.message)}`, { next: 'cloudycloud machines ls' }); }
     oneDeleted(c, still);
     if (still.role === 'coordinator') workerHint(c);
-    if (c.ui.term) c.out(nextFit(c.ui, 'cloudy-cloud machines'));
+    if (c.ui.term) c.out(nextFit(c.ui, 'cloudycloud machines'));
     return;
   }
   if (!rows.length) return c.out('No Cloudy Cloud machines running.');
   if (!yes) {
-    if (!c.tty) fail(`Deleting all ${rows.length} Cloudy Cloud machines needs --yes when there is no terminal to ask.\nRun: cloudy-cloud machines stop --all --yes`);
+    if (!c.tty) fail(`Deleting all ${rows.length} Cloudy Cloud machines needs --yes when there is no terminal to ask.\nRun: cloudycloud machines stop --all --yes`);
     const q = [`Delete ${rows.length} Cloudy Cloud machine${rows.length === 1 ? '' : 's'}?`,
       `    ${nameList(rows.map((m) => m.name), c.ui.width - 4)}`, '  [y/N] '].join('\n');
     if (!/^y/i.test((await c.ask(q)).trim())) return c.out('Nothing deleted.');
@@ -251,7 +251,7 @@ async function stop(c, { all, yes, pos }) {
     try { await providerFor(c.provider, m).delete(m.id, { sdk: true }); coord ||= m.role === 'coordinator'; oneDeleted(c, m); }
     catch (e) {
       failed++;
-      if (!c.ui.term) c.err(`cloudy-cloud machines: could not delete ${m.name} (${one(m.id)}): ${one(e.message)}`);
+      if (!c.ui.term) c.err(`cloudycloud machines: could not delete ${m.name} (${one(m.id)}): ${one(e.message)}`);
       else {
         // The id's width counts against the name budget; the provider diagnostic wraps on its own
         // dim lines so the reason is never cut.
@@ -264,7 +264,7 @@ async function stop(c, { all, yes, pos }) {
   }
   c.out(`Deleted ${del.length - failed} machine${del.length - failed === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}.`);
   if (coord) workerHint(c);
-  if (failed) fail(`${failed} of ${del.length} machines could not be deleted. List what is left: cloudy-cloud machines`, { next: 'cloudy-cloud machines' });
+  if (failed) fail(`${failed} of ${del.length} machines could not be deleted. List what is left: cloudycloud machines`, { next: 'cloudycloud machines' });
 }
 
 export async function run(argv, deps = {}) {
@@ -289,7 +289,7 @@ export async function run(argv, deps = {}) {
       : isList ? 'machines ls takes only --json.'
       : cmd === 'stop' ? (all ? 'machines stop --all takes no names.' : 'machines stop needs one machine name or id (or --all).')
       : `"${one(cmd)}" is not a machines subcommand.`;
-    err([ui.err(short), USAGE, nextFit(ui, 'cloudy-cloud machines --help')].join('\n'));
+    err([ui.err(short), USAGE, nextFit(ui, 'cloudycloud machines --help')].join('\n'));
     return 2;
   }
   try {
@@ -305,8 +305,8 @@ export async function run(argv, deps = {}) {
         catch (e) {
           // The provider's own fix text names the real recovery (setup, an install line or an env var);
           // "is not signed in" is wrong for every provider whose key is not a sign-in.
-          if (e.code === 'no_key') fail(provider.text.noKeyFix, { fallback: 'cloudy-cloud setup' });
-          fail(`Could not list your machines (${one(e.message)}). Check your internet connection and that ${provider.keyName} is still valid.`, { next: 'cloudy-cloud machines ls' });
+          if (e.code === 'no_key') fail(provider.text.noKeyFix, { fallback: 'cloudycloud setup' });
+          fail(`Could not list your machines (${one(e.message)}). Check your internet connection and that ${provider.keyName} is still valid.`, { next: 'cloudycloud machines ls' });
         }
         if (reportErrors) {
           const reported = new Set();
@@ -314,7 +314,7 @@ export async function run(argv, deps = {}) {
             const key = `${e.provider ?? ''}:${e.code ?? ''}`;
             if (reported.has(key)) continue;
             reported.add(key);
-            err(`cloudy-cloud machines: could not list ${one(e.provider ?? 'a provider')}: ${one(e.message)}`);
+            err(`cloudycloud machines: could not list ${one(e.provider ?? 'a provider')}: ${one(e.message)}`);
           }
         }
         return clean(rows, provider.name);
@@ -327,7 +327,7 @@ export async function run(argv, deps = {}) {
     // The raw-print Usage shortcut is only for errors this file made; a foreign "Usage"-looking
     // message is sanitised like any other.
     const usage = e?.local === true && String(e?.message ?? '').startsWith('Usage');
-    err(usage ? e.message : ui.term ? errScreen(ui, e) : `cloudy-cloud machines: ${one(e?.message ?? e)}`);
+    err(usage ? e.message : ui.term ? errScreen(ui, e) : `cloudycloud machines: ${one(e?.message ?? e)}`);
     return 1;
   }
 }

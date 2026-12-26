@@ -384,7 +384,7 @@ test('watch exits cleanly on SIGINT and rejects bad arguments', async () => {
   assert.equal(await idle, 0);
   assert.match(quiet.join(''), /No cloud agents are running/);
   assert.equal(await watchMain(['--bogus'], { env, err: (s) => err.push(s) }), 2);
-  assert.match(err.join(''), /Usage: cloudy-cloud watch/);
+  assert.match(err.join(''), /Usage: cloudycloud watch/);
 });
 
 test('dashboard state carries the activity rows', async () => {

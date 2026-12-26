@@ -13,7 +13,7 @@ const OURS = /^cloudy-cloud\/(issue-\d{1,10}-)?[0-9a-f]{8}$/; // cloudy-cloud/<i
 const OID = /^[0-9a-f]{40}([0-9a-f]{24})?$/; // a git object id: 40 hex (SHA-1) or 64 (SHA-256 repos)
 // Piped stderr keeps the classic text (unchanged for scripts); a terminal gets the wrapped shared-help version.
 // --help always prints the full entry.
-const USAGE = 'Usage: cloudy-cloud branches prune [--yes] [--dry-run]\n  Lists cloudy-cloud/<id> branches on origin that are empty or merged into the default branch.\n  Nothing is deleted unless you pass --yes.';
+const USAGE = 'Usage: cloudycloud branches prune [--yes] [--dry-run]\n  Lists cloudy-cloud/<id> branches on origin that are empty or merged into the default branch.\n  Nothing is deleted unless you pass --yes.';
 const onTerm = () => makeUi({ tty: Boolean(process.stderr.isTTY) }).term;
 
 export async function main(argv, { cwd = process.cwd(), out = console.log, err = console.error } = {}) {
@@ -72,7 +72,7 @@ export async function main(argv, { cwd = process.cwd(), out = console.log, err =
     if (asJson) out(JSON.stringify({ defaultBranch: shownHead, dryRun: false, branches, deleted, skipped }));
     return 0;
   } catch (e) {
-    err(`cloudy-cloud branches: ${safeText(e.stderr || e.message)}\nNext step: run it inside a git repo whose origin you can access.`);
+    err(`cloudycloud branches: ${safeText(e.stderr || e.message)}\nNext step: run it inside a git repo whose origin you can access.`);
     return 1;
   }
 }
