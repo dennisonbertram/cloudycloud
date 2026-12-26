@@ -50,7 +50,7 @@ test('add: on microsandbox the secret instruction warns that tokens do not reach
   assert.equal(r.code, 0);
   assert.match(r.out, /written as \$\{MCP_NOTION_TOKEN\}/);
   assert.match(r.out, /MCP server tokens do not reach workers on the microsandbox provider yet/);
-  assert.match(r.out, /cloudy-cloud mcp add notion --allow-literal/);
+  assert.match(r.out, /cloudycloud mcp add notion --allow-literal/);
   assert.ok(!r.out.includes('instabox') && !r.out.includes('Instabox'), r.out);
   assert.match(readFileSync(env.CLOUDY_CLOUD_MCP, 'utf8'), /Bearer \$\{MCP_NOTION_TOKEN\}/);
   assert.ok(!r.out.includes(TOKEN) && !r.err.includes(TOKEN));
@@ -61,7 +61,7 @@ test('add: on self-hosted the secret instruction names the consent path, not Ins
   const r = await run(['add', 'notion'], env, home);
   assert.equal(r.code, 0);
   assert.match(r.out, /self-hosted provider has no secret store/);
-  assert.match(r.out, /cloudy-cloud mcp add notion --allow-literal/);
+  assert.match(r.out, /cloudycloud mcp add notion --allow-literal/);
   assert.ok(!r.out.includes('secrets set') && !r.out.includes('Instabox'), r.out);
   assert.match(readFileSync(env.CLOUDY_CLOUD_MCP, 'utf8'), /Bearer \$\{MCP_NOTION_TOKEN\}/);
 });
@@ -154,7 +154,7 @@ test('add: unknown name exits 1', async () => {
 
 test('ls, replace and rm', async () => {
   const { home, env } = setup({ mcpServers: { notion, c7: { command: 'npx', args: ['-y', '@upstash/context7-mcp'] } } });
-  assert.equal((await run(['ls'], env, home)).out, 'No MCP servers are shared with cloud subagents. Add one with: cloudy-cloud mcp add <name>');
+  assert.equal((await run(['ls'], env, home)).out, 'No MCP servers are shared with cloud subagents. Add one with: cloudycloud mcp add <name>');
   assert.deepEqual(JSON.parse((await run(['ls', '--json'], env, home)).out), []);
   await run(['add', 'notion'], env, home);
   await run(['add', 'c7'], env, home);

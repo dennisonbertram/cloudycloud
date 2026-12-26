@@ -8,7 +8,8 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:pa
 import { fileURLToPath } from 'node:url';
 import { helpText } from './cli-help.mjs';
 import { FORWARD } from './host-codex.mjs';
-import { onPath } from './host-pi.mjs';
+import { missingSetup, onPath } from './host-pi.mjs';
+import { defaultWorkerNote, loadEnv } from './config.mjs';
 
 const NAME = 'cloud';
 // The launcher (bin/cloudy-cloud) allows the same list; test/always-on.test.mjs compares them.
@@ -278,15 +279,23 @@ export function agentOff(id, env) {
 // ---- the commands ----
 const ALL = { claude: { label: 'Claude Code', cmd: 'claude', on: turnOn, off: turnOff, isOn }, ...Object.fromEntries(Object.entries(AGENTS).map(([id, a]) => [id, { label: a.label, cmd: a.cmd, on: (root, env) => agentOn(id, root, env), off: (env) => agentOff(id, env), isOn: (env) => agentIsOn(a, env) }])) };
 
+// Which installed agents have cloud agents on: { claude: true, codex: false }
+export const onStates = (env = process.env) => Object.fromEntries(Object.keys(ALL).filter((n) => onPath(ALL[n].cmd, env)).map((n) => [n, ALL[n].isOn(absolute(env))]));
+
 export function main(argv, { env = process.env, root = join(dirname(fileURLToPath(import.meta.url)), '..'), out = console.log, err = console.error } = {}) {
   const [cmd, ...names] = argv;
   env = absolute(env);
+  if (cmd === 'on' && names.length === 1 && names[0] === '--status') {
+    const states = Object.entries(onStates(env));
+    out(states.map(([n, on]) => `${n}  ${on ? 'on' : 'off'}`).join('\n') || 'No coding agent was found.');
+    return 0;
+  }
   if (!['on', 'off', 'state', 'found'].includes(cmd) || names.some((n) => !Object.hasOwn(ALL, n))) { err(helpText(cmd === 'off' ? 'off' : 'on', true)); return 2; }
   const found = (names.length ? names : Object.keys(ALL)).filter((n) => onPath(ALL[n].cmd, env));
   if (cmd === 'found') { out(found.map((n) => ALL[n].label).join(', ')); return 0; } // for install.sh, as is state
   if (cmd === 'state') return found.length && found.every((n) => ALL[n].isOn(env)) ? 0 : 1;
   const ids = names.length ? [...new Set(names)] : found;
-  if (!ids.length) { err(`cloudy-cloud ${cmd}: no coding agent was found (${Object.values(ALL).map((a) => a.cmd).join(', ')}).\nNext step: install Claude Code from https://code.claude.com or another of these, then run: cloudycloud ${cmd}`); return 1; }
+  if (!ids.length) { err(`cloudycloud ${cmd}: no coding agent was found (${Object.values(ALL).map((a) => a.cmd).join(', ')}).\nNext step: install Claude Code from https://code.claude.com or another of these, then run: cloudycloud ${cmd}`); return 1; }
   let failed = 0;
   for (const id of ids) {
     const { label } = ALL[id];
@@ -295,7 +304,13 @@ export function main(argv, { env = process.env, root = join(dirname(fileURLToPat
       out(`${label}: cloud agents ${changed ? 'are now' : 'were already'} ${cmd}`);
     } catch (e) { failed += 1; err(`${label}: ${e.message}`); }
   }
-  if (cmd === 'on' && failed < ids.length) out('Restart sessions that are open, then ask, for example: use a cloud agent to run the tests.\nTurn it off: cloudycloud off');
+  if (cmd === 'on' && failed < ids.length) {
+    let missing = '';
+    try { const saved = loadEnv(env); missing = missingSetup(saved) || (/^No Claude token/.test(defaultWorkerNote(saved)) ? defaultWorkerNote(saved) : ''); } catch { /* cloudycloud doctor reports a broken settings file */ }
+    if (missing) out(/\nNext step:/.test(missing) ? missing : `No cloud agent can start yet: ${missing} is missing.\nNext step: run cloudycloud setup in a terminal.`);
+    else out('Restart sessions that are open, then ask, for example: use a cloud agent to run the tests.');
+    out('Turn it off: cloudycloud off');
+  }
   return failed ? 1 : 0;
 }
 

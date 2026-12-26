@@ -35,7 +35,7 @@ export async function run(argv, deps = {}) {
     const Name = provider.name[0].toUpperCase() + provider.name.slice(1);
     let machines;
     try { machines = await (deps.list ?? listMachines)(env, provider); } catch (e) {
-      if (e.code === 'no_key') fail(`${Name} is not signed in. Run: cloudy-cloud setup`);
+      if (e.code === 'no_key') fail(provider.text.noKeyFix);
       fail(`Could not list your machines (${e.message}). Check your internet connection and that ${provider.keyName} is still valid.`);
     }
     const events = (deps.events ?? (() => readEvents(eventsFile(env))))();
@@ -47,15 +47,15 @@ export async function run(argv, deps = {}) {
     const selected = providerFor(provider, machine);
     if (!selected.caps.hasShell) fail(guide('shell_unsupported', { provider: selected.name }));
     const tty = deps.isTTY ?? !!process.stdin.isTTY;
-    if (!a.cmd && !tty) fail(`An interactive shell needs a terminal, and this has none. Pass a command instead: cloudy-cloud shell ${a.id} -- <command>`);
+    if (!a.cmd && !tty) fail(`An interactive shell needs a terminal, and this has none. Pass a command instead: cloudycloud shell ${a.id} -- <command>`);
     const shArgv = selected.shellArgv(machine.id, a.cmd);
     const r = (deps.spawn ?? ((argv, o) => spawnSync(argv[0], argv.slice(1), o)))(shArgv, { stdio: 'inherit', env: { ...process.env, ...selected.shellEnv?.() }, ...selected.shellSpawnOpts?.(shArgv) });
     // doctor checks self-hosted boxes only; everywhere else the fix is the missing provider CLI itself.
-    if (r.error) fail(selected.name === 'self-hosted' ? `Could not start ${shArgv[0]} (${r.error.message}). Install it or run: cloudy-cloud doctor` : `Could not start ${shArgv[0]} (${r.error.message}). Install ${shArgv[0]} first.`);
+    if (r.error) fail(selected.name === 'self-hosted' ? `Could not start ${shArgv[0]} (${r.error.message}). Install it or run: cloudycloud doctor` : `Could not start ${shArgv[0]} (${r.error.message}). Install ${shArgv[0]} first.`);
     return r.status ?? (r.signal ? 128 + (constants.signals[r.signal] ?? 0) : 1);
   } catch (e) {
-    err(e.message.startsWith('Usage') ? e.message : `cloudy-cloud shell: ${e.message}`);
-    return 1;
+    err(e.message.startsWith('Usage') ? e.message : `cloudycloud shell: ${e.message}`);
+    return /(^|\n)Usage: /.test(e.message) ? 2 : 1; // a usage text means the arguments were wrong
   }
 }
 

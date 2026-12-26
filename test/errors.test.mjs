@@ -3,7 +3,7 @@ import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { guide, guideObj, classify, CODES, HUMAN_CODES, UNCERTAIN_CODES } from '../src/errors.mjs';
+import { guide, guideObj, classify, CODES, HUMAN_CODES, UNCERTAIN_CODES, accountLimit } from '../src/errors.mjs';
 
 const mcp = readFileSync(new URL('../src/mcp.mjs', import.meta.url), 'utf8');
 const toolNames = [...mcp.matchAll(/name: '(cloud_agent\w*)'/g)].map((m) => m[1]);
@@ -15,7 +15,7 @@ test('every code has the fixed shape, and the next step names a real tool or com
     const t = guide(code, detail);
     assert.match(t, /^What happened: .+\nLikely cause: .+\nNext step: .+/s, code);
     const next = t.match(/Next step: (.+)/)[1];
-    assert.ok(toolNames.some((n) => next.includes(n)) || /cloudy-cloud |npx --yes instabox@latest|git |claude /.test(next), `${code}: ${next}`);
+    assert.ok(toolNames.some((n) => next.includes(n)) || /cloudycloud |npx --yes instabox@latest|git |claude /.test(next), `${code}: ${next}`);
     assert.equal(/Tell the user: /.test(t), HUMAN_CODES.includes(code), code);
     if (UNCERTAIN_CODES.includes(code)) assert.match(t.match(/Likely cause: (.+)/)[1], /likely/i, code);
   }
@@ -46,18 +46,18 @@ test('#66 secret codes fill their placeholders and never print a key', () => {
   assert.match(m, /secrets set PARTICLE_API_KEY --host api\.particle\.ai/);
   assert.match(guide('secret_not_applied', { id: 'm1' }), /secrets show m1/);
   assert.match(guide('secret_host_mismatch', { secret: 'X', host: 'h.io' }), /secrets set X --host/);
-  assert.match(guide('key_on_machine_refused', {}), /cloudy-cloud setup/);
+  assert.match(guide('key_on_machine_refused', {}), /cloudycloud setup/);
   assert.match(guide('secret_set_needs_login', {}), /instabox@latest login/);
 });
 
 test('setup guidance says --more only for the keys setup --more asks for', () => {
   for (const k of ['PARTICLE_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'CLOUDY_CLOUD_INSTABOX_API_KEY']) {
-    assert.match(guide('secret_missing', { secret: k }), /cloudy-cloud setup --more/, k);
-    assert.match(guide('key_on_machine_refused', { secret: k, host: 'h.io' }), /cloudy-cloud setup --more/, k);
+    assert.match(guide('secret_missing', { secret: k }), /cloudycloud setup --more/, k);
+    assert.match(guide('key_on_machine_refused', { secret: k, host: 'h.io' }), /cloudycloud setup --more/, k);
   }
   for (const k of ['GH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'INSTABOX_API_KEY']) {
     const m = guide('secret_missing', { secret: k });
-    assert.match(m, /cloudy-cloud setup/, k);
+    assert.match(m, /cloudycloud setup/, k);
     assert.doesNotMatch(m, /setup --more/, k);
     assert.doesNotMatch(guide('key_on_machine_refused', { secret: k, host: 'h.io' }), /setup --more/, k);
   }
@@ -67,17 +67,17 @@ test('secret_missing tellUser names the real step for secrets setup never asks t
   // The coordinator copy of the Instabox key is stored by setup itself.
   const coord = guideObj('secret_missing', { secret: 'CLOUDY_CLOUD_INSTABOX_API_KEY' });
   assert.doesNotMatch(coord.tellUser, /paste/i);
-  assert.match(coord.tellUser, /cloudy-cloud setup --more/);
+  assert.match(coord.tellUser, /cloudycloud setup --more/);
   // A custom profile key is created with the secrets set command, not a setup prompt.
   const custom = guideObj('secret_missing', { secret: 'MY_VENDOR_KEY', host: 'api.vendor.io' });
   assert.doesNotMatch(custom.tellUser, /paste/i);
   assert.match(custom.tellUser, /command above/);
   // Keys setup asks for keep the paste instruction.
-  assert.match(guideObj('secret_missing', { secret: 'OPENAI_API_KEY' }).tellUser, /paste the key when `cloudy-cloud setup --more` asks/);
-  assert.match(guideObj('secret_missing', { secret: 'INSTABOX_API_KEY' }).tellUser, /paste the key when `cloudy-cloud setup` asks/);
+  assert.match(guideObj('secret_missing', { secret: 'OPENAI_API_KEY' }).tellUser, /paste the key when `cloudycloud setup --more` asks/);
+  assert.match(guideObj('secret_missing', { secret: 'INSTABOX_API_KEY' }).tellUser, /paste the key when `cloudycloud setup` asks/);
   // A refused coordinator key names setup --more, which stores the copy itself.
   const refused = guide('key_on_machine_refused', { secret: 'CLOUDY_CLOUD_INSTABOX_API_KEY' });
-  assert.match(refused, /cloudy-cloud setup --more/);
+  assert.match(refused, /cloudycloud setup --more/);
   assert.doesNotMatch(refused, /secrets set CLOUDY_CLOUD_INSTABOX_API_KEY/);
 });
 
@@ -93,7 +93,7 @@ test('#92 machine codes exist; consent names the price and the env line; each na
   assert.match(t, /~\/\.config\/cloudy-cloud\/env/);
   const mt = guide('machine_missing_tools', { kind: 'android', tools: 'tmux' });
   assert.match(mt.match(/Next step: (.+)/)[1], /machine "linux".*CLOUDY_CLOUD_APT_PACKAGES/);
-  assert.doesNotMatch(mt, /cloudy-cloud shell|only the linux image/i);
+  assert.doesNotMatch(mt, /cloudycloud shell|only the linux image/i);
   for (const k of ['omarchy', 'macos']) assert.doesNotMatch(guide('machine_missing_tools', { kind: k, tools: 'gh' }), /APT_PACKAGES/);
   assert.match(guide('machine_missing_tools', { kind: 'omarchy', tools: 'gh' }), /machine "linux"/);
   assert.match(guide('desktop_unavailable', { kind: 'omarchy' }), /linux, android and gpu/);
@@ -104,8 +104,8 @@ test('#92 machine codes exist; consent names the price and the env line; each na
 test('#116 metrics codes exist, name a command, and metrics_unsupported names the provider', () => {
   for (const c of ['metrics_unavailable', 'metrics_forbidden', 'metrics_unsupported']) assert.ok(CODES.includes(c), c);
   for (const c of ['metrics_unavailable', 'metrics_forbidden']) assert.ok(HUMAN_CODES.includes(c), c);
-  assert.match(guide('metrics_forbidden', {}), /machines:read.*cloudy-cloud setup/s);
-  assert.match(guide('metrics_unsupported', { provider: 'self-hosted', id: 'm1' }), /self-hosted[\s\S]*cloudy-cloud shell m1 -- top -bn1/);
+  assert.match(guide('metrics_forbidden', {}), /machines:read.*cloudycloud setup/s);
+  assert.match(guide('metrics_unsupported', { provider: 'self-hosted', id: 'm1' }), /self-hosted[\s\S]*cloudycloud shell m1 -- top -bn1/);
 });
 
 test('#128 size_not_allowed names the tier, the sizes, the plan and the upgrade command, and keeps secrets out', () => {
@@ -180,4 +180,14 @@ test('#135 a size no plan offers never mentions upgrading, even when the plan co
   assert.match(on, /lists 16x32[\s\S]*refused it/);
   assert.match(on, /smaller size or without size/);
   assert.match(on, /https:\/\/instabox\.sh\/pricing/);
+});
+
+test("a used-up Claude account is named, with its reset, and the advice is not to retry on it", () => {
+  const line = "You've hit your weekly limit · resets 10pm (UTC)";
+  assert.equal(classify(line), 'usage_limit');
+  assert.equal(classify("You've hit your monthly spend limit"), 'spend_limit');
+  assert.equal(accountLimit('The page says you hit your limit'), undefined);
+  const text = guide('usage_limit', { id: 'ab12cd34', ...accountLimit(line) });
+  assert.match(text, /resets 10pm \(UTC\)/);
+  assert.match(text, /Next step: Do not retry on this account[\s\S]*another key[\s\S]*Tell the user: /);
 });

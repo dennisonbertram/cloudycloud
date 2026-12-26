@@ -94,6 +94,7 @@ cloudycloud setup --check-only
 
 ```
 cloudycloud on [claude] [codex] [opencode] [pi] [omp]
+cloudycloud on --status
 cloudycloud off [claude] [codex] [opencode] [pi] [omp]
 ```
 
@@ -139,7 +140,7 @@ cloudycloud providers add microsandbox
 cloudycloud host start [--slots N]
 cloudycloud host add NAME CODE
 cloudycloud host add --local
-cloudycloud host list [--json]
+cloudycloud host ls [--json]
 cloudycloud host keys
 cloudycloud host rm NAME
 cloudycloud host code|status|stop|serve
@@ -165,7 +166,7 @@ Runs sandboxes on your own computers instead of a sandbox service. `host start` 
 ### cloudycloud doctor
 
 ```
-cloudycloud doctor
+cloudycloud doctor [--json]
 ```
 
 Checks your tools, keys and provider, like `cloudycloud setup --check-only`, and names the fix for each problem. It changes nothing. When `CLOUDY_CLOUD_PROVIDER` is `self-hosted` it checks the machine that subagents run on instead: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints `ok`, `warn` or `fail` per check with a fix, and exits 1 if any check fails. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html#doctor).
@@ -195,7 +196,7 @@ cloudycloud dashboard --port 5000 --no-open
 ### cloudycloud watch and statusline
 
 ```
-cloudycloud watch [NAME|ID] [--json]
+cloudycloud watch [<id>] [--json]
 cloudycloud statusline
 ```
 
@@ -275,8 +276,8 @@ Prints a link to the desktop of a `linux`, `android`, `gpu` or `macos` machine (
 
 ```
 cloudycloud machines [ls]
-cloudycloud machines stop <id-or-name>
-cloudycloud machines stop --all [--yes]
+cloudycloud machines rm <id-or-name>
+cloudycloud machines rm --all [--yes]
 ```
 
 Lists Cloudy Cloud machines from the configured providers and can delete one or all of them. On microsandbox, listing also removes expired microVMs as a side effect. In a terminal it prints NAME, PROVIDER, ROLE, STATE, AGE and DELETES; when piped it prints those fields plus STARTED and ID as tab-separated values. Provider listing errors are reported while results from providers that did respond are still shown. It prints `No Cloudy Cloud machines running.` when none are found.
@@ -284,8 +285,8 @@ Lists Cloudy Cloud machines from the configured providers and can delete one or 
 | Argument or flag | Meaning |
 |---|---|
 | `ls` | List the machines (the default). |
-| `stop <id-or-name>` | Delete one machine at once, without asking. Use `provider:id` or `provider:name` to target a machine when IDs or names overlap across providers (for example `boat:abc123`). Bare IDs or names work only when unambiguous. The command rechecks the selected provider and machine before deletion. |
-| `stop --all` | Delete every machine in the list. It asks once on a terminal. |
+| `rm <id-or-name>` | Delete one machine at once, without asking. Use `provider:id` or `provider:name` to target a machine when IDs or names overlap across providers (for example `boat:abc123`). Bare IDs or names work only when unambiguous. The command rechecks the selected provider and machine before deletion. |
+| `rm --all` | Delete every machine in the list. It asks once on a terminal. |
 | `--yes` | Say yes to that question; needed to delete without a terminal. |
 
 ### cloudycloud jobs

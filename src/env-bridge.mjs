@@ -115,7 +115,7 @@ export async function planEnv({ vars, env = process.env, origin, consentPath, as
   let dirty = false;
   for (const name of vars.keys()) {
     if (!NAME_RE.test(name)) { skipped.push({ reason: 'not a valid variable name' }); continue; }
-    if (sent.has(name)) { skipped.push({ name, reason: 'sent by cloudy-cloud already' }); continue; }
+    if (sent.has(name)) { skipped.push({ name, reason: 'sent by cloudycloud already' }); continue; }
     if (deniedName(name)) { skipped.push({ name, reason: 'a reserved variable name' }); continue; }
     if (proxy && proxiedNames.has(name)) { proxied.push({ name }); continue; }
     if (consented.has(name) && consented.get(name) === hash(vars.get(name))) { literal.push(name); continue; }

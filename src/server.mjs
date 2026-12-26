@@ -77,7 +77,8 @@ async function runNamedOwner(options) {
   installCleanup(deps, { ownerMode: true, sessionHost: host });
 }
 
-const options = parseServerArgs(process.argv.slice(2));
+let options;
+try { options = parseServerArgs(process.argv.slice(2)); } catch (e) { console.error(`cloudycloud mcp-server: ${e.message}\nNext step: cloudycloud mcp-server --help`); process.exit(2); }
 if (options.repo) { options.repo = canonicalRepoPath(options.repo); chdir(options.repo); }
 
 if (options.owner) {

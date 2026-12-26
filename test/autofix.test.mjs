@@ -126,7 +126,7 @@ test('autofix: PR created, no checks configured, one turn, result has URL and cl
   const r = await wait([id]);
   assert.match(r, new RegExp(`Autofix: pull request ${PR} is clean`));
   assert.equal(turns(g), 1);
-  assert.ok(g.calls.includes(`gh pr create --head cloudy-cloud/${id} --title 'cloudy-cloud/${id}' --body 'Opened by cloudy-cloud autofix.'`));
+  assert.ok(g.calls.includes(`gh pr create --head cloudy-cloud/${id} --title 'cloudy-cloud/${id}' --body 'Opened by cloudycloud autofix.'`));
   assert.equal(open.get(id).prUrl, PR);
   assert.match(r, /status: idle/);
 });

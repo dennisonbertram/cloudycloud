@@ -423,7 +423,7 @@ test('e2b: an egress list on a custom template also allows the provisioning host
   } finally { await s.kill(); }
 });
 
-test('e2b: a teammate\'s cloudy-cloud sandbox — same purpose, no shared install — is never ours', async () => {
+test('e2b: a teammate\'s cloudycloud sandbox — same purpose, no shared install — is never ours', async () => {
   const z = fakeE2b();
   z.serverMetaFilter = false; // the server returns everything; only the client-side re-check protects us
   const p = mk(z, {}, { owner: 'o1' });

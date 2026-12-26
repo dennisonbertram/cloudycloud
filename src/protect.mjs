@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 export const USAGE = helpText('protect', true);
 
-const NAME = 'cloudy-cloud: protect the default branch';
+const NAME = 'cloudycloud: protect the default branch';
 export const rulesetBody = () => ({
   name: NAME,
   target: 'branch',
@@ -32,7 +32,7 @@ const realConfirm = async (q) => {
 };
 
 const NO_PLAN = (repo) => `${repo} is on a GitHub plan without rulesets for this repo. Rulesets on a private repo need GitHub Pro or Team (they are free on public repos).
-Next step: upgrade the plan or make the repo public, then run: cloudy-cloud protect ${repo}
+Next step: upgrade the plan or make the repo public, then run: cloudycloud protect ${repo}
 Or set up classic branch protection instead (repo Settings, then Branches): require a pull request, and tick "Do not allow bypassing the above settings" so admins (and your agents) cannot push directly.`;
 const isPlan = (e) => /upgrade to github|rulesets? .*(not|isn't) (available|supported)/i.test(e);
 
@@ -41,12 +41,12 @@ export async function run(argv, deps = {}) {
   const yes = argv.includes('--yes');
   const rest = argv.filter((a) => a !== '--yes');
   const bad = rest.find((a) => a.startsWith('-'));
-  if (bad || rest.length > 1 || (rest[0] && !/^[\w.-]+\/[\w.-]+$/.test(rest[0]))) { err(`cloudy-cloud protect: ${bad ? `unknown option ${bad}` : 'the repo must look like owner/repo'}.\n${USAGE}`); return 1; }
+  if (bad || rest.length > 1 || (rest[0] && !/^[\w.-]+\/[\w.-]+$/.test(rest[0]))) { err(`cloudycloud protect: ${bad ? `unknown option ${bad}` : 'the repo must look like owner/repo'}.\n${USAGE}`); return 2; }
   const json = (r) => { try { return JSON.parse(r.stdout); } catch { return null; } };
 
   const auth = gh(['auth', 'status']);
-  if (auth.error === 'ENOENT') { err('The GitHub CLI (gh) is not installed.\nNext step: Install the GitHub CLI from https://cli.github.com, run: gh auth login, then run cloudy-cloud protect again.'); return 1; }
-  if (auth.status !== 0) { err('gh is not signed in to GitHub.\nNext step: run: gh auth login, then run cloudy-cloud protect again.'); return 1; }
+  if (auth.error === 'ENOENT') { err('The GitHub CLI (gh) is not installed.\nNext step: Install the GitHub CLI from https://cli.github.com, run: gh auth login, then run cloudycloud protect again.'); return 1; }
+  if (auth.status !== 0) { err('gh is not signed in to GitHub.\nNext step: run: gh auth login, then run cloudycloud protect again.'); return 1; }
 
   const info = gh(['api', rest[0] ? `repos/${rest[0]}` : 'repos/{owner}/{repo}']);
   const meta = info.status === 0 ? json(info) : null;
@@ -54,7 +54,7 @@ export async function run(argv, deps = {}) {
   const repo = rest[0] || meta.full_name;
   const branch = meta.default_branch;
   if (!meta.permissions?.admin) {
-    err(`You are not an admin of ${repo}, so GitHub will not let you create a ruleset there.\nSend this to an admin: "Please run cloudy-cloud protect ${repo} (or add a ruleset on ${branch} that requires pull requests, blocks force pushes and deletion, and has no bypass actors), because my cloud agents push as me."`);
+    err(`You are not an admin of ${repo}, so GitHub will not let you create a ruleset there.\nSend this to an admin: "Please run cloudycloud protect ${repo} (or add a ruleset on ${branch} that requires pull requests, blocks force pushes and deletion, and has no bypass actors), because my cloud agents push as me."`);
     return 1;
   }
 
@@ -98,7 +98,7 @@ export async function run(argv, deps = {}) {
   const made = gh(['api', '-X', 'POST', `repos/${repo}/rulesets`, '--input', '-'], JSON.stringify(rulesetBody()));
   if (made.status !== 0) {
     err(isPlan(made.stderr) ? NO_PLAN(repo)
-      : /HTTP 40[13]/.test(made.stderr) ? `GitHub refused: ${made.stderr.trim()}\nNext step: you need admin rights on ${repo}. Send an admin: "Please run cloudy-cloud protect ${repo}".`
+      : /HTTP 40[13]/.test(made.stderr) ? `GitHub refused: ${made.stderr.trim()}\nNext step: you need admin rights on ${repo}. Send an admin: "Please run cloudycloud protect ${repo}".`
       : `Could not create the ruleset: ${made.stderr.trim()}`);
     return 1;
   }

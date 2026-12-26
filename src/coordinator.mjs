@@ -44,7 +44,7 @@ const q = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
 
 const fail = (msg) => { throw Object.assign(new Error(msg), { local: true }); };
 // Coordinators run unrestricted machines: a configured worker egress policy refuses them outright (same text as runSubagent's role refusal).
-const refuseEgress = (env, cmd) => { const e = egressAllow(env); if (e.error) guided(e.error, { short: e.short, details: e.details, next: e.next }); const again = cmd === 'cloud' ? 'cloudy-cloud cloud' : `cloudy-cloud coordinator ${cmd}`; if (e.list.length) guided(`CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only. Next step: start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off ${again} — or call cloud_agent with role "worker".`, { short: 'CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only.', next: `start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off ${again} — or call cloud_agent with role "worker"` }); };
+const refuseEgress = (env, cmd) => { const e = egressAllow(env); if (e.error) guided(e.error, { short: e.short, details: e.details, next: e.next }); const again = cmd === 'cloud' ? 'cloudycloud cloud' : `cloudycloud coordinator ${cmd}`; if (e.list.length) guided(`CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only. Next step: start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off ${again} — or call cloud_agent with role "worker".`, { short: 'CLOUDY_CLOUD_EGRESS_ALLOW applies to workers only.', next: `start the coordinator without it — for one command, prefix it: CLOUDY_CLOUD_EGRESS_ALLOW=off ${again} — or call cloud_agent with role "worker"` }); };
 // A "not found" or refusal is a normal answer, not a failure. The message stays one paragraph for scripts
 // (plain stderr, --json); a terminal renders the fields: ✖ short, dim details and reason, → Next.
 // `local` marks an error our own code created (this file, a provider, config): only such an error may carry
@@ -71,14 +71,14 @@ const parseGuidance = (text, labels = LABELS) => {
 // A usage error keeps the classic message for piped stderr and --json; the terminal renders the fields:
 // the problem (short), the relevant subcommand's wrapped usage (details) and the matching help command (next).
 const usageError = (message, cmd, short, details = []) =>
-  guided(message, { short, details: [coordinatorUsage(cmd), ...details], next: `cloudy-cloud coordinator ${cmd ? `${cmd} --help` : '--help'}`, wrapShort: true });
+  guided(message, { short, details: [coordinatorUsage(cmd), ...details], next: `cloudycloud coordinator ${cmd ? `${cmd} --help` : '--help'}`, wrapShort: true });
 const tilde = (p, env) => { const h = env.HOME || homedir(); return p.startsWith(`${h}/`) ? `~${p.slice(h.length)}` : p; };
 // "→ Next: <cmd>" on one line; a command too long for that wraps whole words onto indented lines: never an ellipsis.
 const nextFit = (u, cmd) => { const l = u.next(cmd); return cellWidth(l) <= u.width ? l : [`  ${u.paint(u.col.acc, `${u.utf ? '→' : '->'} Next:`)}`, ...wrapText(u, cmd).map((x) => `    ${x}`)].join('\n'); };
 // Same wrap for the "Attach with: <cmd>" hint.
 const cmdFit = (u, label, cmd) => (4 + cellWidth(`${label} ${cmd}`) <= u.width
   ? u.hint(`${label} ${cmd}`) : [u.hint(label), ...wrapText(u, cmd).map((l) => `    ${u.dim(l)}`)].join('\n'));
-const attachFit = (u, name) => cmdFit(u, 'Attach with:', `cloudy-cloud coordinator attach ${name}`);
+const attachFit = (u, name) => cmdFit(u, 'Attach with:', `cloudycloud coordinator attach ${name}`);
 // A hint line whose text wraps whole words onto indented dimmed lines instead of being cut mid-word.
 const hintFit = (u, text) => wrapText(u, text).map((l, i) => (i ? `    ${u.dim(l)}` : u.hint(l))).join('\n');
 // The longest prefix of s fitting `max` cells (like fitCells but never an ellipsis: nothing is dropped).
@@ -213,13 +213,13 @@ const find = async (provider, role, name) => {
 const uniqueCoordinator = (rows, name) => {
   const providerName = name?.includes(':') ? name.slice(0, name.indexOf(':')) : undefined;
   const unavailable = (rows.providerErrors ?? []).filter((e) => !providerName || !e.provider || e.provider === providerName);
-  if (unavailable.length) guided(`Could not verify the coordinator on ${unavailable.map((e) => e.provider).join(', ')}. Retry when those providers are reachable, or use provider:name for a reachable provider.`, { short: `Coordinator lookup is incomplete for ${name}.`, next: 'cloudy-cloud coordinator ls' });
-  if (rows.length > 1) guided(`More than one coordinator is named ${name}. Use provider:name, for example ${rows[0].provider}:${name}.`, { short: `Coordinator name ${name} is ambiguous.`, next: 'cloudy-cloud coordinator ls' });
+  if (unavailable.length) guided(`Could not verify the coordinator on ${unavailable.map((e) => e.provider).join(', ')}. Retry when those providers are reachable, or use provider:name for a reachable provider.`, { short: `Coordinator lookup is incomplete for ${name}.`, next: 'cloudycloud coordinator ls' });
+  if (rows.length > 1) guided(`More than one coordinator is named ${name}. Use provider:name, for example ${rows[0].provider}:${name}.`, { short: `Coordinator name ${name} is ambiguous.`, next: 'cloudycloud coordinator ls' });
   return rows[0];
 };
 const requireProviderListed = (rows, providerName, target) => {
   const unavailable = (rows.providerErrors ?? []).filter((e) => !e.provider || e.provider === providerName);
-  if (unavailable.length) guided(`Could not verify ${target} on ${providerName} because its machine list failed. Retry when ${providerName} is reachable.`, { short: `${target} lookup is incomplete for ${providerName}.`, next: 'cloudy-cloud coordinator ls' });
+  if (unavailable.length) guided(`Could not verify ${target} on ${providerName} because its machine list failed. Retry when ${providerName} is reachable.`, { short: `${target} lookup is incomplete for ${providerName}.`, next: 'cloudycloud coordinator ls' });
 };
 
 // Installs or updates cloudy-cloud on the machine and sets up git's GitHub login. Returns the home folder.
@@ -529,7 +529,7 @@ async function finishSave(c, sbx, snap, pending) {
   const t0 = c.now(); let shown = 0;
   while (snap.status === 'pending') {
     const waited = c.now() - t0;
-    if (waited >= SNAPSHOT_WAIT_MS) guided(`The snapshot is still saving. Run cloudy-cloud coordinator image again to finish; it will not start a second one. (Snapshot ${snap.id}; the image machine was kept.)`, { short: 'The snapshot is still saving.', reason: `Snapshot ${snap.id}; the image machine was kept.`, next: 'cloudy-cloud coordinator image' });
+    if (waited >= SNAPSHOT_WAIT_MS) guided(`The snapshot is still saving. Run cloudycloud coordinator image again to finish; it will not start a second one. (Snapshot ${snap.id}; the image machine was kept.)`, { short: 'The snapshot is still saving.', reason: `Snapshot ${snap.id}; the image machine was kept.`, next: 'cloudycloud coordinator image' });
     await c.sleep(5000);
     const half = Math.floor((c.now() - t0) / 30_000); // progress every 30 s of wall-clock time
     if (half > shown) { shown = half; c.progress(`Saving the image snapshot... ${Math.floor(half / 2)} min`); }
@@ -537,7 +537,7 @@ async function finishSave(c, sbx, snap, pending) {
   }
   const owned = () => pending === undefined || readKey(c.configFile, PENDING_KEY) === pending;
   const dropPending = () => { if (pending !== undefined && owned()) updateConfig(c.configFile, {}, [PENDING_KEY, PENDING_CLEAN_KEY]); };
-  if (snap.status && snap.status !== 'ready') { dropPending(); guided(`Snapshot ${snap.id} has status ${snap.status}. The image machine was kept.`, { short: `Snapshot ${snap.id} has status ${snap.status}.`, reason: 'The image machine was kept.', next: 'cloudy-cloud coordinator image' }); }
+  if (snap.status && snap.status !== 'ready') { dropPending(); guided(`Snapshot ${snap.id} has status ${snap.status}. The image machine was kept.`, { short: `Snapshot ${snap.id} has status ${snap.status}.`, reason: 'The image machine was kept.', next: 'cloudycloud coordinator image' }); }
   // SNAPSHOT_CLEAN is exactly the saved snapshot id: a marker naming another snapshot proves nothing.
   // `recorded` is decided BEFORE the pending record is dropped — dropping it is what flips owned().
   const recorded = owned();
@@ -548,8 +548,8 @@ async function finishSave(c, sbx, snap, pending) {
   if (!recorded) return c.out(`Snapshot ${safeText(snap.id)} finished, but the saved-image record was cleared meanwhile (as by coordinator image --forget) — it was NOT saved as the image. The image machine was deleted.`);
   if (c.ui.term) return c.out([c.ui.ok(`Saved snapshot ${safeText(snap.id)}`, 'the image machine is deleted'),
     hintFit(c.ui, `Saved as ${SNAPSHOT_KEY} in ${tilde(c.configFile, c.env)}`),
-    c.ui.next('cloudy-cloud cloud')].join('\n'));
-  c.out(`Saved snapshot ${safeText(snap.id)} as ${SNAPSHOT_KEY} in ${c.configFile} and deleted the image machine.\nNext: run cloudy-cloud cloud inside a repository, or cloudy-cloud coordinator start NAME --repo https://github.com/OWNER/REPO`);
+    c.ui.next('cloudycloud cloud')].join('\n'));
+  c.out(`Saved snapshot ${safeText(snap.id)} as ${SNAPSHOT_KEY} in ${c.configFile} and deleted the image machine.\nNext: run cloudycloud cloud inside a repository, or cloudycloud coordinator start NAME --repo https://github.com/OWNER/REPO`);
 }
 
 // If an earlier run left a snapshot pending, finish that one (even when its machine is gone). Returns false when none is pending.
@@ -562,14 +562,14 @@ async function resumePending(c) {
   // record is dropped but the snapshot and its machine are left alone.
   if (readKey(c.configFile, PENDING_CLEAN_KEY) !== sid) {
     updateConfig(c.configFile, {}, [PENDING_KEY, PENDING_CLEAN_KEY, ...LEGACY_ACCOUNT_KEYS]);
-    guided(`The pending snapshot ${sid} was started by an older cloudy-cloud and may still contain a Claude sign-in, so it was not saved as the image (the snapshot and its machine were left alone).\nNext step: make a clean image with cloudy-cloud coordinator image`, { short: 'The pending snapshot may still contain a Claude sign-in.', reason: 'it was started by an older cloudy-cloud; the snapshot and its machine were left alone', next: 'cloudy-cloud coordinator image' });
+    guided(`The pending snapshot ${sid} was started by an older cloudycloud and may still contain a Claude sign-in, so it was not saved as the image (the snapshot and its machine were left alone).\nNext step: make a clean image with cloudycloud coordinator image`, { short: 'The pending snapshot may still contain a Claude sign-in.', reason: 'it was started by an older cloudy-cloud; the snapshot and its machine were left alone', next: 'cloudycloud coordinator image' });
   }
   c.progress(`A snapshot (${sid}) is already being saved. Waiting for it.`);
   let snap;
   try { snap = await c.provider.getSnapshot(sid); } catch (e) {
     if (!gone(e)) throw e; // a transient error keeps the entry
     updateConfig(c.configFile, {}, [PENDING_KEY, PENDING_CLEAN_KEY, ...LEGACY_ACCOUNT_KEYS]);
-    guided(`The pending snapshot ${sid} no longer exists, so it was forgotten. Run: cloudy-cloud coordinator image`, { short: `The pending snapshot ${sid} no longer exists.`, reason: 'It was forgotten.', next: 'cloudy-cloud coordinator image' });
+    guided(`The pending snapshot ${sid} no longer exists, so it was forgotten. Run: cloudycloud coordinator image`, { short: `The pending snapshot ${sid} no longer exists.`, reason: 'It was forgotten.', next: 'cloudycloud coordinator image' });
   }
   let sbx = null, foreign = false;
   // The recorded machine id is only a claim: connect (and so finishSave's delete) happens only when a fresh
@@ -583,7 +583,7 @@ async function resumePending(c) {
     if (row && OUR_PURPOSES.has(row.labels?.purpose) && row.labels?.role === 'coordinator-image' && row.labels?.install === installId(c.env)) sbx = await providerFor(c.provider, row).connect(mid, { retry: false });
     else foreign = !!row;
   } catch (e) { if (!gone(e)) throw e; }
-  if (foreign) guided(`The pending image machine ${mid} still exists, but it could not be verified as ours (its purpose or role labels changed or are gone), so it was left alone and the pending snapshot record was kept.\nNext step: check the machine with cloudy-cloud machines; if it really is a leftover image machine of yours, delete it and run cloudy-cloud coordinator image again.`, { short: `The image machine ${mid} could not be verified as ours.`, reason: 'its labels no longer show it as ours; the machine and the pending record were kept', next: 'cloudy-cloud machines' });
+  if (foreign) guided(`The pending image machine ${mid} still exists, but it could not be verified as ours (its purpose or role labels changed or are gone), so it was left alone and the pending snapshot record was kept.\nNext step: check the machine with cloudycloud machines; if it really is a leftover image machine of yours, delete it and run cloudycloud coordinator image again.`, { short: `The image machine ${mid} could not be verified as ours.`, reason: 'its labels no longer show it as ours; the machine and the pending record were kept', next: 'cloudycloud machines' });
   await finishSave(c, sbx, snap, pending);
   return true;
 }
@@ -594,7 +594,7 @@ async function saveNew(c, sbx) {
   // pending record carries PENDING_CLEAN_KEY only when this check passed: a record without it is not trusted.
   await sbx.commands.run('c="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"; rm -f "$c" && [ ! -e "$c" ]', { timeoutMs: 30_000 });
   c.progress('Saving the image snapshot. This can take 10 to 20 minutes.');
-  const snap = await c.provider.snapshot(sbx, { name: `cloudy-cloud-coordinator-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`, description: 'cloudy-cloud coordinator image' });
+  const snap = await c.provider.snapshot(sbx, { name: `cloudy-cloud-coordinator-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`, description: 'cloudycloud coordinator image' });
   // The pending record goes in even for an instantly-ready snapshot: it is what finishSave checks
   // before writing the image key (an image --forget during the save must stop the write), and
   // PENDING_CLEAN names exactly this snapshot — a mark for another id is never trusted.
@@ -603,7 +603,7 @@ async function saveNew(c, sbx) {
 }
 
 const STORE_NOTE = 'Stored a coordinator copy of your Instabox key as a proxy secret (machines see a placeholder).';
-const ADMIN_NEXT = 'cloudy-cloud setup --more (or ask a workspace admin)';
+const ADMIN_NEXT = 'cloudycloud setup --more (or ask a workspace admin)';
 // The store notice: stderr for scripts and --json; on a terminal it follows the result on stdout.
 // Emitted only after the store succeeded, once.
 const storeNotice = (c, res, { json = false } = {}) => { if (res === 'stored') (c.ui.term && !json ? (s) => c.out(c.ui.hint(s)) : c.note)(STORE_NOTE); };
@@ -663,7 +663,7 @@ async function image(c, args) {
     updateConfig(c.configFile, {}, [SNAPSHOT_KEY, SNAPSHOT_CLEAN_KEY, PENDING_KEY, PENDING_CLEAN_KEY, ...LEGACY_ACCOUNT_KEYS]);
     return c.out('Forgot the saved coordinator image setting. The snapshot itself was not deleted; delete it with: npx instabox snapshot rm ID');
   }
-  c.progress('Making the coordinator image takes about 20 minutes. It is safe to interrupt: run cloudy-cloud coordinator image again and it resumes.');
+  c.progress('Making the coordinator image takes about 20 minutes. It is safe to interrupt: run cloudycloud coordinator image again and it resumes.');
   const stored = await storeCoordinatorSecret(c); // repair the coordinator key on every path; a failed store is not silent
   if (await resumePending(c)) return storeNotice(c, stored);
   const mine = installId(c.env);
@@ -674,7 +674,7 @@ async function image(c, args) {
   const unlabeled = imgs.filter((m) => !m.labels?.install);
   if (!img && unlabeled.length) {
     const names = unlabeled.map((m) => safeText(mach(m) ?? m.id)).join(', ');
-    guided(`An image machine (${names}) is still running, but it has no installation label — it may belong to another cloudy-cloud installation or predate labelling, so it was left alone.\nNext step: check it with cloudy-cloud machines; if it is a leftover of yours, delete it and run cloudy-cloud coordinator image again`, { short: 'An unlabeled image machine was left alone.', reason: `machine ${names} has no installation label`, next: 'cloudy-cloud machines' });
+    guided(`An image machine (${names}) is still running, but it has no installation label — it may belong to another cloudycloud installation or predate labelling, so it was left alone.\nNext step: check it with cloudycloud machines; if it is a leftover of yours, delete it and run cloudycloud coordinator image again`, { short: 'An unlabeled image machine was left alone.', reason: `machine ${names} has no installation label`, next: 'cloudycloud machines' });
   }
   let sbx;
   if (img) {
@@ -743,7 +743,7 @@ const repoPath = (url) => url.replace(/^https:\/\/github\.com\//, '').replace(/\
 async function start(c, args) {
   refuseEgress(c.env, 'start');
   const name = args[0];
-  if (!name || !NAME_RE.test(name)) usageError('Usage: cloudy-cloud coordinator start NAME --repo <github https url> [--branch B]\nNAME: lowercase letters, digits and -, up to 40 characters.', 'start', 'NAME must use lowercase letters, digits and hyphens (1 to 40 characters).');
+  if (!name || !NAME_RE.test(name)) usageError('Usage: cloudycloud coordinator start NAME --repo <github https url> [--branch B]\nNAME: lowercase letters, digits and -, up to 40 characters.', 'start', 'NAME must use lowercase letters, digits and hyphens (1 to 40 characters).');
   const repo = flag(args, '--repo');
   if (!repo || !REPO_RE.test(repo)) usageError('--repo must be a github.com https URL, for example https://github.com/OWNER/REPO', 'start', '--repo must be a github.com https URL.', ['For example https://github.com/OWNER/REPO']);
   const branch = flag(args, '--branch');
@@ -751,7 +751,7 @@ async function start(c, args) {
   const model = flag(args, '--model');
   if (model !== undefined && !/^[A-Za-z0-9._:\[\]-]+$/.test(model)) usageError('--model has characters that are not allowed. Use a model name such as claude-opus-5-5 or an alias such as opus.', 'start', '--model has characters that are not allowed.', ['Use a model name such as claude-opus-5-5 or an alias such as opus.']);
   const accountArg = flag(args, '--account');
-  if (accountArg !== undefined && !accounts.validLabel(accountArg)) usageError('--account takes a saved account label — lowercase letters, digits and ._@- (list them with: cloudy-cloud accounts ls).', 'start', '--account takes a saved account label.');
+  if (accountArg !== undefined && !accounts.validLabel(accountArg)) usageError('--account takes a saved account label — lowercase letters, digits and ._@- (list them with: cloudycloud accounts ls).', 'start', '--account takes a saved account label.');
   const taskFile = flag(args, '--task-file');
   const task = taskFile ? readFileSync(taskFile, 'utf8') : flag(args, '--task');
   if (task !== undefined) {
@@ -767,7 +767,7 @@ async function start(c, args) {
   let snapshot = c.env[SNAPSHOT_KEY] || TEMPLATE;
   if (c.env[SNAPSHOT_KEY] && c.env[SNAPSHOT_CLEAN_KEY] !== c.env[SNAPSHOT_KEY]) {
     snapshot = TEMPLATE;
-    c.note('Your saved coordinator image holds a Claude sign-in and is no longer needed; coordinators now start from the base template. Remove the image setting with: cloudy-cloud coordinator image --forget');
+    c.note('Your saved coordinator image holds a Claude sign-in and is no longer needed; coordinators now start from the base template. Remove the image setting with: cloudycloud coordinator image --forget');
   }
   // The duplicate check lists by name on the primary provider only (find's role-only scan is for selector
   // lookups); its errors go through the same incomplete-inventory check before a start proceeds.
@@ -775,7 +775,7 @@ async function start(c, args) {
   const named = await c.provider.list({ role: 'coordinator', name }, { sdk: true, onError: (e) => providerErrors.push({ provider: e.provider, code: e.code ?? 'api' }) });
   const existing = named.filter((m) => OUR_PURPOSES.has(m.labels?.purpose) && m.labels?.role === 'coordinator' && (!m.provider || m.provider === c.primary.name));
   if (providerErrors.some((e) => e.provider === c.primary.name)) { Object.defineProperty(existing, 'providerErrors', { value: providerErrors }); uniqueCoordinator(existing, `${c.primary.name}:${name}`); }
-  if (existing.length) guided(`A coordinator named ${name} already exists. Stop it first: cloudy-cloud coordinator stop ${c.primary.name}:${name}`, { short: `A coordinator named ${name} already exists.`, next: `cloudy-cloud coordinator stop ${c.primary.name}:${name}` });
+  if (existing.length) guided(`A coordinator named ${name} already exists. Stop it first: cloudycloud coordinator stop ${c.primary.name}:${name}`, { short: `A coordinator named ${name} already exists.`, next: `cloudycloud coordinator stop ${c.primary.name}:${name}` });
   // Peers for Remote Control messaging: the running coordinators this same installation made (the install-label
   // check `cloud` reattach uses), by name, excluding the one being started. A failed lookup never fails a start.
   const mine = installId(c.env);
@@ -784,9 +784,9 @@ async function start(c, args) {
     const all = await find(c.provider, 'coordinator');
     // find also matches machine names and ids: a coordinator named like an existing machine on this provider
     // would make every later selector ambiguous even provider-qualified, so start refuses it like a duplicate.
-    if ((all.providerErrors ?? []).some((e) => !e.provider || e.provider === c.primary.name)) guided(`Could not verify the coordinator list on ${c.primary.name}, so ${name} cannot be checked against its machines. Retry when ${c.primary.name} is reachable.`, { short: `Coordinator lookup is incomplete for ${c.primary.name}.`, next: 'cloudy-cloud coordinator ls' });
+    if ((all.providerErrors ?? []).some((e) => !e.provider || e.provider === c.primary.name)) guided(`Could not verify the coordinator list on ${c.primary.name}, so ${name} cannot be checked against its machines. Retry when ${c.primary.name} is reachable.`, { short: `Coordinator lookup is incomplete for ${c.primary.name}.`, next: 'cloudycloud coordinator ls' });
     const alias = all.find((m) => (!m.provider || m.provider === c.primary.name) && m.labels?.name !== name && (m.name === name || m.id === name));
-    if (alias) guided(`A machine on ${c.primary.name} already answers to ${name} (machine ${safeText(mach(alias) ?? alias.id ?? '')}, id ${safeText(String(alias.id ?? ''))}, coordinator ${alias.labels?.name ?? 'unnamed'}). Selectors match names, machine names and ids, so even ${c.primary.name}:${name} would stay ambiguous. Pick another name, or stop it first: cloudy-cloud coordinator stop ${c.primary.name}:${name}`, { short: `A machine on ${c.primary.name} already answers to ${name}.`, next: `cloudy-cloud coordinator stop ${c.primary.name}:${name}` });
+    if (alias) guided(`A machine on ${c.primary.name} already answers to ${name} (machine ${safeText(mach(alias) ?? alias.id ?? '')}, id ${safeText(String(alias.id ?? ''))}, coordinator ${alias.labels?.name ?? 'unnamed'}). Selectors match names, machine names and ids, so even ${c.primary.name}:${name} would stay ambiguous. Pick another name, or stop it first: cloudycloud coordinator stop ${c.primary.name}:${name}`, { short: `A machine on ${c.primary.name} already answers to ${name}.`, next: `cloudycloud coordinator stop ${c.primary.name}:${name}` });
     peers = all.filter((m) => m.state === 'running' && m.labels?.install === mine && m.labels?.name !== name && NAME_RE.test(m.labels?.name ?? '')).map((m) => m.labels.name);
   } catch (e) { if (e?.local) throw e; c.progress('Could not list the other coordinators; this one starts without peers.'); }
   let link = '';
@@ -800,7 +800,7 @@ async function start(c, args) {
     const k = keys.legacy[0];
     // The coordinator copy of the Instabox key is only moved by `setup --more`; other keys keep the generic setup text.
     const g = k === DEFAULT_PROVIDER_KEY
-      ? { whatHappened: 'A real key was about to be placed on a machine whose provider keeps keys off machines.', likelyCause: 'The key was passed the old way, not as a proxy secret.', nextStep: 'Run `cloudy-cloud setup --more` (it stores the coordinator copy of your Instabox key), or ask a workspace admin.' }
+      ? { whatHappened: 'A real key was about to be placed on a machine whose provider keeps keys off machines.', likelyCause: 'The key was passed the old way, not as a proxy secret.', nextStep: 'Run `cloudycloud setup --more` (it stores the coordinator copy of your Instabox key), or ask a workspace admin.' }
       : guideObj('key_on_machine_refused');
     // The terminal fields carry the same facts the embedded labels do — the generic "passed the old way"
     // likely-cause repeats the what-happened, so the fields skip it (the message and --json keep it).
@@ -811,7 +811,7 @@ async function start(c, args) {
   // terminal never warns about it. The piped line and --json fields still name every skipped key, for scripts.
   const warnSkipped = keys.skipped.filter((k) => k !== 'ANTHROPIC_API_KEY');
   const custom = keys.skipped.filter((k) => !SECRET_HOSTS[k]);
-  const skipNote = keys.skipped.length ? `Not sent to the coordinator (not stored as proxy secrets): ${keys.skipped.join(', ')}. Store them with \`cloudy-cloud setup --more\`${custom.length ? '. For a custom key: ' + custom.map((k) => guideObj('key_on_machine_refused', { secret: k, host: customHost(c.env, k) }).nextStep).join(' ') : ''}` : '';
+  const skipNote = keys.skipped.length ? `Not sent to the coordinator (not stored as proxy secrets): ${keys.skipped.join(', ')}. Store them with \`cloudycloud setup --more\`${custom.length ? '. For a custom key: ' + custom.map((k) => guideObj('key_on_machine_refused', { secret: k, host: customHost(c.env, k) }).nextStep).join(' ') : ''}` : '';
   // On a terminal the full instructions print once per key set (recorded in the config); a set it already
   // knows gets one line instead. The full text still goes out every time in piped and --json output.
   const shownSkipped = new Set(readKey(c.configFile, SKIPPED_KEYS).split(/[\s,]+/).filter(Boolean));
@@ -835,9 +835,9 @@ async function start(c, args) {
   accounts.withLock(accDir, () => {
     if (accountArg) {
       const entry = accounts.readIndex(accDir)[accountArg];
-      if (!entry || !existsSync(accounts.credFile(accDir, accountArg))) guided(`There is no saved account ${accountArg}. List them with: cloudy-cloud accounts ls`, { short: `No saved account ${accountArg}.`, next: 'cloudy-cloud accounts ls' });
-      if (entry.leasedBy?.name) guided(`Account ${accountArg} is used by coordinator ${entry.leasedBy.name} — a saved account serves one coordinator at a time.\nNext step: pick another with cloudy-cloud accounts ls, or stop it with cloudy-cloud coordinator stop ${entry.leasedBy.name}`, { short: `Account ${accountArg} is in use by ${entry.leasedBy.name}.`, next: 'cloudy-cloud accounts ls' });
-      if (entry.needsSignIn) guided(`Account ${accountArg} needs a fresh sign-in — its saved credential may be dead, so it is not delivered.\nNext step: sign it in again with cloudy-cloud coordinator login NAME --account ${accountArg} (on a coordinator already leasing it), or pick another account: cloudy-cloud accounts ls`, { short: `Account ${accountArg} needs a fresh sign-in.`, next: 'cloudy-cloud accounts ls' });
+      if (!entry || !existsSync(accounts.credFile(accDir, accountArg))) guided(`There is no saved account ${accountArg}. List them with: cloudycloud accounts ls`, { short: `No saved account ${accountArg}.`, next: 'cloudycloud accounts ls' });
+      if (entry.leasedBy?.name) guided(`Account ${accountArg} is used by coordinator ${entry.leasedBy.name} — a saved account serves one coordinator at a time.\nNext step: pick another with cloudycloud accounts ls, or stop it with cloudycloud coordinator stop ${entry.leasedBy.name}`, { short: `Account ${accountArg} is in use by ${entry.leasedBy.name}.`, next: 'cloudycloud accounts ls' });
+      if (entry.needsSignIn) guided(`Account ${accountArg} needs a fresh sign-in — its saved credential may be dead, so it is not delivered.\nNext step: sign it in again with cloudycloud coordinator login NAME --account ${accountArg} (on a coordinator already leasing it), or pick another account: cloudycloud accounts ls`, { short: `Account ${accountArg} needs a fresh sign-in.`, next: 'cloudycloud accounts ls' });
       useAccount = accountArg;
     } else useAccount = accounts.freeAccounts(accDir, c.now())[0]?.label ?? '';
     if (useAccount) { resId = randomUUID(); accounts.lease(accDir, useAccount, { name, pending: true, resId }, c.now()); }
@@ -872,7 +872,7 @@ async function start(c, args) {
   if (useAccount && accounts.bindLease(accDir, useAccount, { name, machineId: sbx.id ?? sbx.sandboxId, provider: c.primary.name, deleteAt, pending: true }, c.now())) leased = useAccount;
   if (useAccount && !leased) {
     await sbx.kill().catch(() => {}); // the machine never got the credential
-    guided(`Account ${useAccount} was claimed by another coordinator while this machine was being created; the credential was not delivered and the machine was deleted.`, { short: `Account ${useAccount} could not be reserved.`, next: 'cloudy-cloud accounts ls' });
+    guided(`Account ${useAccount} was claimed by another coordinator while this machine was being created; the credential was not delivered and the machine was deleted.`, { short: `Account ${useAccount} could not be reserved.`, next: 'cloudycloud accounts ls' });
   }
   let delivered = false;
   try {
@@ -935,7 +935,7 @@ async function start(c, args) {
     let pane = '';
     try { pane = (await sbx.commands.run('tmux capture-pane -t claude -p -J')).stdout ?? ''; } catch (e) {
       // A command that ran and failed carries exitCode (no tmux session). Anything else is the provider or network: the session may be fine.
-      if (typeof e?.exitCode === 'number') throw Object.assign(new Error(`The Claude session on the new machine exited right after it started. The machine was deleted.\nLikely cause: the launcher or Claude exited at once.\nNext: run cloudy-cloud coordinator start ${name} again; if it repeats, run cloudy-cloud coordinator image for a fresh image.`), { local: true, short: 'The Claude session on the new machine exited right after it started.', reason: 'the launcher or Claude exited at once; the machine was deleted', next: `cloudy-cloud coordinator start ${name}` });
+      if (typeof e?.exitCode === 'number') throw Object.assign(new Error(`The Claude session on the new machine exited right after it started. The machine was deleted.\nLikely cause: the launcher or Claude exited at once.\nNext: run cloudycloud coordinator start ${name} again; if it repeats, run cloudycloud coordinator image for a fresh image.`), { local: true, short: 'The Claude session on the new machine exited right after it started.', reason: 'the launcher or Claude exited at once; the machine was deleted', next: `cloudycloud coordinator start ${name}` });
       screenRead = false;
     }
     // The task is typed into the session, so its own lines can be on screen; they are not errors. Configured values are
@@ -949,8 +949,8 @@ async function start(c, args) {
       if (leased && accounts.LIMIT_LINE.test(line)) accounts.markLimited(accDir, leased, accounts.limitUntil(line, c.now()));
       // The code comes from the matched line, never from words in this message (classify would read "spend limit" as the cause).
       const [code, cause, next, nextCmd] = /invalid api key/i.test(line)
-        ? ['coordinator_invalid_key', 'the session reports an invalid API key', `check the keys the image settings or your --env files send, then run cloudy-cloud coordinator start ${name} again`, `check the machine's Claude settings and your --env files, then start ${name} again`]
-        : ['spend_limit', 'the Claude account on the coordinator has hit its spend or usage limit', `check the plan at claude.ai, then run cloudy-cloud coordinator start ${name} again`, `check the plan at claude.ai, then start ${name} again`];
+        ? ['coordinator_invalid_key', 'the session reports an invalid API key', `check the keys the image settings or your --env files send, then run cloudycloud coordinator start ${name} again`, `check the machine's Claude settings and your --env files, then start ${name} again`]
+        : ['spend_limit', 'the Claude account on the coordinator has hit its spend or usage limit', `check the plan at claude.ai, then run cloudycloud coordinator start ${name} again`, `check the plan at claude.ai, then start ${name} again`];
       // Remote pane text is diagnostic data, not a trusted field: the cause and next are our authored words only.
       throw Object.assign(new Error(`The coordinator session started but is not working. Its screen shows: ${line}\nThe machine was deleted.\nLikely cause: ${cause}.\nNext: ${next}.`), { local: true, code, short: 'The coordinator session started but is not working.', reason: `${cause}; the machine was deleted`, details: [`screen: ${fitCells(line, 40)}`], next: nextCmd });
     }
@@ -1006,7 +1006,7 @@ async function start(c, args) {
   // be ambiguous, so they carry the primary provider prefix; one provider keeps the bare name as before.
   const sel = (c.provider.providers?.length ?? 1) > 1 ? `${c.primary.name}:${name}` : name;
   if (!args.includes('--json') && skipNote && !c.ui.term) c.out(skipNote); // a terminal shows it below the success line
-  if (args.includes('--json')) { c.out(JSON.stringify({ name, machine: shownMachine, remoteControlName: name, attach: `cloudy-cloud coordinator attach ${name}`, started: true, ...(leased && { account: leased }), ...(needsLogin ? { needsLogin: true, ...(loginUrl && { loginUrl }), next: `cloudy-cloud coordinator login ${sel}` } : {}), ...(link && { remoteControlUrl: link }), ...(skipNote && { skippedKeys: keys.skipped, note: skipNote }), ...(waiting && { waiting }), ...(!screenRead && { screenRead: false }) })); storeNotice(c, stored, { json: true }); return { needsLogin, loginUrl, sbx, account: leased, deleteAt }; }
+  if (args.includes('--json')) { c.out(JSON.stringify({ name, machine: shownMachine, remoteControlName: name, attach: `cloudycloud coordinator attach ${name}`, started: true, ...(leased && { account: leased }), ...(needsLogin ? { needsLogin: true, ...(loginUrl && { loginUrl }), next: `cloudycloud coordinator login ${sel}` } : {}), ...(link && { remoteControlUrl: link }), ...(skipNote && { skippedKeys: keys.skipped, note: skipNote }), ...(waiting && { waiting }), ...(!screenRead && { screenRead: false }) })); storeNotice(c, stored, { json: true }); return { needsLogin, loginUrl, sbx, account: leased, deleteAt }; }
   const needsLook = !screenRead || !!waiting; // only then can the first-run prompts be what blocks it
   if (c.ui.term) {
     const u = c.ui;
@@ -1023,34 +1023,34 @@ async function start(c, args) {
       .find((v) => cellWidth(v) <= room) ?? fitCells(`pick "${name}"`, room);
     const reach = (rows) => u.block('Reach it', rows);
     const full = (v) => reach(needsLogin
-      ? [['Sign in', `cloudy-cloud coordinator login ${sel}`], ['Terminal', `cloudy-cloud coordinator attach ${name}`], ['Stop', `cloudy-cloud coordinator stop ${name}`]]
-      : [...(leased ? [['Claude account', leased]] : []), ['Remote Control', v], ['Terminal', `cloudy-cloud coordinator attach ${name}`], ['Stop', `cloudy-cloud coordinator stop ${name}`]]);
+      ? [['Sign in', `cloudycloud coordinator login ${sel}`], ['Terminal', `cloudycloud coordinator attach ${name}`], ['Stop', `cloudycloud coordinator stop ${name}`]]
+      : [...(leased ? [['Claude account', leased]] : []), ['Remote Control', v], ['Terminal', `cloudycloud coordinator attach ${name}`], ['Stop', `cloudycloud coordinator stop ${name}`]]);
     const fits = (t) => t.split('\n').every((l) => cellWidth(l) <= u.width);
     const base = fits(full(rc)) ? full(rc)
-      : [reach(needsLogin ? [['Sign in', `cloudy-cloud coordinator login ${sel}`]] : [...(leased ? [['Claude account', leased]] : []), ['Remote Control', rc]]), `    cloudy-cloud coordinator attach ${name}`, `    cloudy-cloud coordinator stop ${name}`].join('\n');
+      : [reach(needsLogin ? [['Sign in', `cloudycloud coordinator login ${sel}`]] : [...(leased ? [['Claude account', leased]] : []), ['Remote Control', rc]]), `    cloudycloud coordinator attach ${name}`, `    cloudycloud coordinator stop ${name}`].join('\n');
     // The URL goes in the block row when it fits; otherwise on its own line below, whole.
     const linkRow = !needsLogin && link && fits(full(link));
     const block = linkRow ? full(link) : base;
     // The warning wraps whole words: a key name is never cut, and a custom key keeps its host-specific instructions.
     // The full block prints once per key set; a set the config already recorded gets one short line instead.
     const skipBlock = !warnSkipped.length ? [] : !newSkipped.length
-      ? [u.warn(`${warnSkipped.length} local key${warnSkipped.length === 1 ? ' was' : 's were'} not sent to the coordinator; see cloudy-cloud setup --more`)]
+      ? [u.warn(`${warnSkipped.length} local key${warnSkipped.length === 1 ? ' was' : 's were'} not sent to the coordinator; see cloudycloud setup --more`)]
       : [
         ...wrapText(u, `Not sent to the coordinator (not stored as proxy secrets): ${warnSkipped.join(', ')}`).map((l, i) => (i ? `    ${u.dim(l)}` : u.warn(l))),
-        ...(custom.length < warnSkipped.length ? [u.hint('Store them with `cloudy-cloud setup --more`.')] : []),
+        ...(custom.length < warnSkipped.length ? [u.hint('Store them with `cloudycloud setup --more`.')] : []),
         ...custom.flatMap((k) => wrapText(u, `For ${k}: ${guideObj('key_on_machine_refused', { secret: k, host: customHost(c.env, k) }).nextStep}`).map((l) => `    ${u.dim(l)}`)),
       ];
     if (newSkipped.length) updateConfig(c.configFile, { [SKIPPED_KEYS]: [...shownSkipped, ...newSkipped].join(',') });
     c.out([okLine, ...warn, ...skipBlock, '', block, ...(loginUrl ? linkLines(u, loginUrl, 'Sign-in link') : []), ...(link && !linkRow ? linkLines(u, link) : []), ...(link ? qrLines(u, link) : []),
-      ...(!link && !needsLogin ? [cmdFit(u, 'Link not ready yet. Get it with:', `cloudy-cloud coordinator status ${name}`)] : []),
+      ...(!link && !needsLogin ? [cmdFit(u, 'Link not ready yet. Get it with:', `cloudycloud coordinator status ${name}`)] : []),
       ...(stored === 'stored' ? [u.hint(STORE_NOTE)] : []),
-      ...(needsLook || needsLogin ? ['', nextFit(u, needsLogin ? `cloudy-cloud coordinator login ${sel}` : `cloudy-cloud coordinator attach ${name}`)] : [])].join('\n'));
+      ...(needsLook || needsLogin ? ['', nextFit(u, needsLogin ? `cloudycloud coordinator login ${sel}` : `cloudycloud coordinator attach ${name}`)] : [])].join('\n'));
     return { needsLogin, loginUrl, sbx, account: leased, deleteAt }; // `cloud` attaches to — and health-checks — this same machine
   }
-  c.out((!screenRead ? `Could not read the session screen to check it started.\nLook with: cloudy-cloud coordinator attach ${name}\n\n` : needsLogin ? 'The coordinator is waiting for its Claude sign-in (each coordinator has its own).\n\n' : waiting ? `The session is waiting on a prompt: ${waiting}\nRun: cloudy-cloud coordinator attach ${name}, then accept the prompt.\n\n` : '') + `Coordinator ${name} is running on machine ${shownMachine}${task !== undefined ? (needsLogin ? ' and starts on the task once it is signed in' : ' and has started on the task') : ''}. It never pauses. The server deletes it at ${deleteAt}.\n\n` +
-    (needsLogin ? `Sign in to Claude on it:\n  cloudy-cloud coordinator login ${sel}${loginUrl ? `\n  Sign-in link: ${loginUrl}` : ''}\n\n`
-      : `${leased ? `Signed in with saved account ${leased}.\n` : ''}Reach it:\n  - Remote Control: ${link || `open claude.ai/code or the Claude app and pick the session named "${name}" (the link is not ready yet; get it with: cloudy-cloud coordinator status ${name})`}\n  - Terminal: cloudy-cloud coordinator attach ${name}\n\n`) +
-    `${needsLook ? 'Attach once and accept any trust or Remote Control prompts.\n' : ''}Stop it earlier with: cloudy-cloud coordinator stop ${name}`);
+  c.out((!screenRead ? `Could not read the session screen to check it started.\nLook with: cloudycloud coordinator attach ${name}\n\n` : needsLogin ? 'The coordinator is waiting for its Claude sign-in (each coordinator has its own).\n\n' : waiting ? `The session is waiting on a prompt: ${waiting}\nRun: cloudycloud coordinator attach ${name}, then accept the prompt.\n\n` : '') + `Coordinator ${name} is running on machine ${shownMachine}${task !== undefined ? (needsLogin ? ' and starts on the task once it is signed in' : ' and has started on the task') : ''}. It never pauses. The server deletes it at ${deleteAt}.\n\n` +
+    (needsLogin ? `Sign in to Claude on it:\n  cloudycloud coordinator login ${sel}${loginUrl ? `\n  Sign-in link: ${loginUrl}` : ''}\n\n`
+      : `${leased ? `Signed in with saved account ${leased}.\n` : ''}Reach it:\n  - Remote Control: ${link || `open claude.ai/code or the Claude app and pick the session named "${name}" (the link is not ready yet; get it with: cloudycloud coordinator status ${name})`}\n  - Terminal: cloudycloud coordinator attach ${name}\n\n`) +
+    `${needsLook ? 'Attach once and accept any trust or Remote Control prompts.\n' : ''}Stop it earlier with: cloudycloud coordinator stop ${name}`);
   storeNotice(c, stored); // piped stdout keeps only the result; the notice is on stderr
   return { needsLogin, loginUrl, sbx, account: leased, deleteAt };
 }
@@ -1058,19 +1058,19 @@ async function start(c, args) {
 async function attach(c, args, { noAttach = false, machine = null, labelArg = '' } = {}) {
   // `cloud` passes the machine it already validated (`machine`): a same-named machine created after the
   // lookup is not what this attach reaches. Without it the default lookup by name stands.
-  const m = machine ?? uniqueCoordinator(await find(c.provider, 'coordinator', args[0] || usageError('Usage: cloudy-cloud coordinator attach NAME', 'attach', 'attach needs a coordinator name.')), args[0]);
-  if (!m) guided(`No coordinator named ${args[0]}. List them with: cloudy-cloud coordinator ls`, { short: `No coordinator named ${args[0]}.`, next: 'cloudy-cloud coordinator ls', neutral: true });
+  const m = machine ?? uniqueCoordinator(await find(c.provider, 'coordinator', args[0] || usageError('Usage: cloudycloud coordinator attach NAME', 'attach', 'attach needs a coordinator name.')), args[0]);
+  if (!m) guided(`No coordinator named ${args[0]}. List them with: cloudycloud coordinator ls`, { short: `No coordinator named ${args[0]}.`, next: 'cloudycloud coordinator ls', neutral: true });
   // A coordinator made by a different installation is not ours to attach to. A machine without an install
   // label predates labelling: an explicit `attach NAME` is still how one of those is reached (only `cloud`
   // reattach refuses those).
-  if (m.labels?.install && m.labels.install !== installId(c.env)) guided(`Coordinator ${args[0]} belongs to a different cloudy-cloud installation, so it was not attached.\nNext step: list this installation's coordinators with cloudy-cloud coordinator ls`, { short: `Coordinator ${args[0]} belongs to a different cloudy-cloud installation.`, next: 'cloudy-cloud coordinator ls' });
+  if (m.labels?.install && m.labels.install !== installId(c.env)) guided(`Coordinator ${args[0]} belongs to a different cloudycloud installation, so it was not attached.\nNext step: list this installation's coordinators with cloudycloud coordinator ls`, { short: `Coordinator ${args[0]} belongs to a different cloudycloud installation.`, next: 'cloudycloud coordinator ls' });
   const selected = providerFor(c.provider, m);
   if (c.tty && !noAttach) { // on a terminal, open the session here
     const argv = selected.shellArgv(mach(m), ['tmux', 'attach', '-t', 'claude'], { tty: true });
     const r = c.spawn(argv[0], argv.slice(1), { stdio: 'inherit', env: { ...process.env, ...selected.shellEnv?.() }, ...selected.shellSpawnOpts?.(argv) });
     // doctor checks self-hosted boxes only; everywhere else the fix is the missing provider CLI itself.
-    if (r?.error) guided(selected.name === 'self-hosted' ? `Could not start ${argv[0]} (${r.error.message}). Install it or run: cloudy-cloud doctor` : `Could not start ${argv[0]} (${r.error.message}). Install ${argv[0]} first.`,
-      selected.name === 'self-hosted' ? { short: `Could not start ${argv[0]} (${r.error.message}).`, reason: 'Install it first, or:', next: 'cloudy-cloud doctor' } : { short: `Could not start ${argv[0]} (${r.error.message}).`, next: `install ${argv[0]}, then attach again` });
+    if (r?.error) guided(selected.name === 'self-hosted' ? `Could not start ${argv[0]} (${r.error.message}). Install it or run: cloudycloud doctor` : `Could not start ${argv[0]} (${r.error.message}). Install ${argv[0]} first.`,
+      selected.name === 'self-hosted' ? { short: `Could not start ${argv[0]} (${r.error.message}).`, reason: 'Install it first, or:', next: 'cloudycloud doctor' } : { short: `Could not start ${argv[0]} (${r.error.message}).`, next: `install ${argv[0]}, then attach again` });
     const code = r?.status ?? (r?.signal ? 128 + (osConstants.signals[r.signal] ?? 0) : 1);
     // After the attach returns, an install-labeled machine runs the same post-sign-in work `login`
     // does — a new sign-in is saved, a leased account's newest credential syncs back, the link is
@@ -1081,7 +1081,7 @@ async function attach(c, args, { noAttach = false, machine = null, labelArg = ''
     return code;
   }
   if (c.ui.term) c.out(c.ui.hint('Run this to attach:'));
-  c.out(`cloudy-cloud coordinator attach ${args[0]}`);
+  c.out(`cloudycloud coordinator attach ${args[0]}`);
 }
 
 // The code the browser sign-in shows, typed into the pane's sign-in prompt: word characters only.
@@ -1103,7 +1103,7 @@ async function afterSignIn(c, sbx, name, m, j = null) {
   try { pane = (await sbx.commands.run('tmux capture-pane -t claude -p -J', { timeoutMs: 15_000 })).stdout ?? ''; }
   catch (e) {
     if (typeof e?.exitCode !== 'number') return; // a transport failure is not a verdict: the machine stays
-    guided(`The Claude session on ${name} exited. The machine was kept — nothing it did is lost.\nLikely cause: the launcher or Claude exited.\nNext: inspect it with cloudy-cloud coordinator attach ${name}, or stop it with cloudy-cloud coordinator stop ${name}.`, { short: `The Claude session on ${name} exited.`, reason: 'the launcher or Claude exited; the machine was kept', next: `cloudy-cloud coordinator stop ${name}` });
+    guided(`The Claude session on ${name} exited. The machine was kept — nothing it did is lost.\nLikely cause: the launcher or Claude exited.\nNext: inspect it with cloudycloud coordinator attach ${name}, or stop it with cloudycloud coordinator stop ${name}.`, { short: `The Claude session on ${name} exited.`, reason: 'the launcher or Claude exited; the machine was kept', next: `cloudycloud coordinator stop ${name}` });
   }
   const line = paneState(secretValues(c.env, c.provider.keyName, consentedLiterals(c.env)).reduce((t, v) => t.split(v).join('[redacted]'), pane), await taskBrief(sbx)).blocked;
   if (!line) return; // waiting on a prompt or still at the sign-in: the machine stays
@@ -1120,7 +1120,7 @@ async function afterSignIn(c, sbx, name, m, j = null) {
   const [code, cause] = /invalid api key/i.test(line)
     ? ['coordinator_invalid_key', "the session reports an invalid API key; check the keys the image settings or your --env files send"]
     : ['spend_limit', 'the Claude account on the coordinator has hit its spend or usage limit; check the plan at claude.ai'];
-  guided(`The coordinator session is not working after sign-in. Its screen shows: ${line}\nThe machine was kept — inspect it with cloudy-cloud coordinator attach ${name}.\nLikely cause: ${cause}.\nNext: cloudy-cloud coordinator stop ${name}.`, { code, short: 'The coordinator session is not working after sign-in.', reason: `${cause}; the machine was kept`, details: [`screen: ${fitCells(line, 40)}`], next: `cloudy-cloud coordinator stop ${name}` });
+  guided(`The coordinator session is not working after sign-in. Its screen shows: ${line}\nThe machine was kept — inspect it with cloudycloud coordinator attach ${name}.\nLikely cause: ${cause}.\nNext: cloudycloud coordinator stop ${name}.`, { code, short: 'The coordinator session is not working after sign-in.', reason: `${cause}; the machine was kept`, details: [`screen: ${fitCells(line, 40)}`], next: `cloudycloud coordinator stop ${name}` });
 }
 
 // After an interactive attach returns: the account work FIRST — a new sign-in is saved and leased,
@@ -1152,12 +1152,12 @@ async function postAttach(c, name, get, code, { machine = null, labelArg = '' } 
       await afterSignIn(c, sbx, name, machine, j);
       const url = await readLink(sbx);
       if (url) { for (const l of linkLines(c.ui, url)) c.out(l); for (const l of qrLines(c.ui, url)) c.out(l); }
-      else c.out(`Signed in. The Remote Control link is not ready yet; get it with: cloudy-cloud coordinator status ${name}`);
+      else c.out(`Signed in. The Remote Control link is not ready yet; get it with: cloudycloud coordinator status ${name}`);
     } else {
       await afterSignIn(c, sbx, name, machine);
-      c.out(`Not signed in yet — run: cloudy-cloud coordinator login ${name}`);
+      c.out(`Not signed in yet — run: cloudycloud coordinator login ${name}`);
     }
-  } catch (e) { if (e?.local) throw e; c.out(`Check the session with: cloudy-cloud coordinator status ${name}`); }
+  } catch (e) { if (e?.local) throw e; c.out(`Check the session with: cloudycloud coordinator status ${name}`); }
   return code;
 }
 
@@ -1173,11 +1173,11 @@ async function login(c, args) {
   if (code === '-') code = (await c.stdin()).split('\n')[0].trim();
   if (code !== undefined && !CODE_RE.test(code)) usageError('--code takes 1 to 512 characters of letters, digits, #, _ and -, or - to read the code from stdin.', 'login', '--code takes 1 to 512 characters of letters, digits, #, _ and -, or - to read the code from stdin.');
   const m = uniqueCoordinator(await find(c.provider, 'coordinator', name), name);
-  if (!m) guided(`No coordinator named ${name}. List them with: cloudy-cloud coordinator ls`, { short: `No coordinator named ${name}.`, next: 'cloudy-cloud coordinator ls', neutral: true });
-  if (m.labels?.install && m.labels.install !== installId(c.env)) guided(`Coordinator ${name} belongs to a different cloudy-cloud installation, so it was not signed in.\nNext step: list this installation's coordinators with cloudy-cloud coordinator ls`, { short: `Coordinator ${name} belongs to a different cloudy-cloud installation.`, next: 'cloudy-cloud coordinator ls' });
+  if (!m) guided(`No coordinator named ${name}. List them with: cloudycloud coordinator ls`, { short: `No coordinator named ${name}.`, next: 'cloudycloud coordinator ls', neutral: true });
+  if (m.labels?.install && m.labels.install !== installId(c.env)) guided(`Coordinator ${name} belongs to a different cloudycloud installation, so it was not signed in.\nNext step: list this installation's coordinators with cloudycloud coordinator ls`, { short: `Coordinator ${name} belongs to a different cloudycloud installation.`, next: 'cloudycloud coordinator ls' });
   // A machine with no install label cannot be verified as this installation's: a code is never typed into it.
   // Signing in there by hand (attach, the same way `coordinator attach` stays open to legacy machines) remains.
-  if (code !== undefined && m.labels?.install !== installId(c.env)) guided(`Coordinator ${name} has no installation label, so cloudy-cloud cannot verify it is yours; the code was not sent.\nNext step: finish the sign-in on the machine itself — attach with cloudy-cloud coordinator attach ${name}`, { short: `Coordinator ${name} cannot be verified as yours.`, reason: 'it has no installation label; the code was not sent', next: `cloudy-cloud coordinator attach ${name}` });
+  if (code !== undefined && m.labels?.install !== installId(c.env)) guided(`Coordinator ${name} has no installation label, so cloudycloud cannot verify it is yours; the code was not sent.\nNext step: finish the sign-in on the machine itself — attach with cloudycloud coordinator attach ${name}`, { short: `Coordinator ${name} cannot be verified as yours.`, reason: 'it has no installation label; the code was not sent', next: `cloudycloud coordinator attach ${name}` });
   const sbx = await providerFor(c.provider, m).connect(m.id, { retry: false });
   const task = await taskBrief(sbx); // the uploaded brief: its pane lines are quotes, not live state
   const paneOf = async () => {
@@ -1187,11 +1187,11 @@ async function login(c, args) {
   };
   let st;
   try { st = await paneOf(); } catch (e) {
-    guided(`Could not read the ${name} session screen${e?.message ? `: ${safeText(e.message)}` : ''}. Check the coordinator with cloudy-cloud coordinator status ${name}`, { short: `Could not read the ${name} session screen.`, next: `cloudy-cloud coordinator status ${name}` });
+    guided(`Could not read the ${name} session screen${e?.message ? `: ${safeText(e.message)}` : ''}. Check the coordinator with cloudycloud coordinator status ${name}`, { short: `Could not read the ${name} session screen.`, next: `cloudycloud coordinator status ${name}` });
   }
   if (code === undefined) {
     // A terminal is required: signing in means seeing the pane (the URL and the code prompt live there).
-    if (!c.tty) guided(`coordinator login opens the session on a terminal. For a non-interactive finish, pass the code the browser showed: cloudy-cloud coordinator login ${name} --code CODE`, { short: 'coordinator login needs a terminal.', reason: 'the sign-in lives in the session pane', next: `cloudy-cloud coordinator login ${name} --code CODE` });
+    if (!c.tty) guided(`coordinator login opens the session on a terminal. For a non-interactive finish, pass the code the browser showed: cloudycloud coordinator login ${name} --code CODE`, { short: 'coordinator login needs a terminal.', reason: 'the sign-in lives in the session pane', next: `cloudycloud coordinator login ${name} --code CODE` });
     if (/Login expired|\/login/i.test(st.signin)) c.out('Type /login and sign in.');
     const r = await attach(c, args, { machine: m, labelArg: accountArg });
     // The person signs in inside the attach, then detaches: an install-labeled machine already ran
@@ -1202,7 +1202,7 @@ async function login(c, args) {
   // The code reaches Claude only at a live sign-in prompt: `claude auth login` must be running on the machine
   // (launch.sh's login-active marker) AND the pane's last lines must be the code prompt — transcript text that
   // merely mentions a code, or a stale prompt, must not swallow the code.
-  if (!st.codePrompt || !(await loginActive(sbx))) guided(`Coordinator ${name} is not waiting for a sign-in code. Check its screen with cloudy-cloud coordinator status ${name}; if Claude is already running in the pane, type /login in it first (attach with cloudy-cloud coordinator attach ${name})`, { short: `Coordinator ${name} is not waiting for a sign-in code.`, next: `cloudy-cloud coordinator status ${name}` });
+  if (!st.codePrompt || !(await loginActive(sbx))) guided(`Coordinator ${name} is not waiting for a sign-in code. Check its screen with cloudycloud coordinator status ${name}; if Claude is already running in the pane, type /login in it first (attach with cloudycloud coordinator attach ${name})`, { short: `Coordinator ${name} is not waiting for a sign-in code.`, next: `cloudycloud coordinator status ${name}` });
   // The code travels by file, never in a remote command string (a command sits in the remote shell log):
   // written to a mode-600 file in the 700 config dir, loaded into the tmux buffer, pasted, then removed.
   const home = (await sbx.commands.run('printf %s "$HOME"', { timeoutMs: 15_000 })).stdout.trim();
@@ -1224,7 +1224,7 @@ async function login(c, args) {
     }
     await c.sleep(2000);
   }
-  guided(`The code was sent, but Claude on ${name} is still not signed in after 60 seconds. Look at the session with cloudy-cloud coordinator login ${name}: the browser sign-in may not have finished, or the code may be wrong.`, { short: `Claude on ${name} is still not signed in.`, reason: 'the code was sent but the sign-in did not finish in 60 seconds', next: `cloudy-cloud coordinator login ${name}` });
+  guided(`The code was sent, but Claude on ${name} is still not signed in after 60 seconds. Look at the session with cloudycloud coordinator login ${name}: the browser sign-in may not have finished, or the code may be wrong.`, { short: `Claude on ${name} is still not signed in.`, reason: 'the code was sent but the sign-in did not finish in 60 seconds', next: `cloudycloud coordinator login ${name}` });
 }
 
 // Reads a coordinator's screen once, read-only. waiting is the prompt line a person must answer ('' if none);
@@ -1255,24 +1255,24 @@ const screenText = (r) => (!r.read ? 'screen not read' : r.signin ? 'waiting for
 
 async function status(c, args) {
   const m = uniqueCoordinator(await find(c.provider, 'coordinator', args[0]), args[0]);
-  if (!m) guided(`No coordinator named ${args[0]}. List them with: cloudy-cloud coordinator ls`, { short: `No coordinator named ${args[0]}.`, next: 'cloudy-cloud coordinator ls', neutral: true });
+  if (!m) guided(`No coordinator named ${args[0]}. List them with: cloudycloud coordinator ls`, { short: `No coordinator named ${args[0]}.`, next: 'cloudycloud coordinator ls', neutral: true });
   const r = await screenOf(c, m, { withLink: true }), name = args[0], state = safeText(m.state ?? '') || 'unknown';
   // The account the screen implies: limit → limitedUntil, dead sign-in → needsSignIn, healthy → sync back.
   if (r.read) await accountFromScreen(c, m, r);
   const shown = safeText(mach(m) ?? '') || 'unknown'; // the server-reported name is display data
   const multiProvider = (c.provider.providers?.length ?? 1) > 1;
-  const attach = `cloudy-cloud coordinator attach ${name}`;
+  const attach = `cloudycloud coordinator attach ${name}`;
   // The printed login command must resolve: with several providers configured it carries the row's provider.
   const sel = multiProvider ? `${m.provider ?? c.primary.name}:${name.slice(name.indexOf(':') + 1)}` : name;
   const accLabel = ownAccount(c, m);
-  if (args.includes('--json')) return c.out(JSON.stringify({ name, provider: m.provider ?? c.primary.name, machine: shown, state, screenRead: r.read, ...(accLabel && { account: accLabel }), ...(r.signin ? { needsLogin: true, ...(r.loginUrl && { loginUrl: r.loginUrl }), next: `cloudy-cloud coordinator login ${sel}` } : {}), ...(r.waiting && { waiting: r.waiting }), ...(r.link && { remoteControlUrl: r.link }), attach }));
+  if (args.includes('--json')) return c.out(JSON.stringify({ name, provider: m.provider ?? c.primary.name, machine: shown, state, screenRead: r.read, ...(accLabel && { account: accLabel }), ...(r.signin ? { needsLogin: true, ...(r.loginUrl && { loginUrl: r.loginUrl }), next: `cloudycloud coordinator login ${sel}` } : {}), ...(r.waiting && { waiting: r.waiting }), ...(r.link && { remoteControlUrl: r.link }), attach }));
   if (c.ui.term) {
     const u = c.ui;
     const screen = !r.read ? 'not readable' : r.signin ? u.paint(u.col.warn, 'waiting for Claude sign-in') : r.waiting ? `waiting on a prompt: ${u.paint(u.col.warn, fitCells(r.waiting, Math.max(8, u.width - 35)))}` : 'no prompt waiting';
     // a stopped coordinator has no live session to attach to: no attach action
-    return c.out([u.block(`Coordinator ${name}`, [...(multiProvider ? [['Provider', m.provider ?? c.primary.name]] : []), ['Machine', shown], ['State', state], ['Screen', screen]]), ...(r.link ? [...linkLines(u, r.link), ...qrLines(u, r.link)] : []), ...(r.loginUrl ? linkLines(u, r.loginUrl, 'Sign-in link') : []), r.signin ? nextFit(u, `cloudy-cloud coordinator login ${sel}`) : r.waiting ? nextFit(u, `cloudy-cloud coordinator attach ${name}`) : state === 'running' ? attachFit(u, name) : ''].filter(Boolean).join('\n'));
+    return c.out([u.block(`Coordinator ${name}`, [...(multiProvider ? [['Provider', m.provider ?? c.primary.name]] : []), ['Machine', shown], ['State', state], ['Screen', screen]]), ...(r.link ? [...linkLines(u, r.link), ...qrLines(u, r.link)] : []), ...(r.loginUrl ? linkLines(u, r.loginUrl, 'Sign-in link') : []), r.signin ? nextFit(u, `cloudycloud coordinator login ${sel}`) : r.waiting ? nextFit(u, `cloudycloud coordinator attach ${name}`) : state === 'running' ? attachFit(u, name) : ''].filter(Boolean).join('\n'));
   }
-  c.out([`Coordinator ${name}${multiProvider ? ` on ${m.provider ?? c.primary.name}` : ''} machine ${shown}: ${state}`, `Screen: ${screenText(r)}`, r.link && `Remote Control: ${r.link}`, r.loginUrl && `Sign-in link: ${r.loginUrl}`, r.signin ? `Next: cloudy-cloud coordinator login ${sel}` : r.waiting ? `Answer it by attaching, or with Remote Control: ${attach}` : `Attach: ${attach}`].filter(Boolean).join('\n'));
+  c.out([`Coordinator ${name}${multiProvider ? ` on ${m.provider ?? c.primary.name}` : ''} machine ${shown}: ${state}`, `Screen: ${screenText(r)}`, r.link && `Remote Control: ${r.link}`, r.loginUrl && `Sign-in link: ${r.loginUrl}`, r.signin ? `Next: cloudycloud coordinator login ${sel}` : r.waiting ? `Answer it by attaching, or with Remote Control: ${attach}` : `Attach: ${attach}`].filter(Boolean).join('\n'));
 }
 
 async function ls(c, args = []) {
@@ -1285,13 +1285,13 @@ async function ls(c, args = []) {
   // A complete listing is also how stale leases die: a coordinator the listing no longer shows
   // cannot still hold its account. providerErrors mean the inventory is partial — release nothing.
   if (preLeases.length) await releaseStaleLeases(c, rows, preLeases);
-  for (const e of rows.providerErrors ?? []) c.note(`cloudy-cloud coordinator: could not list ${e.provider}; that provider's coordinators are omitted.`);
+  for (const e of rows.providerErrors ?? []) c.note(`cloudycloud coordinator: could not list ${e.provider}; that provider's coordinators are omitted.`);
   if (!rows.length) {
     if (asJson) return c.out('[]');
     if (!c.ui.term) return c.out('No coordinators.');
     // On a provider that cannot run coordinators there is no coordinator command to point at.
     if (c.provider.text?.coordinatorRefusal || !c.primary.caps?.hasSnapshots) return c.out('  No coordinators yet.');
-    return c.out(['  No coordinators yet.', c.ui.next('cloudy-cloud cloud')].join('\n'));
+    return c.out(['  No coordinators yet.', c.ui.next('cloudycloud cloud')].join('\n'));
   }
   // Names and states come from the server, so strip terminal control characters before printing them.
   const clean = (v) => safeText(v ?? '').replace(/\n/g, ' ');
@@ -1312,7 +1312,7 @@ async function ls(c, args = []) {
     const argOk = (d, i) => NAME_RE.test(rows[i].labels?.name ?? '');
     const signinRow = data.find((d, i) => d.screen === 'waiting for Claude sign-in' && argOk(d, i));
     const waitingRow = data.find((d, i) => d.screen.startsWith('waiting on a prompt') && argOk(d, i));
-    const nextCmd = signinRow ? `cloudy-cloud coordinator login ${multiProvider ? `${signinRow.provider}:${signinRow.name}` : signinRow.name}` : waitingRow ? `cloudy-cloud coordinator attach ${waitingRow.name}` : '';
+    const nextCmd = signinRow ? `cloudycloud coordinator login ${multiProvider ? `${signinRow.provider}:${signinRow.name}` : signinRow.name}` : waitingRow ? `cloudycloud coordinator attach ${waitingRow.name}` : '';
     const done = (text) => c.out(nextCmd ? `${text}\n\n${nextFit(u, nextCmd)}` : text);
     // DELETES is the relative time only; the ISO date stays in the piped TSV.
     const rowCells = (d, machine) => [d.name, ...(multiProvider ? [d.provider] : []), [[d.state, color[d.state] ?? u.col.err]], u.rel(d.created), ...(machine ? [d.machine] : []),
@@ -1349,9 +1349,9 @@ async function ls(c, args = []) {
 }
 
 async function stop(c, args) {
-  const name = args[0] || usageError('Usage: cloudy-cloud coordinator stop NAME', 'stop', 'stop needs a coordinator name.');
+  const name = args[0] || usageError('Usage: cloudycloud coordinator stop NAME', 'stop', 'stop needs a coordinator name.');
   const m = uniqueCoordinator(await find(c.provider, 'coordinator', name), name);
-  if (!m) guided(`No coordinator named ${name}. List them with: cloudy-cloud coordinator ls`, { short: `No coordinator named ${name}.`, next: 'cloudy-cloud coordinator ls', neutral: true });
+  if (!m) guided(`No coordinator named ${name}. List them with: cloudycloud coordinator ls`, { short: `No coordinator named ${name}.`, next: 'cloudycloud coordinator ls', neutral: true });
   const accLabel = ownAccount(c, m);
   // Before the machine goes, its newest credential comes back to the laptop. 'failed' — or no read
   // at all — means the saved copy was never verified current: the machine carries the newer token
@@ -1361,7 +1361,7 @@ async function stop(c, args) {
     try {
       const sbx = await providerFor(c.provider, m).connect(m.id, { retry: false });
       verified = (await accounts.syncBack(accounts.accountsDir(c.env), sbx, accLabel, c.now(), machineLease(c, m)?.leasedBy)) !== 'failed';
-    } catch (e) { c.note(`cloudy-cloud: could not sync the credential back to account ${accLabel} (${safeText(e.message ?? e)}); the newest token goes with the machine.`); }
+    } catch (e) { c.note(`cloudycloud: could not sync the credential back to account ${accLabel} (${safeText(e.message ?? e)}); the newest token goes with the machine.`); }
   }
   c.progress('Deleting the coordinator machine...');
   const selected = providerFor(c.provider, m);
@@ -1383,8 +1383,8 @@ async function finish(c, args, deps) {
   const force = args.includes('--force');
   const host = deps.hostname ?? osHostname();
   const mname = (c.provider.providers ?? [c.provider]).map((p) => p.localMachineName(host)).find(Boolean) ?? '';
-  const notHere = `This is not a coordinator machine (hostname ${host}). finish only runs on a machine started with: cloudy-cloud coordinator start`;
-  const notHereFields = { short: 'This is not a coordinator machine.', reason: `hostname ${host}`, next: 'cloudy-cloud coordinator start NAME --repo URL' };
+  const notHere = `This is not a coordinator machine (hostname ${host}). finish only runs on a machine started with: cloudycloud coordinator start`;
+  const notHereFields = { short: 'This is not a coordinator machine.', reason: `hostname ${host}`, next: 'cloudycloud coordinator start NAME --repo URL' };
   if (!mname) guided(notHere, notHereFields);
   const me = (await c.provider.list({ role: 'coordinator' })).find((m) => mach(m) === providerFor(c.provider, m).localMachineName(host) && OUR_PURPOSES.has(m.labels?.purpose) && m.labels?.role === 'coordinator');
   if (!me?.id) guided(notHere, notHereFields);
@@ -1482,20 +1482,20 @@ async function accountsCmd(c, args) {
   }
   if (sub === 'rm') {
     const label = args[1];
-    if (!accounts.validLabel(label ?? '')) guided(`Usage: cloudy-cloud accounts rm LABEL`, { short: 'accounts rm needs a saved account label.', details: ['Usage: cloudy-cloud accounts ls [--json] | rm LABEL | sync [--watch]', 'List them with: cloudy-cloud accounts ls'], next: 'cloudy-cloud accounts ls' });
+    if (!accounts.validLabel(label ?? '')) guided(`Usage: cloudycloud accounts rm LABEL`, { short: 'accounts rm needs a saved account label.', details: ['Usage: cloudycloud accounts ls [--json] | rm LABEL | sync [--watch]', 'List them with: cloudycloud accounts ls'], next: 'cloudycloud accounts ls' });
     // The lease check, the file removal and the index update are one locked step — a lease granted
     // mid-remove can never strand a delivered credential whose index row is already gone.
     accounts.withLock(dir, () => {
       const entry = accounts.readIndex(dir)[label];
-      if (!entry && !existsSync(accounts.credFile(dir, label))) guided(`There is no saved account ${label}. List them with: cloudy-cloud accounts ls`, { short: `No saved account ${label}.`, next: 'cloudy-cloud accounts ls', neutral: true });
-      if (entry?.leasedBy?.name) guided(`Account ${label} is used by coordinator ${entry.leasedBy.name} — a saved account serves one coordinator at a time.\nNext step: stop it with cloudy-cloud coordinator stop ${entry.leasedBy.name}`, { short: `Account ${label} is in use by ${entry.leasedBy.name}.`, next: `cloudy-cloud coordinator stop ${entry.leasedBy.name}` });
+      if (!entry && !existsSync(accounts.credFile(dir, label))) guided(`There is no saved account ${label}. List them with: cloudycloud accounts ls`, { short: `No saved account ${label}.`, next: 'cloudycloud accounts ls', neutral: true });
+      if (entry?.leasedBy?.name) guided(`Account ${label} is used by coordinator ${entry.leasedBy.name} — a saved account serves one coordinator at a time.\nNext step: stop it with cloudycloud coordinator stop ${entry.leasedBy.name}`, { short: `Account ${label} is in use by ${entry.leasedBy.name}.`, next: `cloudycloud coordinator stop ${entry.leasedBy.name}` });
       // The credential file plus leftover temp files of its writes go together. Only a missing file
       // is ignored — any other unlink failure is reported, and the index entry stays while the
       // credential file does (the account is still there).
       const { gone, failed } = accounts.removeAccountFiles(dir, label);
       if (!gone || failed.length) {
         if (entry && gone) accounts.updateAccount(dir, label, () => null);
-        guided(`Could not remove every file of saved account ${label}: ${failed.map((p) => safeText(p)).join('; ')}.${gone ? ' Its index entry was removed anyway.' : ' The account is still saved.'}`, { short: `Could not remove every file of ${label}.`, next: `check the account files under ${tilde(dir, c.env)}, then run cloudy-cloud accounts rm ${label} again` });
+        guided(`Could not remove every file of saved account ${label}: ${failed.map((p) => safeText(p)).join('; ')}.${gone ? ' Its index entry was removed anyway.' : ' The account is still saved.'}`, { short: `Could not remove every file of ${label}.`, next: `check the account files under ${tilde(dir, c.env)}, then run cloudycloud accounts rm ${label} again` });
       }
       if (entry) accounts.updateAccount(dir, label, () => null);
     });
@@ -1506,7 +1506,7 @@ async function accountsCmd(c, args) {
     for (const line of await syncAccounts(c)) c.out(line);
     return;
   }
-  guided(`Usage: cloudy-cloud accounts ls [--json] | rm LABEL | sync [--watch]`, { short: `${sub ? `"${sub}" is not an` : 'accounts needs a'} command.`, details: ['Usage: cloudy-cloud accounts ls [--json] | rm LABEL | sync [--watch]'], next: 'cloudy-cloud accounts --help', wrapShort: true });
+  guided(`Usage: cloudycloud accounts ls [--json] | rm LABEL | sync [--watch]`, { short: `${sub ? `"${sub}" is not an` : 'accounts needs a'} command.`, details: ['Usage: cloudycloud accounts ls [--json] | rm LABEL | sync [--watch]'], next: 'cloudycloud accounts --help', wrapShort: true });
 }
 
 // Rejects bad arguments before any key is read or the network is touched.
@@ -1514,10 +1514,10 @@ const START_OPTIONS = ['--repo', '--branch', '--task', '--task-file', '--max-hou
 const CLOUD_OPTIONS = ['--name', '--branch', '--max-hours', '--model', '--env', '--account'];
 const CLOUD_FLAGS = ['--no-attach', '--json'];
 function validateArgs(cmd, args) {
-  const bad = (message, short = message) => usageError(`${message}\nRun: cloudy-cloud coordinator ${cmd} --help`, cmd, short);
+  const bad = (message, short = message) => usageError(`${message}\nRun: cloudycloud coordinator ${cmd} --help`, cmd, short);
   if (cmd === 'cloud') {
     const seen = new Set();
-    const badCloud = (message) => guided(`${message}\nUsage: cloudy-cloud cloud [--name N] [--branch B] [--max-hours H] [--model M] [--env FILE]... [--no-attach] [--json]`, { short: message, next: 'cloudy-cloud cloud --help', wrapShort: true });
+    const badCloud = (message) => guided(`${message}\nUsage: cloudycloud cloud [--name N] [--branch B] [--max-hours H] [--model M] [--env FILE]... [--no-attach] [--json]`, { short: message, next: 'cloudycloud cloud --help', wrapShort: true });
     for (let i = 0; i < args.length; i++) {
       const option = args[i];
       if (CLOUD_FLAGS.includes(option)) { if (seen.has(option)) badCloud(`Repeated option: ${option}`); seen.add(option); continue; }
@@ -1553,7 +1553,7 @@ function validateArgs(cmd, args) {
   }
   if (cmd === 'accounts') {
     const [sub, ...rest] = args;
-    const badA = (message, short = message) => guided(`${message}\nUsage: cloudy-cloud accounts ls [--json] | rm LABEL | sync [--watch]`, { short, details: ['Usage: cloudy-cloud accounts ls [--json] | rm LABEL | sync [--watch]'], next: 'cloudy-cloud accounts --help', wrapShort: true });
+    const badA = (message, short = message) => guided(`${message}\nUsage: cloudycloud accounts ls [--json] | rm LABEL | sync [--watch]`, { short, details: ['Usage: cloudycloud accounts ls [--json] | rm LABEL | sync [--watch]'], next: 'cloudycloud accounts --help', wrapShort: true });
     if (sub === 'ls') { if (rest.length > 1 || rest.some((a) => a !== '--json')) badA('Expected accounts ls [--json].'); return; }
     if (sub === 'rm') { if (rest.length !== 1 || rest[0].startsWith('-')) badA('Expected accounts rm LABEL.'); return; }
     if (sub === 'sync') { if (rest.length > 1 || rest.some((a) => a !== '--watch')) badA('Expected accounts sync [--watch].'); return; }
@@ -1582,15 +1582,15 @@ async function cloud(c, args) {
   refuseEgress(c.env, 'cloud');
   const dir = c.cwd ?? process.cwd();
   const git = (...a) => { const r = c.spawn('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); return !r?.error && r.status === 0 ? (r.stdout ?? '').trim() : null; };
-  if (git('rev-parse', '--is-inside-work-tree') !== 'true') guided('cloudy-cloud cloud runs inside a git repository whose origin is on github.com. Run it inside a clone, or start a coordinator the general way: cloudy-cloud coordinator start NAME --repo URL', { short: 'Not inside a git repository.', next: 'cd into a clone, then run cloudy-cloud cloud again' });
+  if (git('rev-parse', '--is-inside-work-tree') !== 'true') guided('cloudycloud cloud runs inside a git repository whose origin is on github.com. Run it inside a clone, or start a coordinator the general way: cloudycloud coordinator start NAME --repo URL', { short: 'Not inside a git repository.', next: 'cd into a clone, then run cloudycloud cloud again' });
   const remote = git('remote', 'get-url', 'origin') ?? '';
   // The URL itself is never echoed back: an https remote can carry a credential. Only owner/repo is extracted.
   const m = remote.match(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/);
   const repo = m && REPO_RE.test(`https://github.com/${m[1]}`) ? `https://github.com/${m[1]}` : '';
-  if (!repo) guided('cloudy-cloud cloud needs an origin that is a github.com repository (https or ssh). Start a coordinator the general way: cloudy-cloud coordinator start NAME --repo URL', { short: 'The origin is not a github.com URL.', next: 'cloudy-cloud coordinator start NAME --repo URL' });
+  if (!repo) guided('cloudycloud cloud needs an origin that is a github.com repository (https or ssh). Start a coordinator the general way: cloudycloud coordinator start NAME --repo URL', { short: 'The origin is not a github.com URL.', next: 'cloudycloud coordinator start NAME --repo URL' });
   const branch = flag(args, '--branch') ?? git('branch', '--show-current');
   if (!branch) guided('There is no current branch (HEAD is detached). Check out a branch or pass --branch.', { short: 'No current branch (detached HEAD).', next: 'check out a branch, or pass --branch' });
-  if (!/^[\w./-]+$/.test(branch)) guided('--branch has characters that are not allowed.', { short: '--branch has characters that are not allowed.', next: 'cloudy-cloud cloud --help' });
+  if (!/^[\w./-]+$/.test(branch)) guided('--branch has characters that are not allowed.', { short: '--branch has characters that are not allowed.', next: 'cloudycloud cloud --help' });
   const path = repoPath(repo); // owner/repo — the value the machine's repo label stores
   const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
   // The default name is <owner>-<repo>-<branch>-<hash>: the short hash of owner/repo/branch always rides
@@ -1598,7 +1598,7 @@ async function cloud(c, args) {
   const wanted = slug(`${path.replace('/', '-')}-${branch}`);
   const auto = `${wanted.slice(0, 32).replace(/-+$/g, '')}-${createHash('sha1').update(`${path}@${branch}`).digest('hex').slice(0, 7)}`;
   const name = flag(args, '--name') ?? auto;
-  if (!NAME_RE.test(name)) guided(`The coordinator name "${safeText(name)}" is not valid. Pass one with --name: lowercase letters, digits and hyphens (1 to 40 characters).`, { short: 'The coordinator name must use lowercase letters, digits and hyphens (1 to 40 characters).', next: 'cloudy-cloud cloud --help' });
+  if (!NAME_RE.test(name)) guided(`The coordinator name "${safeText(name)}" is not valid. Pass one with --name: lowercase letters, digits and hyphens (1 to 40 characters).`, { short: 'The coordinator name must use lowercase letters, digits and hyphens (1 to 40 characters).', next: 'cloudycloud cloud --help' });
   const json = args.includes('--json');
   // Reattach only to a RUNNING coordinator THIS installation made (install label) whose repo and branch
   // labels match this checkout — a bare name match could otherwise hand the session of a teammate's
@@ -1613,12 +1613,12 @@ async function cloud(c, args) {
       const m0 = existing[0], labels = m0.labels ?? {};
       const conflict = m0.state !== 'running' ? `it is ${safeText(m0.state ?? '') || 'not running'}`
         : !labels.install ? 'it has no installation label (it was made before coordinators carried one), so cloud cannot verify it is yours'
-        : labels.install !== mine ? 'it belongs to a different cloudy-cloud installation'
+        : labels.install !== mine ? 'it belongs to a different cloudycloud installation'
         : labels.repo !== path ? `it belongs to ${safeText(labels.repo ?? '') || 'a different repository'}, not ${path}`
         : `it is on branch ${safeText(labels.branch ?? '') || 'another branch'}, not ${branch}`;
       // A legacy coordinator (no install label) can still be attached to by name; a foreign one cannot.
       const next = labels.install ? 'pick a different name with --name, or stop it first' : 'attach to it by name, or pick a different name with --name';
-      guided(`A coordinator named ${name} already exists, but ${conflict}.\nNext step: ${next}: cloudy-cloud ${labels.install ? `coordinator stop ${name}` : `coordinator attach ${name}`} — or: cloudy-cloud cloud --name OTHER`, { short: `The name ${name} is taken by a different coordinator.`, reason: conflict, next: 'cloudy-cloud cloud --name OTHER' });
+      guided(`A coordinator named ${name} already exists, but ${conflict}.\nNext step: ${next}: cloudycloud ${labels.install ? `coordinator stop ${name}` : `coordinator attach ${name}`} — or: cloudycloud cloud --name OTHER`, { short: `The name ${name} is taken by a different coordinator.`, reason: conflict, next: 'cloudycloud cloud --name OTHER' });
     }
     // --env on a reattach would silently do nothing: say so instead (env files apply at start only).
     if (envFileArgs(args, c.env).length) c.note(`Environment: the env files were not applied — coordinator ${name} already runs (env files are applied at start only).`);
@@ -1628,8 +1628,8 @@ async function cloud(c, args) {
     // written at creation and can lag it, so it counts only when no lease exists.
     const accountArg = flag(args, '--account');
     const used = machineLease(c, match)?.label || match.labels?.account || '';
-    if (accountArg && used !== accountArg) guided(`Coordinator ${name} runs on account ${used || 'none'}, not ${accountArg} — a reattach cannot switch its account.\nNext step: pick another account (cloudy-cloud accounts ls) and start a new coordinator, or drop --account`, { short: `Coordinator ${name} does not use account ${accountArg}.`, next: 'cloudy-cloud accounts ls' });
-    if (json) return c.out(JSON.stringify({ name, machine: safeText(mach(match) ?? ''), reattached: true, attach: `cloudy-cloud coordinator attach ${name}` }));
+    if (accountArg && used !== accountArg) guided(`Coordinator ${name} runs on account ${used || 'none'}, not ${accountArg} — a reattach cannot switch its account.\nNext step: pick another account (cloudycloud accounts ls) and start a new coordinator, or drop --account`, { short: `Coordinator ${name} does not use account ${accountArg}.`, next: 'cloudycloud accounts ls' });
+    if (json) return c.out(JSON.stringify({ name, machine: safeText(mach(match) ?? ''), reattached: true, attach: `cloudycloud coordinator attach ${name}` }));
     c.out(`Reattaching to ${name}`);
     const code = await attach(c, [name], { noAttach: args.includes('--no-attach'), machine: match });
     if (!c.tty || args.includes('--no-attach')) return code;
@@ -1652,7 +1652,7 @@ async function cloud(c, args) {
     const push = `git push${ahead === -1 ? ` -u origin ${branch}` : ''}`;
     const why = `The cloud clone comes from GitHub, so it will not have:\n- ${problems.join('\n- ')}`;
     // --json means a script is reading: fail like a pipe does instead of prompting (which would touch stdout).
-    if (!c.tty || json) guided(`${why}\nPush first (${push}), then run cloudy-cloud cloud again.`, { short: 'Local work is not on GitHub.', details: problems.map((p) => `- ${p}`), next: `${push}, then run cloudy-cloud cloud again` });
+    if (!c.tty || json) guided(`${why}\nPush first (${push}), then run cloudycloud cloud again.`, { short: 'Local work is not on GitHub.', details: problems.map((p) => `- ${p}`), next: `${push}, then run cloudycloud cloud again` });
     c.out(why);
     const answer = (await c.ask('Start anyway? [y/N] '))?.trim() ?? 'n';
     if (!/^y/i.test(answer)) return c.out('Not started.');
@@ -1682,8 +1682,8 @@ async function run(argv, deps) {
   if ((isHelp(cmd) && !args.length) || (Object.hasOwn(commands, cmd) && args.length === 1 && isHelp(args[0]))) {
     return (deps.out ?? console.log)(cmd === 'accounts' ? helpText('accounts') : coordinatorHelp(Object.hasOwn(commands, cmd) ? cmd : undefined));
   }
-  if (!Object.hasOwn(commands, cmd)) usageError('Usage: cloudy-cloud coordinator image [--save] | start NAME --repo URL [--branch B] [--task TEXT | --task-file PATH] [--max-hours N] [--model NAME] [--env FILE]... [--json] | attach NAME | login NAME [--code CODE|-] [--account LABEL] | ls [--json] | status NAME [--json] | stop NAME | finish [--force]\nRun: cloudy-cloud coordinator --help', undefined, cmd ? `"${cmd}" is not a coordinator command.` : 'coordinator needs a command.');
-  validateArgs(cmd, args);
+  if (!Object.hasOwn(commands, cmd)) usageError('Usage: cloudycloud coordinator image [--save] | start NAME --repo URL [--branch B] [--task TEXT | --task-file PATH] [--max-hours N] [--model NAME] [--env FILE]... [--json] | attach NAME | login NAME [--code CODE|-] [--account LABEL] | ls [--json] | status NAME [--json] | stop NAME | finish [--force]\nRun: cloudycloud coordinator --help', undefined, cmd ? `"${cmd}" is not a coordinator command.` : 'coordinator needs a command.');
+  try { validateArgs(cmd, args); } catch (e) { throw Object.assign(e, { usage: true }); }
   const c = await context(deps);
   // The detached accounts-sync watcher can die with a laptop sleep: with leases outstanding and no
   // live watcher, the next cloudy-cloud command resumes it (never the watcher process itself — its
@@ -1693,14 +1693,14 @@ async function run(argv, deps) {
   // only then does the generic snapshots check apply. The first sentence is the problem; it wraps, never truncates.
   if (['image', 'start', 'cloud'].includes(cmd) && c.provider.text?.coordinatorRefusal) {
     const s = c.provider.text.coordinatorRefusal.split(/(?<=\.) +/); // a second sentence is the action
-    guided(c.provider.text.coordinatorRefusal, { short: s[0], details: s.slice(1, -1), next: s.length > 1 ? s.at(-1) : 'cloudy-cloud coordinator --help', wrapShort: true });
+    guided(c.provider.text.coordinatorRefusal, { short: s[0], details: s.slice(1, -1), next: s.length > 1 ? s.at(-1) : 'cloudycloud coordinator --help', wrapShort: true });
   }
-  if (['image', 'start', 'cloud'].includes(cmd) && !c.primary.caps.hasSnapshots) guided(`Provider ${c.provider.name} has no snapshots, which coordinators need.`, { short: `Provider ${c.provider.name} has no snapshots, which coordinators need.`, next: 'cloudy-cloud setup --provider instabox' });
+  if (['image', 'start', 'cloud'].includes(cmd) && !c.primary.caps.hasSnapshots) guided(`Provider ${c.provider.name} has no snapshots, which coordinators need.`, { short: `Provider ${c.provider.name} has no snapshots, which coordinators need.`, next: 'cloudycloud setup --provider instabox' });
   try { const r = await commands[cmd](c, args); if (!isWatcher) accounts.ensureWatcher(c.env, c.spawnWatcher); return r; } catch (e) {
     // The key error always folds into one line for scripts (provider text is flattened so it cannot forge a
     // guidance label); the terminal fields carry our own words, with the provider's text as the diagnostic.
     // An error our own providers mark local keeps the short/next they carry; a foreign one gets generic words.
-    if (e?.code === 'no_key') guided(`${String(e.message).replaceAll('\n', ' ')} Run: ${(e.local === true && e.next) || 'cloudy-cloud setup'}`, { short: (e.local === true && e.short) || `A required ${c.provider.name} key is missing.`, details: [String(e.message)], next: (e.local === true && e.next) || 'cloudy-cloud setup', nextCmd: (e.local === true && e.nextCmd === true) || undefined });
+    if (e?.code === 'no_key') guided(`${String(e.message).replaceAll('\n', ' ')} Run: ${(e.local === true && e.next) || 'cloudycloud setup'}`, { short: (e.local === true && e.short) || `A required ${c.provider.name} key is missing.`, details: [String(e.message)], next: (e.local === true && e.next) || 'cloudycloud setup', nextCmd: (e.local === true && e.nextCmd === true) || undefined });
     throw e;
   }
 }
@@ -1715,7 +1715,7 @@ export async function main(argv, deps = {}) {
     const secrets = [...Object.entries(env).filter(([k, v]) => /KEY|TOKEN|SECRET/i.test(k) && String(v ?? '').length >= 8).map(([, v]) => String(v)), ...(Array.isArray(e?.scrubValues) ? e.scrubValues : [])];
     const clean = (s) => secrets.reduce((t, v) => t.split(v).join('[redacted]'), redact(String(s)));
     const message = clean(e?.message ?? e);
-    const code = CODES.includes(e?.code) ? e.code : classify(message);
+    const code = CODES.includes(e?.code) ? e.code : e?.code === 'no_key' ? 'no_key' : classify(message);
     // A message whose own lines start with the guidance labels is already guided — but only when the error is
     // ours (`local`): the same labels inside provider or other foreign text are data, not our guidance.
     const { fields } = parseGuidance(message);
@@ -1724,6 +1724,7 @@ export async function main(argv, deps = {}) {
     // Embedded guidance fields win over the code's template: the message author chose them (e.g. setup --more for the coordinator key).
     const g = has
       ? { code, whatHappened: f('What happened'), likelyCause: f('Likely cause'), nextStep: f('Next step'), tellUser: f('Tell the user') }
+      : e?.local === true && code === 'unknown' ? { code, whatHappened: message, likelyCause: clean(e.reason ?? 'The command could not run as it was given.'), nextStep: clean(e.next ?? 'Do what the message says, then run the command again.') }
       : guideObj(code, { message, secrets });
     if (argv.includes('--json')) (deps.out ?? console.log)(JSON.stringify({ error: g }));
     // The terminal view reads e.short/reason/next in errorScreen; plain stderr and --json keep the
@@ -1734,13 +1735,13 @@ export async function main(argv, deps = {}) {
     // nextStep), and its original text prints only as a diagnostic detail — never as a headline.
     const foreign = e?.local !== true && code !== 'unknown' && !has;
     const own = (v) => (e?.local === true && v ? clean(v) : undefined);
-    throw Object.assign(new Error(code !== 'unknown' && !has ? `${message}\n${guide(code, { message, secrets })}` : message), { code: e?.code, local: e?.local === true || code !== 'unknown', short: own(e?.short) ?? (foreign ? g.whatHappened : undefined), reason: own(e?.reason) ?? (foreign ? g.likelyCause : undefined), next: own(e?.next) ?? (foreign ? g.nextStep : undefined), neutral: e?.neutral, wrapShort: e?.wrapShort, nextCmd: (e?.local === true && e?.nextCmd === true) || undefined, details: e?.local === true && Array.isArray(e?.details) ? e.details.map((d) => clean(d)) : foreign ? [message] : undefined });
+    throw Object.assign(new Error(code !== 'unknown' && !has ? `${message}\n${guide(code, { message, secrets })}` : message), { code: e?.code, usage: e?.usage, local: e?.local === true || code !== 'unknown', short: own(e?.short) ?? (foreign ? g.whatHappened : undefined), reason: own(e?.reason) ?? (foreign ? g.likelyCause : undefined), next: own(e?.next) ?? (foreign ? g.nextStep : undefined), neutral: e?.neutral, wrapShort: e?.wrapShort, nextCmd: (e?.local === true && e?.nextCmd === true) || undefined, details: e?.local === true && Array.isArray(e?.details) ? e.details.map((d) => clean(d)) : foreign ? [message] : undefined });
   }
 }
 
 // A recovery the user can run gets "→ Next:"; an instruction in prose gets the quiet › hint marker.
 // A command is a line that starts with a known CLI word and carries no sentence punctuation.
-const CMD_HEAD = /^(?:[A-Z_][A-Z0-9_]*=\S+\s+)*(?:cloudy-cloud|npx|msb|ssh|git|claude|curl|docker|tmux|instabox|printf|sudo|apt-get|open)\b/;
+const CMD_HEAD = /^(?:[A-Z_][A-Z0-9_]*=\S+\s+)*(?:cloudy-?cloud|npx|msb|ssh|git|claude|curl|docker|tmux|instabox|printf|sudo|apt-get|open)\b/;
 const runnable = (s) => CMD_HEAD.test(s) && !/[,;:!?]|\.(?:\s|$)/.test(s);
 
 // How an error prints. One guidance layer on a terminal: ✖ short, dim details and reason, then exactly one
@@ -1749,7 +1750,7 @@ const runnable = (s) => CMD_HEAD.test(s) && !/[,;:!?]|\.(?:\s|$)/.test(s);
 // Plain stderr is `cloudy-cloud: message`, unchanged for scripts.
 export function errorScreen(e, u) {
   const text = redact(safeText(e.message ?? e));
-  if (!u.term) return `cloudy-cloud: ${text}`;
+  if (!u.term) return `cloudycloud: ${text}`;
   // Fields reach here uncleaned for non-start errors (main() only scrubs start's): scrub them all the same.
   const scrub = (s) => redact(safeText(String(s ?? '')));
   // Embedded label values are written for agents (markdown); a terminal gets the bare instruction.
@@ -1760,7 +1761,7 @@ export function errorScreen(e, u) {
     const i = p.search(/\btell the user\b/i);
     if (i < 0) return p;
     const head = p.slice(0, i).replace(/[\s,.;:]*\b(?:and|then)?\s*$/, '');
-    return /^(Run: |Call |cloudy-cloud |`)/i.test(head.trim()) ? head : '';
+    return /^(Run: |Call |cloudy-?cloud |`)/i.test(head.trim()) ? head : '';
   }).filter(Boolean).join(' ').replace(/[\s,;:]+$/, '').trim();
   const { head, fields } = parseGuidance(text, `${LABELS}|Next|Run`);
   // Guidance — embedded labels or the short/reason/next/details fields — is trusted only from an error our
@@ -1771,7 +1772,7 @@ export function errorScreen(e, u) {
   const first = text.split('\n')[0];
   const short = scrub((ours && e.short) || (ours ? (structured ? first : head[0] ?? fields['What happened'] ?? first) : 'Something failed.'));
   let reason = scrub((ours && e.reason) || (structured || !ours ? undefined : bare(fields['Likely cause'] ?? fields['What happened'] ?? ''))) || undefined;
-  const next = human(scrub(((ours && e.next) || (structured || !ours ? undefined : [fields['Next step'], fields.Next, fields.Run].map((v) => v && bare(v.trim())).find(Boolean))) ?? 'cloudy-cloud coordinator --help')) || 'cloudy-cloud coordinator --help';
+  const next = human(scrub(((ours && e.next) || (structured || !ours ? undefined : [fields['Next step'], fields.Next, fields.Run].map((v) => v && bare(v.trim())).find(Boolean))) ?? 'cloudycloud coordinator --help')) || 'cloudycloud coordinator --help';
   const details = (ours ? (Array.isArray(e.details) ? e.details : structured ? [] : [...head.slice(1), ...(fields['Likely cause'] ? [fields['What happened']] : [])].filter((l) => l !== undefined && l !== '')) : text.split('\n')).map((d) => scrub(String(d)));
   // The short and reason lines wrap at word boundaries; nothing is ever cut mid-word with an ellipsis.
   // The headline's room is the width minus the prefix it renders with — '  [x] ' under LANG=C is wider than '  ✖ '.
@@ -1790,6 +1791,6 @@ export function errorScreen(e, u) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => { if (typeof code === 'number') process.exitCode = code; }).catch((e) => {
     console.error(errorScreen(e, makeUi({ tty: Boolean(process.stderr.isTTY) })));
-    process.exit(1);
+    process.exit(e.usage ? 2 : 1);
   });
 }

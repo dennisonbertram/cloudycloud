@@ -12,17 +12,18 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { envLine, loadEnv, savedEnv, consentHostId } from './config.mjs';
 import { createSsh } from './providers/ssh.mjs';
+import { onStates } from './always-on.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const IMAGE = `cloudy-cloud-worker:${version}`;
 const GIB = 2 ** 30;
-const SETUP_CMD = 'cloudy-cloud setup --provider self-hosted';
+const SETUP_CMD = 'cloudycloud setup --provider self-hosted';
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 const q = (s) => (/^[\w./-]+$/.test(s) ? s : shq(s)); // quote only when needed
 const tail = (text, n = 6) => String(text || '').split('\n').map((l) => l.trimEnd()).filter(Boolean).slice(-n).join('\n');
 
-// Suggested number of subagents at once: half the CPUs, or one per 4 GiB of memory, whichever is lower; at least 1.
+// Suggested number of cloud agents at once: half the CPUs, or one per 4 GiB of memory, whichever is lower; at least 1.
 export const slotsFor = (ncpu, memBytes) => Math.max(1, Math.min(Math.floor(ncpu / 2), Math.floor(memBytes / (4 * GIB))));
 
 // What the adapter (providers/self-hosted.mjs) reads: runtime name, absolute CLI path, and per-container limits that split
@@ -108,7 +109,7 @@ async function checkBox({ ssh, ui, env }) {
 
   if (mac) {
     const m = Number((await probe(ssh, `pmset -g | awk '$1=="sleep"{print $2}'`)).stdout.trim());
-    if (m > 0) ui.say('warn', `Sleep: the Mac goes to sleep after ${m} minute${m === 1 ? '' : 's'}, which stops every subagent on it`, 'On the Mac: System Settings > Battery (or Energy), turn on "Prevent automatic sleeping when the display is off", or run: sudo pmset -a sleep 0');
+    if (m > 0) ui.say('warn', `Sleep: the Mac goes to sleep after ${m} minute${m === 1 ? '' : 's'}, which stops every cloud agent on it`, 'On the Mac: System Settings > Battery (or Energy), turn on "Prevent automatic sleeping when the display is off", or run: sudo pmset -a sleep 0');
     else if (m === 0) ui.say('ok', 'Sleep: the Mac does not sleep');
   }
 
@@ -153,12 +154,24 @@ async function checkImage({ ssh, ui, bin }) {
   const r = await probe(ssh, `${q(bin)} image inspect ${IMAGE} --format '{{index .Config.Labels "cloudy-cloud.image"}}'`);
   const label = r.stdout.trim();
   if (!r.ok) ui.say('fail', `Worker image: ${IMAGE} is not on the machine`, SETUP_CMD);
-  else if (label !== version) ui.say('fail', `Worker image: ${IMAGE} is labelled ${label || 'nothing'} but this cloudy-cloud is ${version}`, SETUP_CMD);
+  else if (label !== version) ui.say('fail', `Worker image: ${IMAGE} is labelled ${label || 'nothing'} but this cloudycloud is ${version}`, SETUP_CMD);
   else ui.say('ok', `Worker image: ${IMAGE} is built`);
   return r.ok && label === version;
 }
 
 // ---- doctor ----
+// The plain doctor output as data: { checks: [{ status, message, fix }], next_step }.
+export function doctorReport(text) {
+  const checks = [];
+  let next_step;
+  for (const l of text.split('\n')) {
+    const m = /^\s*(\[ok\]|\[x\]|!|ok|warn|fail)\s+(.*?)(?:\s{2,}(.*))?$/.exec(l), hint = /^\s*(?:>|->|fix:)\s+(.*)$/.exec(l);
+    if (m && /^Check (passed|failed)/.test(m[2])) { if (m[3]) next_step = m[3]; }
+    else if (m) checks.push({ status: { '[ok]': 'ok', '[x]': 'fail', '!': 'warn' }[m[1]] ?? m[1], message: m[2], ...(m[3] && { detail: m[3] }) });
+    else if (hint && checks.length) (checks.at(-1).hints ??= []).push(hint[1]);
+  }
+  return { checks, ...(next_step && { next_step }) };
+}
 const checkSetup = () => spawnSync('/bin/bash', [fileURLToPath(new URL('../install.sh', import.meta.url)), '--check-only'], { stdio: 'inherit' }).status ?? 1;
 export async function runDoctor({ env = loadEnv(), out = process.stdout, check = checkSetup } = {}) {
   const ui = makeUi(out);
@@ -174,8 +187,8 @@ export async function runDoctor({ env = loadEnv(), out = process.stdout, check =
       await checkImage({ ssh, ui, bin: f.bin });
       {
         const slots = Number(env.CLOUDY_CLOUD_SELF_HOSTED_SLOTS);
-        if (slots > f.suggested) ui.say('warn', `Capacity: ${slots} subagents at once is more than this machine suggests (${f.suggested})`, `Set CLOUDY_CLOUD_SELF_HOSTED_SLOTS=${f.suggested} in ${envFile(env)}, or run: ${SETUP_CMD}`);
-        else if (slots > 0) ui.say('ok', `Capacity: ${slots} subagents at once fits this machine (${f.ncpu} CPUs, ${Math.floor(f.mem / GIB)} GB memory)`);
+        if (slots > f.suggested) ui.say('warn', `Capacity: ${slots} cloud agents at once is more than this machine suggests (${f.suggested})`, `Set CLOUDY_CLOUD_SELF_HOSTED_SLOTS=${f.suggested} in ${envFile(env)}, or run: ${SETUP_CMD}`);
+        else if (slots > 0) ui.say('ok', `Capacity: ${slots} cloud agents at once fits this machine (${f.ncpu} CPUs, ${Math.floor(f.mem / GIB)} GB memory)`);
       }
       const ps = await probe(ssh, `${q(f.bin)} ps -a --filter label=cloudy-cloud.purpose --format '{{.Names}}|{{.RunningFor}}|{{.Label "cloudy-cloud.deleteAt"}}'`);
       const rows = ps.stdout.trim().split('\n').filter(Boolean).map((l) => l.split('|'));
@@ -192,7 +205,7 @@ export async function runDoctor({ env = loadEnv(), out = process.stdout, check =
   const before = ui.fails;
   const missing = [];
   if (!env.CLOUDY_CLOUD_CONTAINER_BIN) missing.push(['CLOUDY_CLOUD_CONTAINER_BIN is not set, so the container CLI is looked up by name and may not be found']);
-  if (!env.CLOUDY_CLOUD_SELF_HOSTED_SLOTS) missing.push(['CLOUDY_CLOUD_SELF_HOSTED_SLOTS is not set, so the default number of subagents is used']);
+  if (!env.CLOUDY_CLOUD_SELF_HOSTED_SLOTS) missing.push(['CLOUDY_CLOUD_SELF_HOSTED_SLOTS is not set, so the default number of cloud agents is used']);
   if (env.CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX !== 'yes') missing.push(['GitHub token is not allowed on the machine, so workers cannot push to GitHub']);
   for (const [m] of missing) ui.say('warn', `Settings: ${m}`, SETUP_CMD);
   if (env.CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX === 'yes' && !env.GH_TOKEN) ui.say('fail', 'Settings: GitHub token is allowed but GH_TOKEN is not saved', SETUP_CMD);
@@ -238,9 +251,9 @@ export async function runSetup({ env = loadEnv(), input = process.stdin, out = p
 
     const f = await checkBox({ ssh, ui, env: e });
     if (!f) return 1;
-    ui.text('  ? How many subagents should run at once on this machine?');
+    ui.text('  ? How many cloud agents should run at once on this machine?');
     ui.text(`    ${f.ncpu} CPUs and ${Math.floor(f.mem / GIB)} GB memory${f.limitedByVm ? " are available to containers (the container VM's limit)" : ''}. Suggested: ${f.suggested} (half the CPUs, or 4 GB each, whichever is lower).`);
-    const slotsIn = await inp.line(`  > How many subagents may run at once? [${env.CLOUDY_CLOUD_SELF_HOSTED_SLOTS || f.suggested}]: `);
+    const slotsIn = await inp.line(`  > How many cloud agents may run at once? [${env.CLOUDY_CLOUD_SELF_HOSTED_SLOTS || f.suggested}]: `);
     let slots = Number(env.CLOUDY_CLOUD_SELF_HOSTED_SLOTS) || f.suggested;
     if (slotsIn) {
       if (/^[1-9]\d*$/.test(slotsIn)) slots = Number(slotsIn); else ui.say('warn', `"${slotsIn}" is not a number, so ${slots} is used`);
@@ -258,7 +271,7 @@ export async function runSetup({ env = loadEnv(), input = process.stdin, out = p
     if (!(await checkImage({ ssh, ui, bin: f.bin }))) return 1;
 
     ui.text(`  ? Allow the GitHub token on ${host}? [y/N]`);
-    ui.text('    Subagents need a GitHub token to push branches. Instabox keeps the token off its machines; your own machine has no such proxy,');
+    ui.text('    Cloud agents need a GitHub token to push branches. Instabox keeps the token off its machines; your own machine has no such proxy,');
     ui.text(`    so the token would be stored inside each worker container on ${host} (in memory only, removed with the container).`);
     ui.text('    Say yes only if you own and trust that machine.');
     // Enter keeps what is saved (no consent on a first run), so a rerun never deletes a working consent or token.
@@ -276,7 +289,7 @@ export async function runSetup({ env = loadEnv(), input = process.stdin, out = p
       set.CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX = 'yes';
       // Enter may keep the saved token, but never one saved for another machine (a token that exists only in the shell is still offered).
       const kept = env.GH_TOKEN && (sameBox || !was.GH_TOKEN) ? env.GH_TOKEN : '';
-      const tok = (await inp.line(`  > Paste a GitHub token limited to the repos subagents may push to (nothing shows as you paste${kept ? '; Enter keeps the saved one' : ''}): `, true)).replace(/\s+/g, '');
+      const tok = (await inp.line(`  > Paste a GitHub token limited to the repos cloud agents may push to (nothing shows as you paste${kept ? '; Enter keeps the saved one' : ''}): `, true)).replace(/\s+/g, '');
       if (tok || kept) set.GH_TOKEN = tok || kept; // Enter keeps the current one, which may exist only in the shell: save it too
       else del.push('GH_TOKEN'); // a token saved for another machine must not carry over
       if (tok || kept) ui.say('ok', `GitHub token: allowed on ${host}; saved in ${file} (mode 600), never shown`);
@@ -291,7 +304,7 @@ export async function runSetup({ env = loadEnv(), input = process.stdin, out = p
       ui.say('warn', 'Coordinators: not available with Podman yet', 'Use Docker on the machine to run coordinators there.');
     } else {
       ui.text(`  ? Allow coordinators on ${host}? [y/N]`);
-      ui.text('    A coordinator is a Claude session that starts its own subagents. It runs in a container on the machine and starts them through the Docker socket,');
+      ui.text('    A coordinator is a Claude session that starts its own cloud agents. It runs in a container on the machine and starts them through the Docker socket,');
       ui.text('    so no SSH key is copied to it. That socket gives the coordinator full control of Docker on the machine (it can start any container).');
       const coordsOk = sameBox && was.CLOUDY_CLOUD_SELF_HOSTED_COORDINATORS === 'yes';
       const coords = yes(await inp.line(`  > Coordinators on ${host} can start containers through Docker, which gives them full control of Docker on that machine. Allow? [${coordsOk ? 'Y/n' : 'y/N'}]: `), coordsOk);
@@ -315,7 +328,7 @@ export async function runSetup({ env = loadEnv(), input = process.stdin, out = p
     else del.push('CLOUDY_CLOUD_SELF_HOSTED_CONSENT_HOST');
     saveEnv(file, set, del);
     ui.say('ok', `Saved the self-hosted settings to ${file}`);
-    ui.text(`    ${slots} subagent${slots === 1 ? '' : 's'} at once on ${host}. Check the machine any time with: cloudy-cloud doctor`);
+    ui.text(`    ${slots} cloud agent${slots === 1 ? '' : 's'} at once on ${host}. Check the machine any time with: cloudycloud doctor`);
     return 0;
   } finally { inp.close(); if (ssh) ssh.close(); }
 }
@@ -323,5 +336,11 @@ export async function runSetup({ env = loadEnv(), input = process.stdin, out = p
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const cmd = process.argv[2];
   if (cmd !== 'setup' && cmd !== 'doctor') { process.stderr.write('usage: self-hosted-setup.mjs setup|doctor\n'); process.exit(2); }
-  process.exitCode = await (cmd === 'setup' ? runSetup() : runDoctor());
+  const args = process.argv.slice(3);
+  if (cmd === 'doctor' && (args.length > 1 || (args[0] && args[0] !== '--json'))) { process.stderr.write(`cloudycloud doctor: unknown option ${args.find((a) => a !== '--json') ?? '--json'}\nNext step: cloudycloud doctor --help\n`); process.exit(2); }
+  if (args[0] === '--json') {
+    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'doctor'], { encoding: 'utf8', env: { ...process.env, TERM: 'dumb' } });
+    process.stdout.write(`${JSON.stringify({ ok: r.status === 0, ...doctorReport(r.stdout), agents_on: onStates() })}\n`);
+    process.exitCode = r.status ?? 1;
+  } else process.exitCode = await (cmd === 'setup' ? runSetup() : runDoctor());
 }

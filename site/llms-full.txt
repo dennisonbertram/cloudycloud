@@ -740,6 +740,7 @@ cloudycloud setup --check-only
 
 ```
 cloudycloud on [claude] [codex] [opencode] [pi] [omp]
+cloudycloud on --status
 cloudycloud off [claude] [codex] [opencode] [pi] [omp]
 ```
 
@@ -785,7 +786,7 @@ cloudycloud providers add microsandbox
 cloudycloud host start [--slots N]
 cloudycloud host add NAME CODE
 cloudycloud host add --local
-cloudycloud host list [--json]
+cloudycloud host ls [--json]
 cloudycloud host keys
 cloudycloud host rm NAME
 cloudycloud host code|status|stop|serve
@@ -811,7 +812,7 @@ Runs sandboxes on your own computers instead of a sandbox service. `host start` 
 ### cloudycloud doctor
 
 ```
-cloudycloud doctor
+cloudycloud doctor [--json]
 ```
 
 Checks your tools, keys and provider, like `cloudycloud setup --check-only`, and names the fix for each problem. It changes nothing. When `CLOUDY_CLOUD_PROVIDER` is `self-hosted` it checks the machine that subagents run on instead: SSH, sleep settings on a Mac, the container runtime, disk, the worker image, slots, leftover containers and saved settings. Prints `ok`, `warn` or `fail` per check with a fix, and exits 1 if any check fails. See [Run on your own machine](https://cloudycloud.tech/docs/self-hosted.html#doctor).
@@ -841,7 +842,7 @@ cloudycloud dashboard --port 5000 --no-open
 ### cloudycloud watch and statusline
 
 ```
-cloudycloud watch [NAME|ID] [--json]
+cloudycloud watch [<id>] [--json]
 cloudycloud statusline
 ```
 
@@ -921,8 +922,8 @@ Prints a link to the desktop of a `linux`, `android`, `gpu` or `macos` machine (
 
 ```
 cloudycloud machines [ls]
-cloudycloud machines stop <id-or-name>
-cloudycloud machines stop --all [--yes]
+cloudycloud machines rm <id-or-name>
+cloudycloud machines rm --all [--yes]
 ```
 
 Lists Cloudy Cloud machines from the configured providers and can delete one or all of them. On microsandbox, listing also removes expired microVMs as a side effect. In a terminal it prints NAME, PROVIDER, ROLE, STATE, AGE and DELETES; when piped it prints those fields plus STARTED and ID as tab-separated values. Provider listing errors are reported while results from providers that did respond are still shown. It prints `No Cloudy Cloud machines running.` when none are found.
@@ -930,8 +931,8 @@ Lists Cloudy Cloud machines from the configured providers and can delete one or 
 | Argument or flag | Meaning |
 |---|---|
 | `ls` | List the machines (the default). |
-| `stop <id-or-name>` | Delete one machine at once, without asking. Use `provider:id` or `provider:name` to target a machine when IDs or names overlap across providers (for example `boat:abc123`). Bare IDs or names work only when unambiguous. The command rechecks the selected provider and machine before deletion. |
-| `stop --all` | Delete every machine in the list. It asks once on a terminal. |
+| `rm <id-or-name>` | Delete one machine at once, without asking. Use `provider:id` or `provider:name` to target a machine when IDs or names overlap across providers (for example `boat:abc123`). Bare IDs or names work only when unambiguous. The command rechecks the selected provider and machine before deletion. |
+| `rm --all` | Delete every machine in the list. It asks once on a terminal. |
 | `--yes` | Say yes to that question; needed to delete without a terminal. |
 
 ### cloudycloud jobs
@@ -2410,6 +2411,10 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 ## 0.10.0 — 2026-12-25
 
 - **Cloud agents in every session of your coding agent.** `cloudycloud on` adds the cloud agent tools to plain `claude`, `codex`, `opencode`, `pi` and `omp`, whichever you have, with permission to use them. `cloudycloud off` removes them. Setup offers it at the end.
+- **One consistent command line.** Every message says `cloudycloud` (`cloudy-cloud` still works), the main help starts with what to do first, listing is always `ls`, deleting is always `rm` (`stop` still works for machines and coordinators), and a wrong option always exits with 2.
+- `cloudycloud doctor --json` gives every check, the next step and which coding agents have cloud agents on, for scripts and agents. `cloudycloud on --status` prints the last part.
+- When the Claude account of your cloud agents reaches its session or weekly limit, the result says so, says when it resets, and says how to go on with another model key.
+- When an agent runs `cloudycloud setup`, it gets the exact message to pass on to you. `cloudycloud on` says when a key is still missing.
 - `cloudycloud omp` starts OMP (oh-my-pi) as the main session.
 - **Setup with one Enter.** A first setup lists what it will do and asks once. It signs you in to Instabox with your browser and creates the API key, does the same for Claude, and uses your GitHub CLI sign-in as the GitHub token. Without `gh`, GitHub's token page opens with the permissions filled in. Answer `n` to choose each step, paste your own keys, or limit the token to some repos.
 - The MCP server now tells the session when and how to use cloud agents, so it works without the launcher's prompt.

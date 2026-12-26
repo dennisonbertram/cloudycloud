@@ -46,7 +46,7 @@ function findSource(name, env, cwd) {
 
 async function add(name, ctx, allowLiteral = false) {
   const { env, out, err } = ctx;
-  if (!name) { err(helpText('mcp', true)); return 1; }
+  if (!name) { err(helpText('mcp', true)); return 2; }
   const src = findSource(name, env, ctx.cwd);
   if (!src) { err(`No MCP server named ${name} in your Claude Code config. See: claude mcp list`); return 1; }
   const e = JSON.parse(JSON.stringify(src.entry));
@@ -120,7 +120,7 @@ async function add(name, ctx, allowLiteral = false) {
   chmodSync(file, 0o600);
 
   const uniq = literal ? [] : [...new Set(refs)];
-  if (literal) out(`${name} will carry its real token on cloud machines because you allowed it. Remove it with: cloudy-cloud mcp rm ${name}`);
+  if (literal) out(`${name} will carry its real token on cloud machines because you allowed it. Remove it with: cloudycloud mcp rm ${name}`);
   if (uniq.length) {
     const provider = loadEnv(env).CLOUDY_CLOUD_PROVIDER || 'instabox';
     const h = hosts.map((x) => `--host ${shq(x)}`).join(' ');
@@ -128,12 +128,12 @@ async function add(name, ctx, allowLiteral = false) {
     if (provider === 'microsandbox' || provider === 'host') {
       out(`It is written as ${uniq.map((r) => `\${${r}}`).join(', ')}, but MCP server tokens do not reach workers on the ${provider} provider yet, so a cloud_agent call that uses ${name} is refused until then.`);
       // --allow-literal only rewrites a literal value found in the entry; when it already holds ${...} references the hint must say where the value goes first.
-      if (literals) out(`  To run it anyway, keep the real token on each machine: cloudy-cloud mcp add ${shq(name)} --allow-literal`);
-      else out(`  To run it anyway, put the real token in the ${name} entry in your Claude Code config, then rerun: cloudy-cloud mcp add ${shq(name)} --allow-literal`);
+      if (literals) out(`  To run it anyway, keep the real token on each machine: cloudycloud mcp add ${shq(name)} --allow-literal`);
+      else out(`  To run it anyway, put the real token in the ${name} entry in your Claude Code config, then rerun: cloudycloud mcp add ${shq(name)} --allow-literal`);
     } else if (provider === 'self-hosted') {
       out(`It is written as ${uniq.map((r) => `\${${r}}`).join(', ')}; the self-hosted provider has no secret store, so a worker gets the real value only if you allow the copy onto the machine.`);
-      if (literals) out(`  To allow it:  cloudy-cloud mcp add ${shq(name)} --allow-literal`);
-      else out(`  To allow it, put the real token in the ${name} entry in your Claude Code config, then rerun: cloudy-cloud mcp add ${shq(name)} --allow-literal`);
+      if (literals) out(`  To allow it:  cloudycloud mcp add ${shq(name)} --allow-literal`);
+      else out(`  To allow it, put the real token in the ${name} entry in your Claude Code config, then rerun: cloudycloud mcp add ${shq(name)} --allow-literal`);
     } else {
       out(`It is written as ${uniq.map((r) => `\${${r}}`).join(', ')}; Instabox adds the real value to requests to ${redact(hosts.join(', '))} only.`);
       for (const r of uniq) out(`  Store it once:  printf %s "$TOKEN" | npx --yes instabox@latest secrets set ${shq(r)} ${h}`);
@@ -154,7 +154,7 @@ function ls(ctx, asJson = false) {
     ctx.out(JSON.stringify(rows));
     return 0;
   }
-  if (!names.length) { ctx.out('No MCP servers are shared with cloud subagents. Add one with: cloudy-cloud mcp add <name>'); return 0; }
+  if (!names.length) { ctx.out('No MCP servers are shared with cloud subagents. Add one with: cloudycloud mcp add <name>'); return 0; }
   for (const n of names) {
     const e = doc.mcpServers[n], r = refsIn(e);
     ctx.out(`${n}  ${e.type || 'stdio'}  ${redact(target(e))}${r.length ? `  needs ${r.join(', ')}` : ''}`);
@@ -188,7 +188,7 @@ export async function main(argv, ctx = {}) {
     if (cmd === 'rm' && !allow && !asJson) return rm(name, ctx);
   } catch (e) { ctx.err(e.message); return 1; }
   ctx.err(helpText('mcp', true));
-  return 1;
+  return 2;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.exit(await main(process.argv.slice(2)));

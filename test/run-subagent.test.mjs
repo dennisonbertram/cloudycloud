@@ -1816,7 +1816,7 @@ test('a missing provider key fails cloud_agent at once, before any sandbox', asy
   const { deps, created } = await setup({ env: { ANTHROPIC_API_KEY: SECRET, CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json' } });
   const r = await runSubagent({ description: 'd', prompt: 'hi', profile: 'glm' }, deps);
   assert.equal(r.isError, true);
-  assert.match(r.content[0].text, /PARTICLE_API_KEY.*cloudy-cloud setup/);
+  assert.match(r.content[0].text, /PARTICLE_API_KEY.*cloudycloud setup/);
   assert.equal(created.length, 0);
   assert.equal(deps.open.size, 0);
 });
@@ -1847,7 +1847,7 @@ async function withTool(x) {
 const COORD_ALL = 'CLOUDY_CLOUD_INSTABOX_API_KEY,CLAUDE_CODE_OAUTH_TOKEN,PARTICLE_API_KEY';
 const LONG_ENV = { ANTHROPIC_API_KEY: SECRET, CLAUDE_CODE_OAUTH_TOKEN: 'oauth-tok-1', INSTABOX_API_KEY: 'ib-key-1', PARTICLE_API_KEY: 'part-key-1', GH_TOKEN: 'ghp_secret', STRIPE_API_KEY: 'stripe-key-1', CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json' };
 
-test('a coordinator gets cloudy-cloud at the laptop commit from a bundle, installs it, writes the env file without keys in commands, and runs the launcher', async () => {
+test('a coordinator gets cloudycloud at the laptop commit from a bundle, installs it, writes the env file without keys in commands, and runs the launcher', async () => {
   const x = await setup();
   x.deps.env = { ...LONG_ENV };
   const { sha } = await withTool(x);
@@ -2392,7 +2392,7 @@ test('a provider without proxy secrets is refused before any machine starts', as
   const x = await setup({ createSandbox: undefined, provider });
   const r = await runSubagent({ description: 'd', prompt: 'hi' }, x.deps);
   assert.equal(r.isError, true);
-  assert.match(r.content[0].text, /^Provider fake cannot keep the GitHub token off the machine; cloudy-cloud only runs on providers with proxy secrets\. On your own machine you can allow it: run cloudy-cloud setup and answer yes to the GitHub token question\./);
+  assert.match(r.content[0].text, /^Provider fake cannot keep the GitHub token off the machine; cloudycloud only runs on providers with proxy secrets\. On your own machine you can allow it: run cloudycloud setup and answer yes to the GitHub token question\./);
   assert.equal(provider.log.create.length, 0);
 });
 
@@ -2571,7 +2571,7 @@ test('a default worker has profile claude', async () => {
   assert.equal(deps.provider.log.create[0].labels.profile, 'claude');
 });
 
-test('cloud_agent_list all:true groups every cloudy-cloud machine under its parent and shows coordinator names', async () => {
+test('cloud_agent_list all:true groups every cloudycloud machine under its parent and shows coordinator names', async () => {
   const { deps, text } = await setup();
   const mk = (id, labels) => deps.provider.machines.set(id, { id, name: id, labels: { purpose: 'cloudy-cloud', ...labels }, state: 'running', status: 'running', startedAt: Date.now() });
   mk('m1', { owner: 'o1', parent: 'o1', role: 'worker', profile: 'claude', agent: 'aaaa1111' });
@@ -2600,7 +2600,7 @@ test('cloud_agent_list all:true returns typed errors when provider fleet listing
   assert.equal(failed.isError, true);
   assert.equal(failed.structuredContent.scope, 'provider');
   assert.deepEqual(failed.structuredContent.agents, []);
-  assert.deepEqual(failed.structuredContent.provider_errors, [{ provider: 'boat', code: 'transient', message: 'Could not list cloudy-cloud machines on boat: Boat unavailable' }]);
+  assert.deepEqual(failed.structuredContent.provider_errors, [{ provider: 'boat', code: 'transient', message: 'Could not list cloudycloud machines on boat: Boat unavailable' }]);
 
   deps.provider.list = async (_labels, { onError }) => {
     onError(Object.assign(new Error('Second provider unavailable'), { code: 'transient', provider: 'secondary' }));
@@ -3405,7 +3405,7 @@ test('#139 review: the all and no-agents listings end with the usage line too', 
   const { deps, text } = await setup({ provider });
   await listAgents({}, deps); await planSettled(provider);
   assert.equal(text(await listAgents({}, deps)), 'No agents.\nInstabox this month: $3.00 of $20.00 included used');
-  assert.match(text(await listAgents({ all: true }, deps)), /No cloudy-cloud machines\.\nInstabox this month: \$3\.00 of/);
+  assert.match(text(await listAgents({ all: true }, deps)), /No cloudycloud machines\.\nInstabox this month: \$3\.00 of/);
 });
 
 // ---- #49 resumable after a failed first turn, #50 turn limit ----
@@ -3924,7 +3924,7 @@ test('the profile cap counts only running or starting machines from provider.lis
   }
 });
 
-test('an agent that commits nothing leaves no cloudy-cloud branch on the remote', async () => {
+test('an agent that commits nothing leaves no cloudycloud branch on the remote', async () => {
   const { start, wait, remote } = await setup();
   const id = await start();
   assert.match(await wait([id]), /No changes, no branch pushed/);

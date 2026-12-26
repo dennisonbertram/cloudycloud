@@ -61,7 +61,7 @@ test('an unterminated quote stops the parse: nothing from that line onward is re
   assert.doesNotMatch(JSON.stringify(m.skipped), /SECRET_AKIA|BASE64LOOKINGNAME|GOOD2|not closed|Zm9v/, 'no text from the bad line onward is reported');
 });
 
-test('built-in keys cloudy-cloud sends itself are skipped, never asked and never proxied, even as proxy secrets', async () => {
+test('built-in keys cloudycloud sends itself are skipped, never asked and never proxied, even as proxy secrets', async () => {
   const names = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'INSTABOX_API_KEY', 'CLOUDY_CLOUD_INSTABOX_API_KEY', 'PARTICLE_API_KEY', 'OPENROUTER_API_KEY'];
   const vars = parseEnvFile(names.map((k) => `${k}=x`).join('\n'));
   const asks = [];
@@ -72,7 +72,7 @@ test('built-in keys cloudy-cloud sends itself are skipped, never asked and never
   assert.deepEqual(plan.proxied, []);
   assert.deepEqual(plan.literal, []);
   assert.deepEqual(plan.skipped.map((s) => s.name), [...vars.keys()]);
-  assert.ok(plan.skipped.every((s) => s.reason === 'sent by cloudy-cloud already'));
+  assert.ok(plan.skipped.every((s) => s.reason === 'sent by cloudycloud already'));
   assert.deepEqual(asks, [], 'a sent-by-cloudy-cloud key is never asked about');
 });
 

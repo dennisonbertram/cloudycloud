@@ -169,11 +169,11 @@ export function createProvider(env = process.env, deps = {}) {
       sensitive.add(v); // the encoded form is as secret as the token inside it
       const headers = (out[host] ??= [{ transform: { headers: {} } }])[0].transform.headers;
       const same = Object.keys(headers).find((k) => k.toLowerCase() === header.toLowerCase());
-      if (same && headers[same] !== v) throw refuse(`Two credentials need the ${header} header on ${host}, and E2B applies one rule to every request to a host.`, 'remove one of them (cloudy-cloud mcp ls shows the MCP servers, cloudy-cloud mcp rm NAME removes one), or run the job on another provider.');
+      if (same && headers[same] !== v) throw refuse(`Two credentials need the ${header} header on ${host}, and E2B applies one rule to every request to a host.`, 'remove one of them (cloudycloud mcp ls shows the MCP servers, cloudycloud mcp rm NAME removes one), or run the job on another provider.');
       headers[same ?? header] = v;
       if (Object.keys(headers).length > RULE_LIMITS.headers) throw refuse(`${host} needs more than ${RULE_LIMITS.headers} headers, E2B's limit for one host.`, 'remove headers from that MCP server, or run the job on another provider.');
     }
-    if (Object.keys(out).length > RULE_LIMITS.hosts) throw refuse(`This job sends keys to ${Object.keys(out).length} hosts, and E2B allows network rules for ${RULE_LIMITS.hosts}.`, 'remove MCP servers you do not need with cloudy-cloud mcp rm NAME (cloudy-cloud mcp ls lists them), or run the job on another provider.');
+    if (Object.keys(out).length > RULE_LIMITS.hosts) throw refuse(`This job sends keys to ${Object.keys(out).length} hosts, and E2B allows network rules for ${RULE_LIMITS.hosts}.`, 'remove MCP servers you do not need with cloudycloud mcp rm NAME (cloudycloud mcp ls lists them), or run the job on another provider.');
     return out;
   };
 
@@ -484,7 +484,7 @@ export function createProvider(env = process.env, deps = {}) {
     secretRules({ secrets = [], profile, mcp } = {}) {
       if (!atProxy()) return undefined;
       if (profile?.auth === 'chatgpt') throw refuse(`Profile ${profile.name} copies a ChatGPT login file onto the machine, and ${AT_PROXY}=yes keeps keys off E2B machines.`, 'use the codex profile with OPENAI_API_KEY, or run the job on another provider.');
-      if (mcp?.literal?.length) throw refuse(`MCP server ${mcp.literal[0]} carries a real token onto the machine, and ${AT_PROXY}=yes keeps keys off E2B machines.`, `remove it with cloudy-cloud mcp rm ${mcp.literal[0]}, or run the job on another provider.`);
+      if (mcp?.literal?.length) throw refuse(`MCP server ${mcp.literal[0]} carries a real token onto the machine, and ${AT_PROXY}=yes keeps keys off E2B machines.`, `remove it with cloudycloud mcp rm ${mcp.literal[0]}, or run the job on another provider.`);
       for (const n of ['GH_TOKEN', ...secrets]) if (!env[n]) throw missingKey(n);
       const rules = [
         { host: 'github.com', header: 'Authorization', value: '${GH_TOKEN}', basicUser: 'x-access-token' }, // git over HTTPS
@@ -510,7 +510,7 @@ export function createProvider(env = process.env, deps = {}) {
         const refs = (v) => [...JSON.stringify(v ?? '').matchAll(REF)].map((m) => m[1]);
         const inHeaders = ['http', 'sse'].includes(e.type) ? Object.entries(e.headers ?? {}).filter(([, v]) => refs(v).length) : [];
         if (refs(e).length !== inHeaders.reduce((n, [, v]) => n + refs(v).length, 0))
-          throw refuse(`MCP server ${server} needs its token on the machine (outside a request header), and ${AT_PROXY}=yes keeps keys off E2B machines.`, `remove it with cloudy-cloud mcp rm ${server}, or run the job on another provider.`);
+          throw refuse(`MCP server ${server} needs its token on the machine (outside a request header), and ${AT_PROXY}=yes keeps keys off E2B machines.`, `remove it with cloudycloud mcp rm ${server}, or run the job on another provider.`);
         for (const [header, value] of inHeaders) { add(e.url, header, value, `MCP server ${server}`); refs(value).forEach((n) => covered.add(n)); }
       }
       const unknown = secrets.find((n) => !covered.has(n));
@@ -741,9 +741,9 @@ export function createProvider(env = process.env, deps = {}) {
       return { url: `https://${p}-${id}.e2b.app` };
     },
     // E2B public URLs exist for as long as the sandbox runs; there is no per-port unpublish call.
-    async unpublishPort() { throw new Error('e2b public URLs cannot be unpublished one by one — they stop working when the sandbox is deleted (cloudy-cloud machines stop / cloud_agent_stop).'); },
+    async unpublishPort() { throw new Error('e2b public URLs cannot be unpublished one by one — they stop working when the sandbox is deleted (cloudycloud machines stop / cloud_agent_stop).'); },
 
-    async forwardPort() { throw new Error('e2b has no private port tunnel for `cloudy-cloud open` — any port the app listens on is already publicly reachable at https://<port>-<id>.e2b.app; use --share to get the link.'); },
+    async forwardPort() { throw new Error('e2b has no private port tunnel for `cloudycloud open` — any port the app listens on is already publicly reachable at https://<port>-<id>.e2b.app; use --share to get the link.'); },
 
     async metrics(id, { since } = {}) {
       await ownSandbox(id);
@@ -756,8 +756,8 @@ export function createProvider(env = process.env, deps = {}) {
       return { samples, fetchedAt: now() };
     },
 
-    async snapshot() { throw new Error('e2b does not support cloudy-cloud snapshots'); },
-    async getSnapshot() { throw new Error('e2b does not support cloudy-cloud snapshots'); },
+    async snapshot() { throw new Error('e2b does not support cloudycloud snapshots'); },
+    async getSnapshot() { throw new Error('e2b does not support cloudycloud snapshots'); },
     async displayLink() { throw noDisplay(); },
     async revokeDisplayLinks() { throw noDisplay(); },
     async screenshot() { throw noDisplay(); },
@@ -766,12 +766,12 @@ export function createProvider(env = process.env, deps = {}) {
 
     // No SSH: the base image has no sshd and we do not provision one. The envd terminal in the
     // E2B dashboard or `cloudy-cloud open --share` are the ways in. hasShell is false so shellArgv is never called.
-    shellArgv() { throw new Error('cloudy-cloud shell is not supported on e2b (no SSH is provisioned); use the sandbox terminal on https://e2b.dev.'); },
+    shellArgv() { throw new Error('cloudycloud shell is not supported on e2b (no SSH is provisioned); use the sandbox terminal on https://e2b.dev.'); },
 
     text: {
       ssh: (machine, cmd) => `the sandbox terminal at https://e2b.dev (sandbox: ${machine})${cmd ? `, then run: ${cmd}` : ''}`,
       listMachines: `echo 'header = "X-API-Key: '"$E2B_API_KEY"'"' | curl -s -K - 'https://api.e2b.app/v2/sandboxes?metadata=purpose%3Dcloudy-cloud'`,
-      noKeyFix: `E2B_API_KEY is not set.\nCreate a key at https://e2b.dev (dashboard -> API Keys), then add\nE2B_API_KEY=<the key> to ~/.config/cloudy-cloud/env.`,
+      noKeyFix: `No E2B key is saved (E2B_API_KEY).\nNext step: create a key at https://e2b.dev (dashboard -> API Keys), then add\nE2B_API_KEY=<the key> to ~/.config/cloudy-cloud/env.`,
       apiFix: `Check that the E2B API answers:\n  echo 'header = "X-API-Key: '"$E2B_API_KEY"'"' | curl -s -K - https://api.e2b.app/v2/sandboxes\n(the key goes to curl on stdin, never in argv — the expanded value must not reach a process list or log).`,
       get githubTokenHelp() {
         return atProxy() ? 'E2B\'s network proxy adds GH_TOKEN to requests to github.com and api.github.com; the sandbox holds a placeholder.\nAdd GH_TOKEN=<a token with write access> to ~/.config/cloudy-cloud/env.'

@@ -38,7 +38,7 @@ test('missing keys: points to install.sh, exits 1, never starts claude', () => {
   const r = run({ config: '' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /not set up yet/);
-  assert.match(r.stderr, /Run: cloudy-cloud setup/);
+  assert.match(r.stderr, /Run: cloudycloud setup/);
   assert.equal(r.started, false);
 });
 
@@ -46,7 +46,7 @@ test('missing Claude token only: still stops with install.sh message', () => {
   const r = run({ config: `INSTABOX_API_KEY=${IBK}\n` });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Claude token/);
-  assert.match(r.stderr, /cloudy-cloud setup/);
+  assert.match(r.stderr, /cloudycloud setup/);
   assert.equal(r.started, false);
 });
 
@@ -118,7 +118,7 @@ test('no origin at all: warns and still starts', () => {
   assert.equal(r.started, true);
 });
 
-test('reached through a linked folder (as npm link installs it), the missing-keys message points to cloudy-cloud setup', () => {
+test('reached through a linked folder (as npm link installs it), the missing-keys message points to cloudycloud setup', () => {
   const linkDir = mkdtempSync(join(tmpdir(), 'cc-link-'));
   const pkg = join(linkDir, 'cloudy-cloud');
   symlinkSync(resolve('.'), pkg); // like <npm prefix>/lib/node_modules/cloudy-cloud -> the clone
@@ -127,7 +127,7 @@ test('reached through a linked folder (as npm link installs it), the missing-key
     cwd: dir, env: { PATH: process.env.PATH, HOME: dir, CLOUDY_CLOUD_CONFIG: join(dir, 'env') }, input: '', encoding: 'utf8',
   });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /Run: cloudy-cloud setup/);
+  assert.match(r.stderr, /Run: cloudycloud setup/);
 });
 
 test('CLOUDY_CLOUD_EXTRA_PROMPT is appended to the launcher prompt, in one --append-system-prompt', () => {
@@ -144,7 +144,7 @@ test('CLOUDY_CLOUD_EXTRA_PROMPT is appended to the launcher prompt, in one --app
   assert.match(argv[argv.indexOf('--append-system-prompt') + 1], /mcp__cloud__cloud_agent[\s\S]*EXTRA-RULES-HERE/);
 });
 
-test('cloudy-cloud setup and --setup run install.sh from any folder', () => {
+test('cloudycloud setup and --setup run install.sh from any folder', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cc-setup-'));
   for (const n of ['git', 'npm', 'curl', 'claude']) { writeFileSync(join(dir, n), '#!/bin/sh\nexit 0\n'); chmodSync(join(dir, n), 0o755); }
   for (const flag of ['setup', '--setup']) {
@@ -187,8 +187,8 @@ test('--version shows the install path with ~ for the home directory', () => {
 
 test('top-level help lists setup and run, and setup help explains the worker default profile', () => {
   const r = spawnSync('/bin/sh', [launcher, '--help'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
-  assert.match(r.stdout, /^  setup \[--more\] \[--check-only\]/m);
-  assert.match(r.stdout, /^  run \[--repo PATH\]/m);
+  assert.match(r.stdout, /^Start here\n  setup /m);
+  assert.match(r.stdout, /^  run \[--json\] -- PROMPT/m);
   for (const line of r.stdout.split('\n')) assert.ok(line.length <= 80, `${line.length} columns: ${line}`);
   const s = spawnSync('/bin/sh', [launcher, 'setup', '--help'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmpdir(), CLOUDY_CLOUD_CONFIG: '/nonexistent' } });
   assert.match(s.stdout, /--default-profile NAME/);
@@ -215,11 +215,11 @@ test('a bare-word typo on a colour terminal prints a styled error line and a Nex
   const env = { PATH: '/usr/bin:/bin', HOME: tmpdir(), TERM: 'xterm-256color', LANG: 'en_US.UTF-8' };
   const r = pty({ cmd: ['/bin/sh', launcher, 'lss'], env });
   assert.equal(r.code, 2);
-  assert.match(r.text, /\x1b\[31m✖\x1b\[0m cloudy-cloud: "lss" is not a command\./);
-  assert.match(r.text, /\x1b\[1;34m→ Next: cloudy-cloud --help\x1b\[0m/);
-  assert.match(r.text, /› To send it to Claude as a prompt: cloudy-cloud -p "lss"/);
+  assert.match(r.text, /\x1b\[31m✖\x1b\[0m cloudycloud: "lss" is not a command\./);
+  assert.match(r.text, /\x1b\[1;34m→ Next: cloudycloud --help\x1b\[0m/);
+  assert.match(r.text, /› To send it to Claude as a prompt: cloudycloud -p "lss"/);
   const n = pty({ cmd: ['/bin/sh', launcher, 'lss'], env: { ...env, NO_COLOR: '1' } });
-  assert.match(n.text, / {2}✖ cloudy-cloud: "lss" is not a command\.\n {2}→ Next: cloudy-cloud --help/);
+  assert.match(n.text, / {2}✖ cloudycloud: "lss" is not a command\.\n {2}→ Next: cloudycloud --help/);
   assert.doesNotMatch(n.text, /\x1b\[/);
 });
 
@@ -476,18 +476,18 @@ test('an invalid CLOUDY_CLOUD_NAME gets no --name and a one-line note; only CLOU
 
 test('shell subcommand runs src/shell.mjs and help lists it', () => {
   const h = spawnSync('/bin/sh', [launcher, '--help'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
-  assert.match(h.stdout, /shell <agent> \[-- cmd\]/);
+  assert.match(h.stdout, /shell ID \[-- CMD\]/);
   const r = spawnSync('/bin/sh', [launcher, 'shell'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmpdir() } });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /Usage: cloudy-cloud shell/);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /Usage: cloudycloud shell/);
 });
 
 test('display subcommand runs src/display.mjs and help lists it', () => {
   const h = spawnSync('/bin/sh', [launcher, '--help'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
-  assert.match(h.stdout, /display <agent>/);
+  assert.match(h.stdout, /display ID/);
   const r = spawnSync('/bin/sh', [launcher, 'display'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmpdir() } });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /Usage: cloudy-cloud display/);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /Usage: cloudycloud display/);
 });
 
 // A host subcommand starts without a Claude token, but says what the default worker needs and the exact profile to pass.
@@ -524,7 +524,7 @@ test('codex host with a Claude token prints no worker warning', () => {
 test('host with no Claude token and no other worker key says to run setup', () => {
   const r = runHost('codex', `INSTABOX_API_KEY=${IBK}\n`);
   assert.match(r.stderr, /No Claude token is saved/);
-  assert.match(r.stderr, /cloudy-cloud setup/);
+  assert.match(r.stderr, /cloudycloud setup/);
 });
 
 // `<command> --help` and `help <command>` print that command's help (80 columns at most), exit 0 and never start anything.
@@ -563,7 +563,7 @@ test('one bare word that is not a command is refused with the way to send it as 
   const r = spawnSync('/bin/sh', [launcher, 'lss'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmpdir() } });
   assert.equal(r.status, 2);
   assert.equal(r.stdout, '');
-  assert.equal(r.stderr, 'cloudy-cloud: "lss" is not a command. See: cloudy-cloud --help\nTo send it to Claude as a prompt: cloudy-cloud -p "lss"\n');
+  assert.equal(r.stderr, 'cloudycloud: "lss" is not a command.\nNext step: cloudycloud --help\nTo send it to Claude as a prompt: cloudycloud -p "lss"\n');
 });
 
 test("Claude Code's own subcommands still reach claude; any other bare word is refused", () => {
@@ -596,8 +596,8 @@ test('--help counts only as the last argument before any --; mcp help only for a
   const r = spawnSync('/bin/sh', [launcher, 'coordinator', 'start', 'x', '--repo', 'U', '--task', '--help', '--json'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, CLOUDY_CLOUD_CONFIG: join(dir, 'none') }, input: '' });
   assert.doesNotMatch(r.stdout, /^Usage: /m);
   assert.equal(helpRun('mcp', 'add', '--help').status, 0);
-  assert.match(helpRun('mcp', '--help').stdout, /Usage: cloudy-cloud mcp/);
-  assert.match(helpRun('--setup', '--help').stdout, /Usage: cloudy-cloud setup/);
+  assert.match(helpRun('mcp', '--help').stdout, /Usage: cloudycloud mcp/);
+  assert.match(helpRun('--setup', '--help').stdout, /Usage: cloudycloud setup/);
 });
 
 test('help for an unknown topic is a short error with exit 2; host commands get a one-line entry', () => {
@@ -605,11 +605,11 @@ test('help for an unknown topic is a short error with exit 2; host commands get 
     const r = helpRun(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.equal(r.stdout, '');
-    assert.match(r.stderr, /no help for .* See: cloudy-cloud --help/);
+    assert.match(r.stderr, /no help for .* See: cloudycloud --help/);
   }
   const c = helpRun('help', 'codex');
   assert.equal(c.status, 0);
-  assert.match(c.stdout, /^cloudy-cloud codex starts the Codex CLI.*cloudy-cloud codex --help\n$/);
+  assert.match(c.stdout, /^cloudycloud codex starts the Codex CLI.*cloudycloud codex --help\n$/);
 });
 
 test('the typo hint omits the -p suggestion for words that are unsafe to paste', () => {
@@ -617,4 +617,35 @@ test('the typo hint omits the -p suggestion for words that are unsafe to paste',
   assert.equal(r.status, 2);
   assert.match(r.stderr, /is not a command/);
   assert.doesNotMatch(r.stderr, /To send it to Claude/);
+});
+
+test('one set of verbs: ls lists and rm deletes everywhere, and a near miss names the right command', () => {
+  const home = mkdtempSync(join(tmpdir(), 'cc-verbs-'));
+  const go = (...args) => spawnSync('/bin/sh', [launcher, ...args], { encoding: 'utf8', input: '', timeout: 20000, env: { PATH: process.env.PATH, HOME: home, CLOUDY_CLOUD_CONFIG: join(home, 'none') } });
+  for (const args of [['providers', 'ls'], ['providers', 'list'], ['jobs', 'ls'], ['host', 'list', '--json'], ['accounts', 'list', '--json']]) assert.equal(go(...args).status, 0, args.join(' '));
+  assert.match(go('machines', 'rm').stderr, /Usage: cloudycloud machines/);
+  assert.match(go('list').stderr, /Next step: cloudycloud ls\n/);
+  assert.match(go('status').stderr, /Next step: cloudycloud doctor\n/);
+  assert.match(go('version').stdout, /^\d+\.\d+\.\d+/);
+});
+
+test('a wrong option exits 2 in every command, with no stack trace', () => {
+  const home = mkdtempSync(join(tmpdir(), 'cc-bad-'));
+  for (const c of [['run'], ['exec'], ['resume'], ['jobs'], ['machines'], ['ls'], ['on'], ['off'], ['watch'], ['doctor'], ['dashboard'], ['mcp-server'], ['protect'], ['providers'], ['host', 'ls'], ['shell'], ['open'], ['display'], ['cloud'], ['coordinator', 'ls'], ['accounts', 'ls'], ['branches'], ['setup']]) {
+    const r = spawnSync('/bin/sh', [launcher, ...c, '--bogus'], { encoding: 'utf8', input: '', timeout: 20000, env: { PATH: process.env.PATH, HOME: home, CLOUDY_CLOUD_CONFIG: join(home, 'none') } });
+    assert.equal(r.status, 2, `${c.join(' ')}: ${r.stdout}${r.stderr}`);
+    assert.doesNotMatch(r.stderr, /\n\s+at /, c.join(' '));
+  }
+});
+
+test('doctor --json says what is missing and on --status which agents have cloud agents', () => {
+  const home = mkdtempSync(join(tmpdir(), 'cc-doctor-')), env = { PATH: process.env.PATH, HOME: home, CLOUDY_CLOUD_CONFIG: join(home, 'none') };
+  const r = spawnSync('/bin/sh', [launcher, 'doctor', '--json'], { encoding: 'utf8', input: '', timeout: 30000, env });
+  const d = JSON.parse(r.stdout);
+  assert.equal(r.status, 1);
+  assert.equal(d.ok, false);
+  assert.ok(d.checks.some((c) => c.status === 'fail' && /Instabox key/.test(c.message)));
+  assert.match(d.next_step, /setup/);
+  assert.equal(typeof d.agents_on, 'object');
+  assert.equal(spawnSync('/bin/sh', [launcher, 'on', '--status'], { encoding: 'utf8', input: '', env }).status, 0);
 });

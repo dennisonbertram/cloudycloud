@@ -41,8 +41,8 @@ const exitOf = (error) => Number.isInteger(error?.exitCode) ? error.exitCode
 const ownerFor = (provider, id, deleteAt) => ({ provider: provider.name, machine_id: String(id), selector: `${provider.name}:${id}`, hasShell: provider.caps?.hasShell !== false, ...(deleteAt && { delete_at: new Date(deleteAt).toISOString() }) });
 
 function ownerAction(owner) {
-  if (owner.hasShell === false) return `This provider has no shell you can attach to. Inspect machine ${owner.machine_id} (provider ${owner.provider}) with the provider's own tools${owner.delete_at ? ` — it is deleted at ${owner.delete_at}` : ''}.\nAfter preserving any needed files, delete it with:\n  cloudy-cloud machines stop ${quote(owner.selector)}`;
-  return `Inspect this machine:\n  cloudy-cloud shell ${quote(owner.selector)} -- /bin/sh\nAfter preserving any needed files, delete it with:\n  cloudy-cloud machines stop ${quote(owner.selector)}`;
+  if (owner.hasShell === false) return `This provider has no shell you can attach to. Inspect machine ${owner.machine_id} (provider ${owner.provider}) with the provider's own tools${owner.delete_at ? ` — it is deleted at ${owner.delete_at}` : ''}.\nAfter preserving any needed files, delete it with:\n  cloudycloud machines stop ${quote(owner.selector)}`;
+  return `Inspect this machine:\n  cloudycloud shell ${quote(owner.selector)} -- /bin/sh\nAfter preserving any needed files, delete it with:\n  cloudycloud machines stop ${quote(owner.selector)}`;
 }
 
 function failed(message, extra = {}) {
@@ -104,7 +104,7 @@ async function place(providers, env, labels, bundleSize, egress, timeoutSeconds)
       : 'No configured providers are available.');
   }
   const detail = tried.map((item) => `${item.provider}${item.code ? ` (${item.code})` : ''}: ${item.message}`).join('; ');
-  const next = tried.some((item) => item.code === 'no_key') ? 'cloudy-cloud setup' : 'cloudy-cloud doctor';
+  const next = tried.some((item) => item.code === 'no_key') ? 'cloudycloud setup' : 'cloudycloud doctor';
   throw new Error(`No configured provider could create the exec sandbox.${detail ? ` ${detail}` : ''}\nNext step: run ${next}, then run the command again.`);
 }
 
@@ -200,7 +200,7 @@ async function runExec(options, deps) {
         const owner = placement.owner;
         return failed(`Exec setup failed and the provider did not confirm sandbox deletion: ${textOf(deleteError)}`, {
           provider: owner.provider, machine_id: owner.machine_id, owner, preserve_machine: true,
-          action: ownerAction(owner), cleanup_command: `cloudy-cloud machines stop ${quote(owner.selector)}`,
+          action: ownerAction(owner), cleanup_command: `cloudycloud machines stop ${quote(owner.selector)}`,
         });
       }
     }
@@ -211,8 +211,8 @@ async function runExec(options, deps) {
       ...(uncertain && { owners: error.owners }),
       ...(owner || uncertain ? {
         preserve_machine: true,
-        ...(owner && { cleanup_command: `cloudy-cloud machines stop ${quote(owner.selector)}` }),
-        action: owner ? ownerAction(owner) : 'Inspect provider-qualified machines with: cloudy-cloud machines ls',
+        ...(owner && { cleanup_command: `cloudycloud machines stop ${quote(owner.selector)}` }),
+        action: owner ? ownerAction(owner) : 'Inspect provider-qualified machines with: cloudycloud machines ls',
       } : {}),
     });
   }
@@ -296,7 +296,7 @@ async function runExec(options, deps) {
   else if (inspection.dirty || inspection.changed || inspection.refsChanged || inspection.extraWorktrees) output.message = 'The command finished with uncommitted files, changed Git commits or branches, or additional worktrees; the sandbox was retained.';
   if (output.preserve_machine) {
     output.action = ownerAction(owner);
-    output.cleanup_command = `cloudy-cloud machines stop ${quote(owner.selector)}`;
+    output.cleanup_command = `cloudycloud machines stop ${quote(owner.selector)}`;
   }
   if (cleanupError) output.cleanup_error = textOf(cleanupError);
   return output;
@@ -335,8 +335,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   const writeErr = deps.writeErr ?? ((text) => process.stderr.write(text));
   let options;
   try { options = parse(argv); }
-  catch (error) { writeErr(`${error.message}\nusage: cloudy-cloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]\n`); return 2; }
-  if (options.help) { writeOut('usage: cloudy-cloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]\n'); return 0; }
+  catch (error) { writeErr(`${error.message}\nUsage: cloudycloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]\n`); return 2; }
+  if (options.help) { writeOut('Usage: cloudycloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]\n'); return 0; }
   try {
     const result = await runExec(options, {
       ...deps,
@@ -354,7 +354,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   } catch (error) {
     const result = failed(textOf(error));
     if (options.json) writeOut(`${JSON.stringify(result)}\n`);
-    else writeErr(`cloudy-cloud exec: ${result.message}\n`);
+    else writeErr(`cloudycloud exec: ${result.message}\n`);
     return 1;
   }
 }

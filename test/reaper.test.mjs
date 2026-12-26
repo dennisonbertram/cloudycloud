@@ -209,7 +209,7 @@ test('a server started without the key starts the reaper on the first env refres
     for (const end = Date.now() + 10000; !buf.includes('\n') && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
     assert.ok(buf.includes('"id":1'), `no initialize response; stderr: ${stderr}`);
     assert.equal(reapers(), '', 'a reaper started without a key');
-    writeFileSync(cfg, 'INSTABOX_API_KEY=ibk_FAKEKEY0123456789\n'); // what `cloudy-cloud setup` writes
+    writeFileSync(cfg, 'INSTABOX_API_KEY=ibk_FAKEKEY0123456789\n'); // what `cloudycloud setup` writes
     send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'cloud_agent', arguments: { prompt: 'x', description: 'd' } } });
     for (const end = Date.now() + 15000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
       const pids = reapers();

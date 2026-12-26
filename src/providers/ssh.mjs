@@ -25,7 +25,7 @@ process.on('exit', () => { for (const close of [...open]) close(); });
 
 export function createSsh(env = process.env, { spawn = nodeSpawn, spawnSync = nodeSpawnSync } = {}) {
   const host = env.CLOUDY_CLOUD_SSH_HOST;
-  if (!host) throw fail('no_key', 'Set CLOUDY_CLOUD_SSH_HOST (user@host) or run cloudy-cloud setup');
+  if (!host) throw fail('no_key', 'Set CLOUDY_CLOUD_SSH_HOST (user@host) or run cloudycloud setup');
   if (!/^[A-Za-z0-9_][A-Za-z0-9._@:%-]*$/.test(host)) throw new Error(`invalid CLOUDY_CLOUD_SSH_HOST "${host}"`);
   const dir = privateDir();
   const limiter = createLimiter(8); // OpenSSH MaxSessions defaults to 10 per connection

@@ -38,7 +38,7 @@ export function createMachineReader(provider, env, { now = Date.now, maxConcurre
       listing ??= provider.list({ purpose: 'cloudy-cloud' }).then((ms) => { listed = { at: now(), ids: new Set(ms.map((m) => m.id)) }; }).finally(() => { listing = undefined; });
       try { await listing; } catch (e) { throw wrap(e); }
     }
-    if (!listed.ids.has(id)) throw err('not_listed', `Machine ${id} is not one of your cloudy-cloud machines.`);
+    if (!listed.ids.has(id)) throw err('not_listed', `Machine ${id} is not one of your cloudycloud machines.`);
   }
   const slot = async () => { if (active >= maxConcurrent) await new Promise((r) => waiting.push(r)); active++; };
   const release = () => { active--; waiting.shift()?.(); };

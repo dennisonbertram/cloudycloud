@@ -21,7 +21,7 @@ creds="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
 if [ ! -f "$conf/.credentials-removed" ]; then
   rm -f "$creds"
   if [ -e "$creds" ]; then
-    echo "cloudy-cloud: could not remove the image credential at $creds — the session was not started"
+    echo "cloudycloud: could not remove the image credential at $creds — the session was not started"
     exit 1
   fi
   touch "$conf/.credentials-removed"

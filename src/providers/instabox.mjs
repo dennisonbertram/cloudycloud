@@ -213,7 +213,7 @@ export function createProvider(env, deps = {}) {
         // fine for a config, not for a secret, so this uses the upload route only (the SDK's writeStream) and fails closed.
         writeSecret: (path, data) => call(async () => {
           if ((await sbx.files.writeStream?.(path, typeof data === 'string' ? new TextEncoder().encode(data) : data)) !== true) {
-            throw Object.assign(new Error(`The file upload route of this Instabox machine is not available, so ${path} (it holds a secret) was not written: the only other route sends the file inside a shell command, where it can appear in logs.\nNext step: start the agent again in a minute. If it keeps failing, do not use a login file or an MCP server with a real token (cloudy-cloud mcp rm NAME), and use proxy secrets instead.`), { code: 'secret_write_unsupported', local: true });
+            throw Object.assign(new Error(`The file upload route of this Instabox machine is not available, so ${path} (it holds a secret) was not written: the only other route sends the file inside a shell command, where it can appear in logs.\nNext step: start the agent again in a minute. If it keeps failing, do not use a login file or an MCP server with a real token (cloudycloud mcp rm NAME), and use proxy secrets instead.`), { code: 'secret_write_unsupported', local: true });
           }
         }),
         // files.read falls back to returning the file as base64 in exec stdout when the content route is
@@ -548,8 +548,8 @@ export function createProvider(env, deps = {}) {
     text: {
       ssh: SSH,
       listMachines: 'npx --yes instabox@latest ls --meta purpose=cloudy-cloud',
-      listMachinesUi: 'cloudy-cloud machines', // the terminal hint names our own command; scripts keep the provider CLI
-      noKeyFix: 'Add your Instabox key: run cloudy-cloud setup (or npx cloudycloud setup), or put INSTABOX_API_KEY=... in ~/.config/cloudy-cloud/env.',
+      listMachinesUi: 'cloudycloud machines', // the terminal hint names our own command; scripts keep the provider CLI
+      noKeyFix: 'No Instabox key is saved.\nNext step: run cloudycloud setup, or put INSTABOX_API_KEY=... in ~/.config/cloudy-cloud/env.',
       apiFix: 'Check your internet connection and that INSTABOX_API_KEY in ~/.config/cloudy-cloud/env is still valid (create a new one at instabox.sh if not).',
       githubTokenHelp: SECRET_HELP,
     },

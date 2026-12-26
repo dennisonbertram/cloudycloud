@@ -8,6 +8,13 @@ while [ -h "$self" ]; do
 done
 root=$(cd "$(dirname "$self")/.." && pwd -P) # -P: npm link adds a linked folder too
 
+# One set of verbs: `ls` lists and `rm` deletes, whatever a command calls it itself. (`mcp list` is Claude Code's.)
+case "${1:-}:${2:-}" in
+  machines:list|coordinator:list|accounts:list|host:list) g=$1; shift 2; set -- "$g" ls "$@" ;;
+  machines:rm|coordinator:rm) g=$1; shift 2; set -- "$g" stop "$@" ;;
+  providers:ls|providers:list|jobs:ls|jobs:list) g=$1; shift 2; set -- "$g" "$@" ;;
+esac
+
 # `cloudy-cloud help <command>` and `cloudy-cloud <command> --help|-h` print that command's help. They never run it
 # or ask for setup. `--help` counts only as the last argument with no `--` before it (so `--task '--help'` is a task),
 # and `help -p` still goes to claude. For mcp, only `mcp`, `mcp add|ls|rm` are ours; `mcp list -h` is Claude Code's.
@@ -193,50 +200,66 @@ case ${1:-} in setup|--setup) shift; exec "$root/install.sh" "$@" ;; esac
 # `cloudy-cloud --version` prints the package version; `--help`, `-h` and `help` (alone) print Cloudy Cloud's own help.
 if [ $# -eq 1 ]; then
   case $1 in
-    --version) sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' "$root/package.json"
+    --version|version) sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' "$root/package.json"
       where=$(cd "$root" && pwd -P); home=$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)
       if [ -n "$home" ] && [ "$home" != / ]; then case $where in "$home") where="~" ;; "$home"/*) where="~${where#"$home"}" ;; esac; fi
       echo "installed at $where"; exit 0 ;;
     --help|-h|help)
       cat <<'EOF'
-Cloudy Cloud: give every subagent of your coding agent its own cloud machine.
+Cloudy Cloud: run coding agents and commands on their own cloud machines.
 
-Usage: cloudy-cloud [command] [options]  (alias: cloudycloud)
+Usage: cloudycloud [command] [options]  (alias: cloudy-cloud)
 
-  (no command)            Start a Claude Code session
-  on | off [AGENT ...]    Cloud agents in every session of your coding agents
-  codex [args]            Start the Codex CLI with the cloud_agent tools
-  opencode [args]         Start opencode with the cloud_agent tools
-  pi [args]               Start pi as the main session (with cloud_agent)
-  omp [args]              Start OMP (oh-my-pi) as the main session
-  free-pi [args]          Start free-pi as the main session (with cloud_agent)
-  setup [--more] [--check-only]  Check tools and save keys
-  setup --default-profile NAME  Choose the default worker profile
-  providers [add|rm]      List, add or remove sandbox providers
-  host start|add|list     Run sandboxes on your own computers
-  exec [--repo PATH] [--json] -- CMD ...  Run a command on a temporary machine
-  run [--repo PATH] [--json] -- PROMPT  Run one worker to completion
-  resume RUN-ID [--json]  Read a finished run result or reconnect to a run
-  cloud [--json] [opts]   Start a cloud coordinator and attach to it
-  coordinator             Manage always-on cloud coordinators
-  accounts ls [--json]|rm|sync  Manage saved Claude accounts for coordinators
-  shell <agent> [-- cmd]  Open a shell on a cloud machine, or run one command
-  display <agent>         Print a link to a cloud machine's desktop
-  open <agent> <port>     Reach an app running on a cloud machine
-  mcp add|ls [--json]|rm  Choose which MCP servers cloud subagents get
-  mcp-server              Run the MCP server for other clients
-  branches prune [--json] Delete empty or merged cloudy-cloud/* branches
-  dashboard               Open a read-only web page about your cloud machines
-  watch [agent] [--json]  Follow what cloud agents do, one line per step
+Start here
+  setup                   Sign in and save keys (in a terminal; run it once)
+  on | off [AGENT ...]    Cloud agents in every session (claude, codex, ...)
+  on --status             Which of your coding agents have them on
+  doctor [--json]         Check what is set up and what is missing
+
+Start one session with cloud agents
+  (no command)            Claude Code
+  codex | opencode | pi | omp | free-pi [args]  Another coding agent
+
+Run work from a shell or script
+  run [--json] -- PROMPT  Give one agent a task and wait for the result
+  resume RUN-ID [--json]  Get the result of a run again, or reconnect to it
+  exec [--json] -- CMD    Run a command on a temporary machine, without an agent
+  jobs [--since 7d]       Past agents and what they cost; one: jobs ID
+
+See and manage what is running
+  ls [--json]             Your cloud machines (the same as machines ls)
+  machines rm ID          Delete one machine, or all: machines rm --all --yes
+  watch [ID] [--json]     Follow what agents do, one line per step
+  dashboard               The same in a read-only web page
+  shell ID [-- CMD]       Open a shell on a machine, or run one command there
+  open ID PORT            Reach an app that runs on a machine
+  display ID              Link to the desktop of a machine
+
+Settings
+  providers [add|rm]      Services that supply the machines, in order
+  host start|add|ls|rm    Use your own computers for the machines
+  mcp add|ls|rm           MCP servers that cloud agents get
+  protect [OWNER/REPO]    Block direct pushes to the default branch
+  branches prune          Delete empty or merged cloudy-cloud/* branches
+  setup --default-profile NAME  Model and agent program for new cloud agents
+
+Coordinators (always-on agents that start other agents)
+  cloud                   Start one for this repo and attach to it
+  coordinator             Manage them: start, ls, status, attach, stop
+  accounts ls|rm|sync     Claude accounts they sign in with
+
+For other programs
+  mcp-server              The tools as an MCP server on stdio
   statusline              One line for a Claude Code status line
-  machines [ls] [--json]  List or delete your Cloudy Cloud machines (short: ls)
-  jobs [ID] [--json]      List past cloud agent jobs and their cost
-  protect [owner/repo]    Block direct pushes to the default branch (asks first)
-  doctor                  Check that everything needed is set up and working
   --version               Print the version
 
-More on one command: cloudy-cloud <command> --help
-Any other arguments go to claude, for example: cloudy-cloud -p "<prompt>"
+Your coding agent (Claude Code, Codex, ...) starts cloud agents. Each cloud
+agent works on its own machine and leaves a job record.
+ID is an agent id or a machine name, as ls prints them. RUN-ID comes from run.
+Exit codes: 0 done, 1 failed, 2 wrong command or option. exec and shell pass on
+the exit code of the command.
+More on one command: cloudycloud <command> --help
+Any other arguments go to claude, for example: cloudycloud -p "<prompt>"
 
 Docs: https://cloudycloud.tech/docs/
 Claude Code's own options: claude --help
@@ -244,6 +267,11 @@ EOF
       exit 0 ;;
   esac
 fi
+
+# The agent's own help needs no setup.
+case "$#:${1:-}:${2:-}" in
+  2:codex:--help|2:codex:-h|2:opencode:--help|2:opencode:-h) ! command -v "$1" >/dev/null 2>&1 || exec "$1" "$2" ;;
+esac
 
 # Messages use the same look as src/ui.mjs: a terminal gets marks and attributes (TTY, TERM not dumb);
 # colour is on only without NO_COLOR and CLICOLOR=0. The basic 16 colours read on light and dark themes alike.
@@ -261,17 +289,22 @@ say_init
 # One bare word on its own that is not a command (for example `cloudy-cloud ls`) is most likely a typo, not a prompt.
 # A prompt with spaces, any option, more than one argument and Claude Code's own subcommands keep working.
 if [ $# -eq 1 ]; then
+  try=
+  case $1 in
+    list|ps) try=ls ;; status|state|check|health) try=doctor ;; login|signin|init|configure) try=setup ;; delete|remove) try='machines rm ID' ;;
+    enable) try=on ;; disable) try=off ;; cost|costs|usage|history) try=jobs ;;
+  esac
   case $1 in
     -*|*[[:space:]]*|codex|mcp|agents|attach|auth|auto-mode|gateway|import|install|logs|plugin|plugins|purge|respawn|rm|sessions|setup-token|stop|kill|ultrareview|update|upgrade|config) ;;
     *)
       if [ -t 2 ] && [ "${TERM:-dumb}" != dumb ]; then
-        printf '  %s%s%s cloudy-cloud: "%s" is not a command.\n' "$c_err" "$m_err" "$c_x" "$1" >&2
-        printf '  %s%s Next: cloudy-cloud --help%s\n' "$c_acc" "$a_next" "$c_x" >&2
-        case $1 in *[!A-Za-z0-9._/@:+=,-]*) ;; *) printf '  %s%s To send it to Claude as a prompt: cloudy-cloud -p "%s"%s\n' "$c_dim" "$m_hint" "$1" "$c_x" >&2 ;; esac
+        printf '  %s%s%s cloudycloud: "%s" is not a command.\n' "$c_err" "$m_err" "$c_x" "$1" >&2
+        printf '  %s%s Next: cloudycloud %s%s\n' "$c_acc" "$a_next" "${try:---help}" "$c_x" >&2
+        case $1 in *[!A-Za-z0-9._/@:+=,-]*) ;; *) printf '  %s%s To send it to Claude as a prompt: cloudycloud -p "%s"%s\n' "$c_dim" "$m_hint" "$1" "$c_x" >&2 ;; esac
       else
-        printf 'cloudy-cloud: "%s" is not a command. See: cloudy-cloud --help\n' "$1" >&2
+        printf 'cloudycloud: "%s" is not a command.\nNext step: cloudycloud %s\n' "$1" "${try:---help}" >&2
         # Suggest -p only when the word is safe to paste inside double quotes.
-        case $1 in *[!A-Za-z0-9._/@:+=,-]*) ;; *) printf 'To send it to Claude as a prompt: cloudy-cloud -p "%s"\n' "$1" >&2 ;; esac
+        case $1 in *[!A-Za-z0-9._/@:+=,-]*) ;; *) printf 'To send it to Claude as a prompt: cloudycloud -p "%s"\n' "$1" >&2 ;; esac
       fi
       exit 2 ;;
   esac
@@ -349,22 +382,22 @@ find_missing() {
 }
 find_missing
 if [ -n "$missing" ]; then
-  warn "cloudy-cloud is not set up yet" "no $missing in $config"
-  hint "Run: cloudy-cloud setup"
+  warn "cloudycloud is not set up yet" "no $missing in $config"
+  hint "Run: cloudycloud setup"
   [ -t 0 ] || exit 1
   printf '  %s?%s %sRun setup now?%s %s[Y/n]%s ' "$c_acc" "$c_x" "$c_acc" "$c_x" "$c_dim" "$c_x" >&2
   IFS= read -r answer || answer=n
   case $answer in n*|N*) exit 1 ;; esac
   "$root/install.sh" || exit 1
   find_missing
-  [ -z "$missing" ] || { warn "cloudy-cloud: still no $missing" "run: cloudy-cloud setup"; exit 1; }
+  [ -z "$missing" ] || { warn "cloudycloud: still no $missing" "run: cloudycloud setup"; exit 1; }
 fi
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  warn "This folder is not a git repository, so subagents can't start here." "run cloudy-cloud from inside a repo with a github.com origin"
+  warn "This folder is not a git repository, so subagents can't start here." "run cloudycloud from inside a repo with a github.com origin"
 elif ! git remote get-url origin 2>/dev/null | grep -q 'github\.com'; then
   warn "This repo has no github.com origin, so subagents can't push their work." "add one: git remote add origin https://github.com/OWNER/REPO.git"
 fi
-case $root in *'"'*|*'\'*) warn "cloudy-cloud: install path contains a quote or backslash"; exit 1 ;; esac
+case $root in *'"'*|*'\'*) warn "cloudycloud: install path contains a quote or backslash"; exit 1 ;; esac
 
 # Single quotes keep ${VAR:-} literal; Claude Code expands them, so secrets never appear in argv.
 # CLOUDY_CLOUD_CONFIG is included so the server reads the same file as this launcher.
@@ -404,7 +437,7 @@ if [ "${CLOUDY_CLOUD_COORDINATOR:-}" = "1" ] && [ -n "${CLOUDY_CLOUD_NAME+x}" ];
     *) [ "${#CLOUDY_CLOUD_NAME}" -le 40 ] || badname=yes ;;
   esac
   if [ -n "${badname:-}" ]; then
-    printf '%s\n' 'cloudy-cloud: ignoring CLOUDY_CLOUD_NAME (lowercase letters, digits and hyphens, 1 to 40 characters); this session is unnamed' >&2
+    printf '%s\n' 'cloudycloud: ignoring CLOUDY_CLOUD_NAME (lowercase letters, digits and hyphens, 1 to 40 characters); this session is unnamed' >&2
   else
     ccname=$CLOUDY_CLOUD_NAME
   fi
@@ -420,17 +453,17 @@ if [ "${CLOUDY_CLOUD_COORDINATOR:-}" = "1" ]; then
   tab='	'
   case $root in
     *'$'*|*'`'*|*'"'*|*'\\'*|*"${nl}"*|*"${tab}"*)
-      printf '%s\n' "cloudy-cloud: the deadline hook is off: the install path has a character the hook command cannot quote safely" >&2 ;;
+      printf '%s\n' "cloudycloud: the deadline hook is off: the install path has a character the hook command cannot quote safely" >&2 ;;
     *)
       hooks=",\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh \\\"$root/bin/deadline-hook.sh\\\" UserPromptSubmit\"}]}],\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh \\\"$root/bin/deadline-hook.sh\\\" PostToolUse\"}]}]}" ;;
   esac
 fi
 settings="{\"permissions\":{\"allow\":[\"mcp__cloud__cloud_agent\",\"mcp__cloud__cloud_agent_message\",\"mcp__cloud__cloud_agent_wait\",\"mcp__cloud__cloud_agent_result\",\"mcp__cloud__cloud_agent_list\",\"mcp__cloud__cloud_agent_stop\",\"mcp__cloud__cloud_agent_capabilities\",\"mcp__cloud__cloud_agent_explain\",\"mcp__cloud__cloud_agent_activity\",\"mcp__cloud__cloud_exec\"],\"deny\":[$deny]}$hooks}"
-prompt='Read the current cloud MCP tool descriptions before choosing worker options; they are the source of truth for available capabilities, providers, profiles, and role restrictions. Use the read-only cloud_agent_capabilities tool to inspect configured providers and profiles. Omit profile to use CLOUDY_CLOUD_DEFAULT_PROFILE (Claude Code if unset); only name a profile when the user requests one or the task needs it. Respect machine consent, role and depth limits, and all declared tool restrictions. The built-in '"$denied"' tools are disabled. '"$deleg"' cloud agents run on separate machines with the repo'"'"'s committed and tracked files (including uncommitted edits to tracked files), not local untracked files. Start work with the start tool described by the MCP server. Follow its response mode: a task response reports progress and result automatically; an agent id requires the available wait/result tools. Use the available message and list tools for follow-ups and progress; after each message, wait again as the tool descriptions require. Stop agents when finished. If recovery is needed, use cloud_agent_recover only with an explicit new message; never replay the prior task, and let normal host permission checks run. Use the branch returned for each worker by its tool result or cloud_agent_list; issue branches may be named cloudy-cloud/issue-<number>-<id>. Fetch that returned branch with git fetch origin <branch>; do not assume the branch is cloudy-cloud/<id>. Workers stay open until stopped or 60 idle minutes pass. Starts are paced and queued automatically; a queued agent starts when a machine is free, so start as many as you need at once. If a cloud agent fails or disappears, its pushed work remains on its returned branch. When a cloud agent tool returns an error, follow its Next step and relay its Tell the user line when present. gpu and macos need consent in the env file; relay the error Tell the user line and do not retry. To inspect a worker, use cloudy-cloud shell <id> -- <cmd> or cloudy-cloud display <id>; a display link is a secret, never put it in a PR, issue or report.'
+prompt='Read the current cloud MCP tool descriptions before choosing worker options; they are the source of truth for available capabilities, providers, profiles, and role restrictions. Use the read-only cloud_agent_capabilities tool to inspect configured providers and profiles. Omit profile to use CLOUDY_CLOUD_DEFAULT_PROFILE (Claude Code if unset); only name a profile when the user requests one or the task needs it. Respect machine consent, role and depth limits, and all declared tool restrictions. The built-in '"$denied"' tools are disabled. '"$deleg"' cloud agents run on separate machines with the repo'"'"'s committed and tracked files (including uncommitted edits to tracked files), not local untracked files. Start work with the start tool described by the MCP server. Follow its response mode: a task response reports progress and result automatically; an agent id requires the available wait/result tools. Use the available message and list tools for follow-ups and progress; after each message, wait again as the tool descriptions require. Stop agents when finished. If recovery is needed, use cloud_agent_recover only with an explicit new message; never replay the prior task, and let normal host permission checks run. Use the branch returned for each worker by its tool result or cloud_agent_list; issue branches may be named cloudy-cloud/issue-<number>-<id>. Fetch that returned branch with git fetch origin <branch>; do not assume the branch is cloudy-cloud/<id>. Workers stay open until stopped or 60 idle minutes pass. Starts are paced and queued automatically; a queued agent starts when a machine is free, so start as many as you need at once. If a cloud agent fails or disappears, its pushed work remains on its returned branch. When a cloud agent tool returns an error, follow its Next step and relay its Tell the user line when present. gpu and macos need consent in the env file; relay the error Tell the user line and do not retry. To inspect a worker, use cloudycloud shell <id> -- <cmd> or cloudycloud display <id>; a display link is a secret, never put it in a PR, issue or report.'
 
 # On a coordinator machine (set by `coordinator start`) the keys are placeholders that Instabox swaps for the real values.
 if [ "${CLOUDY_CLOUD_COORDINATOR:-}" = "1" ]; then
-  prompt="$prompt This session is a cloud coordinator and its permission checks are off, so no prompt will appear; never wait for one. The built-in Agent tool is enabled on this machine: use it for small tasks here, and use cloud_agent for parallel or heavy work on separate machines. This machine holds placeholders for the Instabox key, the Claude token and the provider API keys, not the real keys; Instabox swaps a placeholder for the real key only in requests to that key's own host. Variables the user consented to copy literally are in ~/.config/cloudy-cloud/env.local, already exported in your environment — treat them like the placeholders: never print, share, commit or send one anywhere, never read ~/.config/cloudy-cloud/env or ~/.config/cloudy-cloud/env.local into a message or a file, and never pass a placeholder or a literal value to workers except through cloudy-cloud itself, which starts workers for you."
+  prompt="$prompt This session is a cloud coordinator and its permission checks are off, so no prompt will appear; never wait for one. The built-in Agent tool is enabled on this machine: use it for small tasks here, and use cloud_agent for parallel or heavy work on separate machines. This machine holds placeholders for the Instabox key, the Claude token and the provider API keys, not the real keys; Instabox swaps a placeholder for the real key only in requests to that key's own host. Variables the user consented to copy literally are in ~/.config/cloudy-cloud/env.local, already exported in your environment — treat them like the placeholders: never print, share, commit or send one anywhere, never read ~/.config/cloudy-cloud/env or ~/.config/cloudy-cloud/env.local into a message or a file, and never pass a placeholder or a literal value to workers except through cloudycloud itself, which starts workers for you."
   if [ -n "${CLOUDY_CLOUD_DELETE_AT:-}" ]; then
     prompt="$prompt Your machine is deleted by the server at $CLOUDY_CLOUD_DELETE_AT; push your work well before then. When your work is done, do these steps in order: stop every worker with cloud_agent_stop, push your branches, write your report, then run ~/cloudy-cloud/bin/cloudy-cloud coordinator finish. It refuses while work is unpushed or workers are running, and otherwise deletes this machine. Do not run it until the report is pushed."
   fi

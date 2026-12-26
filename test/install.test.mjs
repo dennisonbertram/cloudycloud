@@ -82,20 +82,20 @@ test('write_env is atomic, idempotent, private, and keeps other lines', () => {
   assert.equal(r.stdout + r.stderr, ''); // nothing printed
 });
 
-test('refuses without a terminal from an npm install, naming cloudy-cloud setup', () => {
+test('refuses without a terminal from an npm install, naming cloudycloud setup', () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'cc-npm-')), 'node_modules', 'cloudycloud');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'install.sh'), readFileSync(script));
   const r = spawnSync('/bin/bash', [join(dir, 'install.sh')], { encoding: 'utf8', input: '' });
   assert.equal(r.status, 1);
-  assert.match(r.stdout + r.stderr, /run it in a terminal: cloudy-cloud setup/);
+  assert.match(r.stdout + r.stderr, /run it in a terminal: (npx )?cloudycloud setup/);
   assert.doesNotMatch(r.stdout + r.stderr, /\.\/install\.sh/);
 });
 
 test('refuses without a terminal', () => {
   const r = spawnSync('/bin/bash', [script], { encoding: 'utf8', input: '' });
   assert.equal(r.status, 1);
-  assert.match(r.stdout + r.stderr, /run it in a terminal: \.\/install\.sh/);
+  assert.match(r.stdout + r.stderr, /run it in a terminal: (\S*\/install\.sh|cloudycloud setup)\n[\s\S]*Next step:[\s\S]*Tell the user:/);
 });
 
 for (const missing of all) {
@@ -268,7 +268,7 @@ const TTY = 'have_tty() { return 0; };';
 test('coordinators: an exit 0 that saved no new image (for example no terminal) is not reported as ready', () => {
   const s = coordStub({ noSave: true });
   const r = fn(`${TTY} yn() { return 0; }; setup_coordinators "$1"; echo "$STATUS_COORD"`, [s.root], withPath(s.dir, { CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') }));
-  assert.match(r.stdout, /failed \(run (cloudy-cloud setup|\.\/install\.sh) --more again\)/);
+  assert.match(r.stdout, /failed \(run (cloudycloud setup|\.\/install\.sh) --more again\)/);
   assert.doesNotMatch(r.stdout, /ready/);
 });
 
@@ -296,7 +296,7 @@ test('coordinators: skipped on N; yes runs "coordinator image" alone and reports
 test('coordinators: with no terminal, one line says how to set them up later and nothing runs', () => {
   const s = coordStub();
   const r = fn(`have_tty() { return 1; }; yn() { echo ASKED; return 0; }; setup_coordinators "$1"`, [s.root], { CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') });
-  assert.match(r.stdout, /Set up coordinators later on a terminal: (cloudy-cloud setup|npx cloudycloud setup|\.\/install\.sh) --more/);
+  assert.match(r.stdout, /Set up coordinators later on a terminal: (cloudycloud setup|npx cloudycloud setup|\.\/install\.sh) --more/);
   assert.doesNotMatch(r.stdout, /ASKED/);
   assert.ok(!existsSync(join(s.dir, 'calls')));
 });
@@ -320,7 +320,7 @@ test('coordinators from an npm install: the step is offered, never says it needs
 test('coordinators: a failed "coordinator image" says how to retry and removes nothing itself', () => {
   const s = coordStub({ fail: true });
   const r = fn(`${TTY} yn() { return 0; }; setup_coordinators "$1"; echo "$STATUS_COORD"`, [s.root], withPath(s.dir, { CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') }));
-  assert.match(r.stdout, /failed \(run (cloudy-cloud setup|\.\/install\.sh) --more again\)/);
+  assert.match(r.stdout, /failed \(run (cloudycloud setup|\.\/install\.sh) --more again\)/);
   assert.doesNotMatch(readFileSync(join(s.dir, 'calls'), 'utf8'), /npx/);
 });
 
@@ -443,8 +443,8 @@ test('pty: a rejected token is retried at most 3 times and not saved', () => {
   const g = rig({ saved: `INSTABOX_API_KEY=${KEY}\n`, claudeExtra: { fail: '401 invalid authentication\n' } });
   const r = g.run([['Replace it\\? \\[y/N\\]', 'n\n'], ['Enter, or paste', TOKEN + '\n'], ['Paste the token', TOKEN + '\n'], ['Paste the token', TOKEN + '\n'], ['Replace it\\? \\[y/N\\]', 'n\n'], ['Paste it', '\n'], ['Paste it', '\n']]);
   assert.equal(r.code, 1, r.text);
-  assert.match(r.text, /Setup incomplete:[\s\S]*- no Claude token is saved[\s\S]*Next: cloudy-cloud setup/);
-  assert.doesNotMatch(r.text, /Next: cloudy-cloud setup --more/);
+  assert.match(r.text, /Setup incomplete:[\s\S]*- no Claude token is saved[\s\S]*Next: cloudycloud setup/);
+  assert.doesNotMatch(r.text, /Next: cloudycloud setup --more/);
   assert.doesNotMatch(r.text, /Setup complete/);
   assert.match(r.text, /Claude rejected this token: 401 invalid authentication/);
   assert.match(r.text, /Stopped the Claude step after 3 tries\. No token is saved/);
@@ -626,7 +626,7 @@ test('banner: the final frame has the wordmark, three cloud rows, and no line ov
   assert.notEqual(early.replace(/\u001b\[[0-9;]*[A-Za-z]/g, ''), lines.join('\n') + '\n');
 });
 
-test('link_command (npm mode): a cloudy-cloud found only in the npx cache does not count as installed', () => {
+test('link_command (npm mode): a cloudycloud found only in the npx cache does not count as installed', () => {
   const cache = join(tmp(), '_npx/abc123/node_modules');
   const bin = join(cache, '.bin');
   mkdirSync(bin, { recursive: true });
@@ -643,7 +643,7 @@ test('link_command (npm mode): a cloudy-cloud found only in the npx cache does n
   assert.match(run(`${join(prefix, 'bin')}:${npm}`), /already on your PATH/);
 });
 
-test('link_command (npm mode): a cloudy-cloud that is not the npm global install is replaced only with a yes', () => {
+test('link_command (npm mode): a cloudycloud that is not the npm global install is replaced only with a yes', () => {
   const old = tmp(); mkdirSync(join(old, 'bin'), { recursive: true }); // an old worktree link
   writeFileSync(join(old, 'bin/cloudy-cloud'), '#!/bin/sh\nexit 0\n'); chmodSync(join(old, 'bin/cloudy-cloud'), 0o755);
   const s = npmStub(false);
@@ -652,7 +652,7 @@ test('link_command (npm mode): a cloudy-cloud that is not the npm global install
   assert.match(no.stdout, /Left it in place[^\n]*npm install -g cloudycloud/);
   assert.doesNotMatch(readFileSync(s.calls, 'utf8'), /install -g/);
   const yes = run(0);
-  assert.match(yes.stdout, /Installed the cloudy-cloud command/);
+  assert.match(yes.stdout, /Installed the cloudycloud command/);
   assert.match(readFileSync(s.calls, 'utf8'), /install -g cloudycloud/);
 });
 
@@ -676,7 +676,7 @@ test('link_command (npm mode): a stale copy behind the npx cache on PATH is stil
   const cache = join(tmp(), '_npx/abc/node_modules'); mkdirSync(join(cache, '.bin'), { recursive: true });
   writeFileSync(join(cache, '.bin/cloudy-cloud'), '#!/bin/sh\nexit 0\n'); chmodSync(join(cache, '.bin/cloudy-cloud'), 0o755);
   const r = fn(`yn() { echo ASKED "$1"; return 1; }; link_command "${cache}/cloudycloud"`, [], { PATH: `${join(cache, '.bin')}:${staleDir()}:${g.npm}:${nodeDir()}:/usr/bin:/bin` });
-  assert.match(r.stdout, /ASKED cloudy-cloud on your PATH runs from/);
+  assert.match(r.stdout, /ASKED cloudycloud on your PATH runs from/);
 });
 
 test('link_command (npm mode): after a yes, a stale copy that still wins on PATH is reported with the fix', () => {
@@ -713,7 +713,7 @@ esac
 ` });
   return { dir, calls, link };
 }
-const runLink = (stub, answer) => fn(`yn_yes() { return 0; }; yn() { return ${answer}; }; link_command "${tmp()}/node_modules/cloudycloud"`, [], { PATH: `${stub.dir}:/usr/bin:/bin` }); // no real cloudy-cloud on PATH
+const runLink = (stub, answer) => fn(`yn_yes() { return 0; }; yn() { return ${answer}; }; link_command "${tmp()}/node_modules/cloudycloud"`, [], { PATH: `${stub.dir}:/usr/bin:/bin` }); // no real cloudycloud on PATH
 
 test('link_command (npm mode): npm install failure explains the fix and setup continues', () => {
   const s = npmStub(false);
@@ -725,12 +725,12 @@ test('link_command (npm mode): npm install failure explains the fix and setup co
   assert.match(r.stdout, /npx cloudycloud/);
 });
 
-test('link_command (npm mode): an old cloudy-cloud link is replaced only with a yes, removal first', () => {
+test('link_command (npm mode): an old cloudycloud link is replaced only with a yes, removal first', () => {
   const s = npmStub(true);
   const r = runLink(s, 0);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /older cloudy-cloud command/);
-  assert.match(r.stdout, /Installed the cloudy-cloud command/);
+  assert.match(r.stdout, /older cloudycloud command/);
+  assert.match(r.stdout, /Installed the cloudycloud command/);
   const calls = readFileSync(s.calls, 'utf8');
   assert.ok(calls.indexOf('rm -g cloudy-cloud') < calls.indexOf('install -g cloudycloud'));
   const n = npmStub(true);
@@ -750,7 +750,7 @@ test('choose_provider: --provider skips the question; Enter and 1 mean Instabox;
   assert.match(r.stdout + r.stderr, /Unknown provider "other"/);
   for (const [ans, want] of [['\n', 'instabox'], ['1\n', 'instabox'], ['2\n', 'self-hosted'], ['3\n', 'boat'], ['4\n', 'e2b']]) {
     const p = pty({ cmd: ['/bin/bash', '-c', `. "${script}"; choose_provider; echo PROVIDER=$PROVIDER`], env: { PATH: process.env.PATH, HOME: tmp(), NO_COLOR: '1' }, steps: [['Type 1, 2, 3 or 4', ans]] });
-    assert.match(p.text, /Where should subagents run\?/);
+    assert.match(p.text, /Where should cloud agents run\?/);
     assert.match(p.text, /1  Instabox cloud \(default\)/);
     assert.match(p.text, /2  your own machine over SSH/);
     assert.match(p.text, /3  boat\.dev cloud/);
@@ -774,23 +774,23 @@ test('pty: answer 1 (the default) is the Instabox flow and never runs the self-h
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /Instabox key saved and working/);
   assert.match(r.text, /Agents: claude/);
-  assert.doesNotMatch(r.text, /Where should subagents run|Which agents|Particle|OpenRouter|usage alert emails|coordinators now/i);
+  assert.doesNotMatch(r.text, /Where should cloud agents run|Which agents|Particle|OpenRouter|usage alert emails|coordinators now/i);
   assert.match(r.text, /Setup complete\./);
-  assert.match(r.text, /Coordinators: cloudy-cloud setup --more\./);
-  assert.match(r.text, /Usage alerts and other model keys: cloudy-cloud setup --more\./);
-  assert.ok(r.text.lastIndexOf('Next') < r.text.indexOf('cloudy-cloud protect') && r.text.indexOf('cloudy-cloud protect') < r.text.indexOf('Setup complete'), 'Next box, protect hint, final line in order');
+  assert.match(r.text, /Coordinators: cloudycloud setup --more\./);
+  assert.match(r.text, /Usage alerts and other model keys: cloudycloud setup --more\./);
+  assert.ok(r.text.lastIndexOf('Next') < r.text.indexOf('cloudycloud protect') && r.text.indexOf('cloudycloud protect') < r.text.indexOf('Setup complete'), 'Next box, protect hint, final line in order');
   assert.ok(!existsSync(spy.log), 'self-hosted script was called');
 });
 
 test('pty: answer 2 runs the self-hosted script, skips every Instabox step and keeps the Claude step', () => {
   const g = rig({ saved: `CLOUDY_CLOUD_PROVIDER=self-hosted\nCLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\nCLOUDY_CLOUD_SSH_HOST=me@mac-studio\nCLOUDY_CLOUD_SELF_HOSTED_SLOTS=4\n` });
   const spy = nodeSpy(g, { stub: true });
-  const r = pty({ cmd: ['/bin/bash', script], env: spy.env, steps: [['Where should subagents run', '2\n'], ['Replace it\\? \\[y/N\\]', 'n\n']] });
+  const r = pty({ cmd: ['/bin/bash', script], env: spy.env, steps: [['Where should cloud agents run', '2\n'], ['Replace it\\? \\[y/N\\]', 'n\n']] });
   assert.equal(r.code, 0, r.text);
   assert.equal(readFileSync(spy.log, 'utf8').trim().endsWith('self-hosted-setup.mjs setup'), true);
   assert.ok(!/Instabox API key|Instabox key saved|GH_TOKEN|Coordinators  /i.test(r.text), r.text);
   assert.match(r.text, /Your machine\s+OK \(me@mac-studio, 4 at once\)/);
-  assert.match(r.text, /Other model keys: (cloudy-cloud setup|\.\/install\.sh) --more --provider self-hosted\./);
+  assert.match(r.text, /Other model keys: (cloudycloud setup|\.\/install\.sh) --more --provider self-hosted\./);
   assert.doesNotMatch(r.text, /Usage alerts|Coordinators: /);
 });
 
@@ -799,7 +799,7 @@ test('pty: --provider self-hosted skips the question', () => {
   const spy = nodeSpy(g, { stub: true });
   const r = pty({ cmd: ['/bin/bash', script, '--provider', 'self-hosted'], env: spy.env, steps: [['Replace it\\? \\[y/N\\]', 'n\n']] });
   assert.equal(r.code, 0, r.text);
-  assert.ok(!/Where should subagents run/.test(r.text));
+  assert.ok(!/Where should cloud agents run/.test(r.text));
   assert.ok(existsSync(spy.log));
 });
 
@@ -951,14 +951,14 @@ test('an incomplete setup says to rerun plain setup unless the coordinator image
   const dir = stubDir(['cloudy-cloud']);
   const env = { PATH: `${dir}:${process.env.PATH}` };
   const next = (why) => fn(`INCOMPLETE="$1"; next_setup_cmd`, [why], env).stdout;
-  assert.equal(next('no Claude token is saved'), 'cloudy-cloud setup');
-  assert.equal(next('the GitHub token is not confirmed'), 'cloudy-cloud setup');
-  assert.equal(next('no worker credential (a Claude token or a provider key)'), 'cloudy-cloud setup');
-  assert.equal(next('the coordinator image was not saved'), 'cloudy-cloud setup --more');
-  assert.equal(next('no Claude token is saved; the coordinator image was not saved'), 'cloudy-cloud setup --more');
+  assert.equal(next('no Claude token is saved'), 'cloudycloud setup');
+  assert.equal(next('the GitHub token is not confirmed'), 'cloudycloud setup');
+  assert.equal(next('no worker credential (a Claude token or a provider key)'), 'cloudycloud setup');
+  assert.equal(next('the coordinator image was not saved'), 'cloudycloud setup --more');
+  assert.equal(next('no Claude token is saved; the coordinator image was not saved'), 'cloudycloud setup --more');
   const self = (why) => fn(`PROVIDER=self-hosted; INCOMPLETE="$1"; next_setup_cmd`, [why], env).stdout;
-  assert.equal(self('no Claude token is saved'), 'cloudy-cloud setup --provider self-hosted');
-  assert.equal(self('the coordinator image was not saved'), 'cloudy-cloud setup --more --provider self-hosted');
+  assert.equal(self('no Claude token is saved'), 'cloudycloud setup --provider self-hosted');
+  assert.equal(self('the coordinator image was not saved'), 'cloudycloud setup --more --provider self-hosted');
 });
 
 test('the step line drops "n of 4" where the bar shows the step, and keeps [n/4] in plain output', () => {
@@ -973,7 +973,7 @@ test('check-only skips a step that prints nothing, and says to run setup once, a
   const r = spawnSync('/bin/bash', [script, '--check-only'], { encoding: 'utf8', env: { PATH: `${s.path}`, HOME: tmp(), CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') } });
   assert.equal(r.status, 1, r.stdout);
   assert.doesNotMatch(r.stdout, /\[1\/4\]/); // every tool is present, so the Tools step prints nothing
-  const runs = r.stdout.split('\n').filter((l) => /cloudy-cloud setup|cloudycloud setup|install\.sh/i.test(l));
+  const runs = r.stdout.split('\n').filter((l) => /cloudycloud setup|cloudycloud setup|install\.sh/i.test(l));
   assert.equal(runs.length, 1, r.stdout); // the rerun command is printed once, case-insensitively
   assert.match(runs[0], /Check failed/);
 });
@@ -993,7 +993,7 @@ test('check-only points at "setup --more" when no coordinator image is saved', (
   const r = checkOnly(`INSTABOX_API_KEY=${KEY}\nCLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n`, {}, { stub: s, path: `${docker}:${s.path}` });
   assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /No coordinator image is set up \(optional\)\./);
-  assert.match(r.stdout, /Run: (cloudy-cloud setup|npx cloudycloud setup|\.\/install\.sh) --more/);
+  assert.match(r.stdout, /Run: (cloudycloud setup|npx cloudycloud setup|\.\/install\.sh) --more/);
   assert.doesNotMatch(r.stdout, /Run: .*coordinator image/); // the hint sends users through setup --more, which also stores the coordinator key
 });
 
@@ -1017,7 +1017,7 @@ test('check-only keeps every line under 80 columns, plain and colour, even on lo
   for (const r of runs) for (const l of r.stdout.split('\n')) assert.ok(l.length <= 80, `line over 80 columns: ${l}`);
   assert.match(runs[0].stdout, /CLOUDY_CLOUD_INSTABOX_API_KEY is not an Instabox secret/);
   assert.match(runs[0].stdout, /CLAUDE_CODE_OAUTH_TOKEN is a plain value/);
-  assert.match(runs[0].stdout, /run (cloudy-cloud setup|npx cloudycloud setup|\.\/install\.sh) --more/); // OPENAI_API_KEY is a --more key
+  assert.match(runs[0].stdout, /run (cloudycloud setup|npx cloudycloud setup|\.\/install\.sh) --more/); // OPENAI_API_KEY is a --more key
   assert.match(runs[1].stdout, /CLAUDE_CODE_OAUTH_TOKEN --host api\.anthropic\.com/); // the wrapped secrets set recipe
   const r = pty({ cmd: ['/bin/bash', script, '--check-only'], env: { PATH: s.path, HOME: tmp(), CLOUDY_CLOUD_CONFIG: cfg, TERM: 'xterm-256color', LANG: 'en_US.UTF-8' }, steps: [], cols: 80 });
   const plain = r.text.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
@@ -1057,7 +1057,7 @@ test('check-only on self-hosted requires GH_TOKEN and consent to put it on the m
   const none = checkOnly(base);
   assert.equal(none.status, 1, none.stdout);
   assert.match(none.stdout, /GH_TOKEN/);
-  assert.match(none.stdout, /run (cloudy-cloud setup|npx cloudycloud setup|\.\/install\.sh) --provider self-hosted/);
+  assert.match(none.stdout, /run (cloudycloud setup|npx cloudycloud setup|\.\/install\.sh) --provider self-hosted/);
   const noConsent = checkOnly(base + 'GH_TOKEN=ghp_x\n');
   assert.equal(noConsent.status, 1, noConsent.stdout);
   assert.match(noConsent.stdout, /CLOUDY_CLOUD_SELF_HOSTED_TOKEN_ON_BOX|allow/);
@@ -1087,7 +1087,7 @@ test('check-only: a codex-only user with a plain Claude key gets the manual reci
   assert.match(r.stdout, /claude is not in your agents, so setup skips this key/);
   assert.match(r.stdout, /CLAUDE_CODE_OAUTH_TOKEN --host api\.anthropic\.com/);
   assert.match(r.stdout, /CLOUDY_CLOUD_PROXY_SECRETS/);
-  assert.doesNotMatch(r.stdout, /run (cloudy-cloud setup|npx cloudycloud setup|\.\/install\.sh)/); // no setup run fixes it
+  assert.doesNotMatch(r.stdout, /run (cloudycloud setup|npx cloudycloud setup|\.\/install\.sh)/); // no setup run fixes it
 });
 
 test('check-only keeps going after a missing tool and still prints the verdict', () => {
@@ -1268,10 +1268,10 @@ test('pty: a Codex-only user with no key saved is asked for it, then told setup 
   const g = rig();
   const r = pty({ cmd: ['/bin/bash', script], env: { ...g.env, PATH: noClaudePath(g) }, steps: [CODEX, NO_CLAUDE_WORKERS, PASTE_KEY, ['Paste it', KEY + '\n'], ['Replace it\\? \\[y/N\\]', 'n\n'], ['Paste it', '\n'], ['Paste it', '\n'], ['Paste it', '\n']] });
   assert.equal(r.code, 1, r.text); // no worker credential saved: setup is not complete
-  assert.match(r.text, /Setup incomplete:[\s\S]*- no worker credential[\s\S]*Next: (cloudy-cloud setup|\.\/install\.sh)/);
-  assert.doesNotMatch(r.text, /Next: (cloudy-cloud setup|\.\/install\.sh) --more/);
+  assert.match(r.text, /Setup incomplete:[\s\S]*- no worker credential[\s\S]*Next: (cloudycloud setup|\.\/install\.sh)/);
+  assert.doesNotMatch(r.text, /Next: (cloudycloud setup|\.\/install\.sh) --more/);
   assert.doesNotMatch(r.text, /Setup complete/);
-  assert.doesNotMatch(r.text, /Claude token for subagents|Claude token works|Claude Code is missing/);
+  assert.doesNotMatch(r.text, /Claude token for cloud agents|Claude token works|Claude Code is missing/);
   const cfg = readFileSync(g.cfg, 'utf8');
   assert.ok(cfg.includes('CLOUDY_CLOUD_AGENTS=codex\n'), cfg);
   assert.ok(cfg.includes(`INSTABOX_API_KEY=${KEY}\n`));
@@ -1304,7 +1304,7 @@ test('check-only fails with a next step when no chosen agent has a usable worker
   const none = checkOnly(base, {}, { stub: npxStub({ secrets: gh }) });
   assert.equal(none.status, 1, none.stdout);
   assert.match(none.stdout, /No worker credential is saved/);
-  assert.match(none.stdout, /run (cloudy-cloud setup|npx cloudycloud setup|\.\/install\.sh) --more/);
+  assert.match(none.stdout, /run (cloudycloud setup|npx cloudycloud setup|\.\/install\.sh) --more/);
   assert.match(none.stdout, /install -m 600 ~\/\.codex\/auth\.json/); // the hint must name the manual copy, not imply --more saves the login file
   const plain = checkOnly(`${base}OPENAI_API_KEY=sk-plain-value-1234567890\n`, {}, { stub: npxStub({ secrets: gh }) });
   assert.equal(plain.status, 1, 'on Instabox a plain key value is not usable: it must be a proxy secret');
@@ -1374,7 +1374,7 @@ test('arguments: unknown ones print usage and exit 2 before any work, in any ord
   for (const args of [['--bogus'], ['--more', '--bogus', '--check-only'], ['--check-only', '--bogus'], ['--provider'], ['--default-profile']]) {
     const r = spawnSync('/bin/bash', [script, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmp(), CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') } });
     assert.equal(r.status, 2, args.join(' ') + r.stdout + r.stderr);
-    assert.match(r.stderr, /usage: install\.sh \[--more\] \[--provider instabox\|self-hosted\|microsandbox\|boat\|e2b\] \[--default-profile NAME\] \[--check-only\]/);
+    assert.match(r.stderr, /Usage: cloudycloud setup \[--more\] \[--provider instabox\|self-hosted\|microsandbox\|host\|boat\|e2b\] \[--default-profile NAME\] \[--check-only\]/);
     assert.doesNotMatch(r.stdout, /\[1\/4\]/);
   }
 });
@@ -1396,7 +1396,7 @@ test('choose_provider: Enter keeps the saved provider and writes nothing', () =>
 test('pty: a saved self-hosted machine stays self-hosted when Enter answers the provider question', () => {
   const g = rig({ saved: `CLOUDY_CLOUD_PROVIDER=self-hosted\nCLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\nCLOUDY_CLOUD_SSH_HOST=me@mac-studio\nCLOUDY_CLOUD_SELF_HOSTED_SLOTS=4\n` });
   const spy = nodeSpy(g, { stub: true });
-  const r = pty({ cmd: ['/bin/bash', script], env: spy.env, steps: [['Where should subagents run', '\n'], ['Replace it\\? \\[y/N\\]', 'n\n']] });
+  const r = pty({ cmd: ['/bin/bash', script], env: spy.env, steps: [['Where should cloud agents run', '\n'], ['Replace it\\? \\[y/N\\]', 'n\n']] });
   assert.equal(r.code, 0, r.text);
   assert.ok(existsSync(spy.log), 'self-hosted script ran');
   assert.match(readFileSync(g.cfg, 'utf8'), /CLOUDY_CLOUD_PROVIDER=self-hosted/);
@@ -1477,7 +1477,7 @@ test('check-only on microsandbox fails each missing piece with a local fix, not 
   assert.match(noKeys.stdout, /Add CLAUDE_CODE_OAUTH_TOKEN=<your Claude token> to .+env/);
   for (const r of [noMsb, noImage, noKeys]) {
     assert.doesNotMatch(r.stdout, /proxy secret|secrets set|Instabox/); // nothing points at Instabox remediation
-    assert.doesNotMatch(r.stdout, /run (cloudy-cloud setup|npx cloudycloud setup|\.\/install\.sh)/); // setup cannot fix msb
+    assert.doesNotMatch(r.stdout, /run (cloudycloud setup|npx cloudycloud setup|\.\/install\.sh)/); // setup cannot fix msb
   }
 });
 
@@ -1520,7 +1520,7 @@ test('plain setup with microsandbox saved does not walk the Instabox flow and ch
     assert.match(run.stdout, /The provider is microsandbox/);
     assert.match(run.stdout, /Run on this computer with microsandbox/);
     assert.match(run.stdout, /--check-only/);
-    assert.doesNotMatch(run.stdout + run.stderr, /Instabox|Paste it|Where should subagents run|run it in a terminal/);
+    assert.doesNotMatch(run.stdout + run.stderr, /Instabox|Paste it|Where should cloud agents run|run it in a terminal/);
     assert.equal(readFileSync(cfg, 'utf8'), 'CLOUDY_CLOUD_PROVIDER=microsandbox\nGH_TOKEN=ghp_x\n'); // provider untouched
   }
 });
@@ -1760,7 +1760,7 @@ test('setup_provider on boat does not count an Instabox proxy-secret name — it
 
 test('the boat key hint names the working api-key command', () => {
   const bad = fn('parse_boat "$1"', ['not-a-key']);
-  assert.match(bad.stdout, /boat api-key create cloudy-cloud --preset ci/);
+  assert.match(bad.stdout, /boat api-key create cloudycloud --preset ci/);
 });
 
 test('pty: --provider boat asks for the key, the consent and the tokens, and saves them all', () => {
@@ -1780,7 +1780,7 @@ test('pty: --provider boat asks for the key, the consent and the tokens, and sav
   assert.match(cfg, /GH_TOKEN=ghp_boatpush123\n/);
   assert.ok(!cfg.includes('CLOUDY_CLOUD_PROXY_SECRETS'));
   assert.match(r.text, /Boat key works/);
-  assert.match(r.text, /boat api-key create cloudy-cloud --preset ci/); // the hint names a command that works
+  assert.match(r.text, /boat api-key create cloudycloud --preset ci/); // the hint names a command that works
   assert.match(r.text, /Credential values are allowed on boat sandboxes/);
   assert.match(r.text, /Summary[\s\S]*Boat key\s+OK[\s\S]*Values on sandboxes\s+OK[\s\S]*Claude token\s+OK/);
   assert.ok(!r.text.includes(TOKEN) && !r.text.includes('ghp_boatpush123')); // nothing secret on screen
@@ -1795,7 +1795,7 @@ test('pty: an exported CLOUDY_CLOUD_PROVIDER=boat resolves like --provider (the 
     ['Paste it:', 'ghp_boatpush123\n'],                      // the GitHub token
   ] });
   assert.equal(r.code, 0, r.text);
-  assert.doesNotMatch(r.text, /Where should subagents run/, 'an exported provider resolves without asking');
+  assert.doesNotMatch(r.text, /Where should cloud agents run/, 'an exported provider resolves without asking');
   const cfg = readFileSync(g.cfg, 'utf8');
   assert.match(cfg, /BOAT_API_KEY=boat_testkey123456\n/);
   assert.match(cfg, /CLOUDY_CLOUD_PROVIDER=boat\n/);
@@ -1973,7 +1973,7 @@ test('pty: setup creates the Instabox key after a sign-in, without showing it, a
   assert.ok(!r.text.includes(KEY), 'the key is on the screen');
   assert.ok(readFileSync(g.cfg, 'utf8').includes(`INSTABOX_API_KEY=${KEY}\n`));
   assert.match(readFileSync(join(g.cl, 'npx-argv'), 'utf8'), /keys create --name cloudy-cloud/);
-  assert.match(readFileSync(join(g.cl, 'argv'), 'utf8'), /^mcp add --scope user cloud -- .*bin\/cloudy-cloud mcp-server$/m);
+  assert.match(readFileSync(join(g.cl, 'argv'), 'utf8'), /^mcp add --scope user cloud -- .*bin\/cloudycloud mcp-server$/m);
   assert.ok(JSON.parse(readFileSync(join(g.tdir, '.claude/settings.json'), 'utf8')).permissions.allow.includes('mcp__cloud__cloud_agent'));
   assert.match(r.text.slice(r.text.lastIndexOf('Next')), /^[^\n]*\n[^\n]*\n[^\n]*  claude\b/);
 });

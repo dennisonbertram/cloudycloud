@@ -162,7 +162,7 @@ test('secrets: one --secret per name with host restrictions; values ride only in
 test('secret validation: env/secret name collision, unknown host, and missing value all throw before create', async () => {
   const { box, provider } = make({ MCP_X_TOKEN: 'mcp-x', CLOUDY_CLOUD_MCP: '/nonexistent-cc-test-mcp.json' });
   await assert.rejects(mk(provider, { envs: { GH_TOKEN: 'dup' } }), /also attached as a secret/);
-  await assert.rejects(mk(provider, { secrets: ['MCP_X_TOKEN'] }), (e) => e.code === 'no_key' && e.message.includes('MCP_X_TOKEN') && e.message.includes('cloudy-cloud mcp ls') && e.message.includes('CLOUDY_CLOUD_PROVIDER=instabox'));
+  await assert.rejects(mk(provider, { secrets: ['MCP_X_TOKEN'] }), (e) => e.code === 'no_key' && e.message.includes('MCP_X_TOKEN') && e.message.includes('cloudycloud mcp ls') && e.message.includes('CLOUDY_CLOUD_PROVIDER=instabox'));
   await assert.rejects(mk(provider, { secrets: ['WHATEVER_TOKEN'] }), (e) => e.code === 'no_key' && e.message.includes('WHATEVER_TOKEN') && e.message.includes('credential name microsandbox knows') && !e.message.includes('mcp rm'));
   await assert.rejects(mk(provider, { secrets: ['CLAUDE_CODE_OAUTH_TOKEN'] }), (e) => e.code === 'no_key' && e.message.includes('has no value') && e.message.includes('api.anthropic.com') && e.message.includes('~/.config/cloudy-cloud/env') && !e.message.includes('CLOUDY_CLOUD_PROXY_SECRETS'), 'the value stays local: no proxy-secret line is needed');
   assert.equal(box.table.size, 0, 'nothing was created');
@@ -233,7 +233,7 @@ test('an unknown-host MCP secret names the configured server that uses it, or mc
   const mcpJson = join(mkdtempSync(join(tmpdir(), 'cc-mcpfile-')), 'mcp.json');
   writeFileSync(mcpJson, JSON.stringify({ mcpServers: { 'my-srv': { type: 'stdio', command: 'npx', args: ['srv'], env: { KEY: '${MCP_MY_SRV_TOKEN}' } } } }));
   const { provider } = make({ CLOUDY_CLOUD_MCP: mcpJson, MCP_MY_SRV_TOKEN: 'mcp-x' });
-  await assert.rejects(mk(provider, { secrets: ['MCP_MY_SRV_TOKEN'] }), (e) => e.code === 'no_key' && e.message.includes('cloudy-cloud mcp rm my-srv') && !e.message.includes('mcp_my_srv'));
+  await assert.rejects(mk(provider, { secrets: ['MCP_MY_SRV_TOKEN'] }), (e) => e.code === 'no_key' && e.message.includes('cloudycloud mcp rm my-srv') && !e.message.includes('mcp_my_srv'));
 });
 
 test('slots full gives quota_exceeded naming the count; raising the env lets it through', async () => {

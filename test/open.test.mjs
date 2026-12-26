@@ -57,7 +57,7 @@ test('--share publishes through the provider and --unshare unpublishes', async (
   assert.equal(await run(['7c1e90ab', '3000', '--share'], s.d), 0);
   assert.deepEqual(s.provider.log.ports, [{ op: 'publish', id: 'mach-aaa', port: '3000' }]);
   assert.equal(s.out[0], 'https://fake.example/mach-aaa/3000');
-  assert.match(s.out.join('\n'), /Anyone with this link can open the app until the machine is deleted or you run: cloudy-cloud open 7c1e90ab 3000 --unshare/);
+  assert.match(s.out.join('\n'), /Anyone with this link can open the app until the machine is deleted or you run: cloudycloud open 7c1e90ab 3000 --unshare/);
   const u = deps();
   assert.equal(await run(['7c1e90ab', '3000', '--unshare'], u.d), 0);
   assert.deepEqual(u.provider.log.ports, [{ op: 'unpublish', id: 'mach-aaa', port: '3000' }]);
@@ -72,7 +72,7 @@ test('a provider without ports fails with one line naming it; a publish failure 
   const b = deps();
   b.provider.publishPort = async () => { throw new Error('boom'); };
   assert.equal(await run(['7c1e90ab', '3000', '--share'], b.d), 1);
-  assert.match(b.err.join(''), /Publishing failed: boom\nIf Fake is not signed in, run: cloudy-cloud setup/);
+  assert.match(b.err.join(''), /Publishing failed: boom\nIf Fake is not signed in, run: cloudycloud setup/);
 });
 
 test('errors spawn nothing and return 1', async () => {
@@ -82,5 +82,5 @@ test('errors spawn nothing and return 1', async () => {
   assert.match(a.err.join(''), /7c1e90ab/);
   const b = deps({ list: async () => { throw Object.assign(new Error('INSTABOX_API_KEY is not set.'), { code: 'no_key' }); } });
   assert.equal(await run(['x', '3000'], b.d), 1);
-  assert.match(b.err.join(''), /cloudy-cloud setup/);
+  assert.match(b.err.join(''), /Set FAKE_API_KEY/);
 });

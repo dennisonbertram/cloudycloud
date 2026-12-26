@@ -29,7 +29,7 @@ function run(viaSymlink) {
 }
 
 for (const viaSymlink of [false, true]) {
-  test(`old claude-cloud command starts cloudy-cloud${viaSymlink ? ' (through a symlink)' : ''}`, () => {
+  test(`old claude-cloud command starts cloudycloud${viaSymlink ? ' (through a symlink)' : ''}`, () => {
     const { r, home, argv, env } = run(viaSymlink);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(argv.includes('-p') && argv[argv.indexOf('-p') + 1] === 'hi');

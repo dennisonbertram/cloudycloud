@@ -42,7 +42,7 @@ test('parseArgs reads the flags and rejects bad ones', () => {
 test('--help prints usage with where the id comes from and exits 0; the expiry is local time with a zone, not ISO', async () => {
   const s = setup();
   assert.equal(await run(['--help'], s.d), 0);
-  assert.match(s.out.join('\n'), /Usage: cloudy-cloud display[\s\S]*cloud_agent_list/);
+  assert.match(s.out.join('\n'), /Usage: cloudycloud display[\s\S]*cloud_agent_list/);
   assert.deepEqual(s.err, []);
   const t = setup();
   assert.equal(await run(['7c1e90ab'], t.d), 0);
@@ -57,7 +57,7 @@ test('prints only the URL on stdout; view-only by default; the link never reache
   assert.deepEqual(s.provider.log.display, [{ op: 'link', id: 'mach-aaa', control: false, ttlSeconds: 3600 }]);
   const e = s.err.join('\n');
   assert.ok(!e.includes(TOKEN) && !e.includes('fake.example'));
-  assert.match(e, /anyone with the link can view the screen[\s\S]*stops working for new viewers at[\s\S]*cloudy-cloud display 7c1e90ab --unshare/i);
+  assert.match(e, /anyone with the link can view the screen[\s\S]*stops working for new viewers at[\s\S]*cloudycloud display 7c1e90ab --unshare/i);
 });
 
 test('--control and --ttl are passed on, and the note says control', async () => {
@@ -172,5 +172,5 @@ test('a generic provider failure names no CLI — display runs through the SDK, 
   s.provider.name = 'self-hosted';
   s.provider.displayLink = async () => { throw new Error('socket hangup'); };
   assert.equal(await run(['box-aaa'], s.d), 1);
-  assert.match(s.err.join('\n'), /cloudy-cloud doctor/); // doctor checks self-hosted boxes only
+  assert.match(s.err.join('\n'), /cloudycloud doctor/); // doctor checks self-hosted boxes only
 });

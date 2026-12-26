@@ -87,7 +87,7 @@ export function createProvider(env = process.env, deps = {}) {
     let servers = {};
     try { servers = JSON.parse(readFileSync(mcpFile(env), 'utf8'))?.mcpServers ?? {}; } catch { /* no readable config */ }
     const name = Object.keys(servers).find((k) => /^[A-Za-z0-9_-]+$/.test(k) && JSON.stringify(servers[k]).includes(`\${${n}}`));
-    return name ? `remove that server with cloudy-cloud mcp rm ${name}` : 'remove the MCP server that uses it (cloudy-cloud mcp ls shows the names)';
+    return name ? `remove that server with cloudycloud mcp rm ${name}` : 'remove the MCP server that uses it (cloudycloud mcp ls shows the names)';
   };
 
   // The only environment any msb child sees: names a CLI needs plus any MSB_* config — never process.env
@@ -454,6 +454,6 @@ export function createProvider(env = process.env, deps = {}) {
       coordinatorRefusal: 'Coordinators are not supported on the microsandbox provider yet. Start workers directly from your own session with cloud_agent, or set CLOUDY_CLOUD_PROVIDER=instabox for coordinators.',
     },
   };
-  function noDisplay() { return fail('display_unsupported', 'microsandbox machines have no desktop display. Use `cloudy-cloud shell`, or set CLOUDY_CLOUD_PROVIDER=instabox.'); }
+  function noDisplay() { return fail('display_unsupported', 'microsandbox machines have no desktop display. Use `cloudycloud shell`, or set CLOUDY_CLOUD_PROVIDER=instabox.'); }
   return api;
 }

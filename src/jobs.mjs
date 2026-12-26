@@ -207,7 +207,7 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
         reason: safe((error) => { const c = str(CODE)(error?.code) ? error.code : classify(error?.message); r.reason = c === 'unknown' ? 'start_failed' : c; }),
         turn: safe((result) => {
           r.outcome = result.cancelled ? 'stopped' : result.unconfirmed ? 'unknown' : result.gone ? 'lost' : result.error ? 'failed' : 'done';
-          r.reason = result.cancelled ? 'cancelled' : result.unconfirmed ? 'loss_unconfirmed' : result.gone ? 'machine_gone' : result.capped && result.error ? 'max_minutes' : result.error ? r.reason ?? 'turn_failed' : null;
+          r.reason = result.cancelled ? 'cancelled' : result.unconfirmed ? 'loss_unconfirmed' : result.gone ? 'machine_gone' : result.capped && result.error ? 'max_minutes' : result.error ? r.reason ?? (result.usageLimit ? 'usage_limit' : 'turn_failed') : null;
           r.ended = now();
           if (SHA.test(result.checkpointSha ?? '')) r.pushed_sha = result.checkpointSha;
           // Only the outcome: a.check and result.check.command hold the command, which is never written.
@@ -287,7 +287,7 @@ export function summarize(records, opts = {}) {
 }
 
 const UNITS = { m: 60_000, h: 3_600_000, d: 86_400_000 };
-const USAGE = 'cloudycloud jobs [--since 7d] [--repo OWNER/NAME] [--json] [ID]';
+const USAGE = 'cloudycloud jobs [--since 7d] [--repo OWNER/NAME] [--json] [<id>]';
 const secs = (s) => (s === null ? 'unknown' : s < 90 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m`);
 const line = (j) => `${j.id}  ${new Date(j.created).toISOString().slice(0, 16)}Z  ${j.repo ?? '?'}  ${j.provider ?? '-'}  ${j.outcome}${j.reason ? ` (${j.reason})` : ''}  ${j.branch}  ${secs(j.ended === null ? null : (j.ended - j.created) / 1000)}  machine ${usd(j.machine_usd)}  model ${usd(j.model_usd)}`;
 
@@ -305,6 +305,7 @@ export function jobsCommand(argv, { env = process.env, now = Date.now, alive = a
       repo = argv[++i];
       if (!REPO.test(repo ?? '')) return bad('--repo takes OWNER/NAME.');
     } else if (!id && ID.test(a)) id = a;
+    else if (/^run-/.test(a)) return { code: 2, err: `${a} is a run ID, not a job ID.\nNext step: cloudycloud resume ${a}` };
     else return bad(`Unknown argument "${a}".`);
   }
   const rows = createJobs(env).list().filter((r) => (!id || r.id === id) && (since === undefined || r.created >= since) && (!repo || r.repo?.toLowerCase() === repo.toLowerCase()));

@@ -130,3 +130,5 @@ Branch: `cursor/e1-e4-redaction-ci-58cb`.
   - G4: 10 pass. G5: 35 pass, 1 warn (`machines --json` plain-text error). G6 docs: 3 pass, 1 warn (prose/proposal command words). G6 links: 2 fail on CI workflow URLs until the workflow exists on GitHub; 5 warn (401/403).
   - G9: unreleased notes in changelog + README CI badge / Linux unit-suite wording. No new live-provider claims.
   - Not run: G7 live-site after deploy, G8 marketing (no launch dir), G10 Mac smoke, G11 tag/publish, G12 X timeline.
+
+- Uniform command line (0.10.0): two agents that had never seen the tool tried setup and 12 daily jobs from the help text alone. Fixed what misled them: mixed command names, wrong options that were ignored or exited 1, `list`/`ls` and `stop`/`rm`, `setup` naming `./install.sh`, `on` reporting success with no key saved, no health check for scripts (`doctor --json`, `on --status`), and a used-up Claude account whose advice was to retry.

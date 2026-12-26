@@ -12,8 +12,8 @@ import { combine, loadProviders } from './providers/index.mjs';
 import { explainSubagent } from './run-subagent.mjs';
 import { CONDITIONAL_STOP_EXTENSION } from './mcp.mjs';
 
-const usage = 'usage: cloudy-cloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--json] [--explain] -- PROMPT';
-const resumeUsage = 'usage: cloudy-cloud resume RUN-ID [--json] [--timeout SECONDS]';
+const usage = 'Usage: cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--json] [--explain] -- PROMPT';
+const resumeUsage = 'Usage: cloudycloud resume RUN-ID [--json] [--timeout SECONDS]';
 const MAX_TIMEOUT_SECONDS = 86_400;
 const packageVersion = createRequire(import.meta.url)('../package.json').version;
 const shellQuote = (value) => `'${String(value).replaceAll("'", `'\\''`)}'`;
@@ -37,7 +37,7 @@ function writeRunRecord(record) {
 }
 
 function readRunRecord(id) {
-  if (!runIdPattern.test(id)) throw new Error('Run ID is invalid. Copy the full ID printed by cloudy-cloud run.');
+  if (!runIdPattern.test(id)) throw new Error('Run ID is invalid. Copy the full ID printed by cloudycloud run.');
   const file = runFile(id);
   let stat;
   try { stat = lstatSync(file); } catch (e) { if (e.code === 'ENOENT') throw new Error(`Run ${id} is not available for this user.`); throw e; }
@@ -214,7 +214,7 @@ async function run(options, resumeRecord) {
         status: 'failed', error: true, recoverable: true, session: name, repo,
         run_id: id,
         message: `The CLI could not confirm whether the worker started: ${error.message}`,
-        action: `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and call cloud_agent_list to check for the worker described as ${JSON.stringify(args.description)}; stop it after you have preserved any result.`,
+        action: `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and call cloud_agent_list to check for the worker described as ${JSON.stringify(args.description)}; stop it after you have preserved any result.`,
       };
       return final;
     }
@@ -223,34 +223,34 @@ async function run(options, resumeRecord) {
     if (started?.isError || !agentId) {
       final = { ...(startData ?? {}), status: 'failed', error: true, message: startData?.message ?? outputText(started) };
       final.run_id = id;
-      if (agentId) Object.assign(final, { agent_id: agentId, recoverable: true, session: name, repo, action: `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and call cloud_agent_result or cloud_agent_wait for agent ${agentId}.` });
+      if (agentId) Object.assign(final, { agent_id: agentId, recoverable: true, session: name, repo, action: `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and call cloud_agent_result or cloud_agent_wait for agent ${agentId}.` });
       return final;
     }
     if (!resumeRecord) {
       record = { ...record, agent_id: agentId, turn_id: startData?.turn_id, branch: startData?.branch, provider: startData?.provider, profile: startData?.profile };
       writeRunRecord(record);
-      process.stderr.write(`Run ID: ${id}\nResume with: cloudy-cloud resume ${id}\n`);
+      process.stderr.write(`Run ID: ${id}\nResume with: cloudycloud resume ${id}\n`);
       // An older session owner ignores max_minutes; the caller must not believe the job is capped.
       if (options.max_minutes !== undefined && startData?.max_minutes !== options.max_minutes) process.stderr.write(`The session owner does not support --max-minutes, so this job has no cap.\nNext step: restart the session with an updated cloudycloud, or stop the worker by hand.\n`);
     }
 
-    const reconnect = `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)}, then call cloud_agent_result or cloud_agent_wait for agent ${agentId} and stop it after you have preserved the result.`;
+    const reconnect = `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, then call cloud_agent_result or cloud_agent_wait for agent ${agentId} and stop it after you have preserved the result.`;
     const preserveAction = (agent) => agent?.workspace_dirty === true
-      ? `Keep the worker open. Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)}, call cloud_agent_message for ${agentId} to ask it to commit and push the remaining workspace changes, then inspect cloud_agent_result before stopping it.`
-      : `Keep the worker open. Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_result and cloud_agent_list for ${agentId}; workspace status was not confirmed, so do not stop it until you have checked for uncommitted work.`;
+      ? `Keep the worker open. Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, call cloud_agent_message for ${agentId} to ask it to commit and push the remaining workspace changes, then inspect cloud_agent_result before stopping it.`
+      : `Keep the worker open. Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_result and cloud_agent_list for ${agentId}; workspace status was not confirmed, so do not stop it until you have checked for uncommitted work.`;
     const preserveFailure = (agent) => ({ ...agent, status: 'failed', error: true, preserve_worker: true, recoverable: true, session: name, repo,
       message: agent.workspace_dirty === true ? 'The worker left uncommitted workspace changes; the CLI kept it open for recovery.' : 'The worker workspace status could not be confirmed; the CLI kept it open for inspection.',
       action: preserveAction(agent) });
     const changedTurnFailure = () => ({ status: 'failed', error: true, recoverable: true, preserve_worker: true, agent_id: agentId, session: name, repo,
       message: 'The worker has a newer turn than the one attached to this run; the CLI left it open.',
-      action: `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list and cloud_agent_result for ${agentId} before deciding what to stop.` });
+      action: `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list and cloud_agent_result for ${agentId} before deciding what to stop.` });
     const deadline = Date.now() + options.timeout * 1000;
     while (Date.now() < deadline) {
       const seconds = Math.max(1, Math.min(1500, Math.ceil((deadline - Date.now()) / 1000)));
       let waited;
       try { waited = await toolCall(client, 'cloud_agent_wait', { agent_ids: [agentId], timeout_seconds: seconds }); }
       catch (error) {
-        final = { status: 'failed', agent_id: agentId, branch: startData?.branch, provider: startData?.provider, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Could not confirm worker completion: ${error.message}`, action: `Run cloudy-cloud resume ${id} to wait for the same worker. Or: ${reconnect}` };
+        final = { status: 'failed', agent_id: agentId, branch: startData?.branch, provider: startData?.provider, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Could not confirm worker completion: ${error.message}`, action: `Run cloudycloud resume ${id} to wait for the same worker. Or: ${reconnect}` };
         break;
       }
       let agent = waited?.structuredContent?.agents?.[0];
@@ -286,7 +286,7 @@ async function run(options, resumeRecord) {
     }
     if (!final) {
       timedOut = true;
-      final = { status: 'failed', agent_id: agentId, branch: startData?.branch, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Worker did not finish within ${options.timeout} seconds.`, action: `The worker is still running. Run cloudy-cloud resume ${id} --timeout ${Math.min(MAX_TIMEOUT_SECONDS, options.timeout * 2)} to keep waiting for it. Or: ${reconnect}` };
+      final = { status: 'failed', agent_id: agentId, branch: startData?.branch, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Worker did not finish within ${options.timeout} seconds.`, action: `The worker is still running. Run cloudycloud resume ${id} --timeout ${Math.min(MAX_TIMEOUT_SECONDS, options.timeout * 2)} to keep waiting for it. Or: ${reconnect}` };
     }
     // An older session owner ignores `check`; that must not read as success, now or when `resume` replays the saved result.
     if (record.check && !final.check && !final.error) final.check = { status: 'not_run', command: record.check, reason: 'the session owner did not run it; restart the session with an updated cloudy-cloud' };
@@ -296,7 +296,7 @@ async function run(options, resumeRecord) {
       } else if (!final.turn_id) {
         final = { ...final, status: 'failed', error: true, preserve_worker: true, recoverable: true, session: name, repo,
           message: 'The result did not identify its completed turn, so the CLI kept the worker open instead of stopping a possibly resumed task.',
-          action: `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list before stopping ${agentId}.` };
+          action: `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list before stopping ${agentId}.` };
       } else {
         // Persist the completed result, with cleanup marked pending, before asking the owner to delete the
         // worker: if this process exits while cleanup is in flight, resume re-checks instead of replaying success.
@@ -307,15 +307,15 @@ async function run(options, resumeRecord) {
         if (!canConditionalStop) {
           final = { ...final, status: 'failed', error: true, cleanup_error: true, preserve_worker: true, recoverable: true, session: name, repo,
             message: 'The worker finished, but this session owner predates the workspace-verifying automatic stop, so the worker was kept instead of risking deletion.',
-            action: `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)}, inspect cloud_agent_result and the workspace for ${agentId}, then call cloud_agent_stop when you have confirmed the work is safe on origin. Restart the session with an updated cloudy-cloud to enable automatic cleanup.` };
+            action: `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, inspect cloud_agent_result and the workspace for ${agentId}, then call cloud_agent_stop when you have confirmed the work is safe on origin. Restart the session with an updated cloudycloud to enable automatic cleanup.` };
         } else {
           const { outcome, stopError, changedTurn } = await attemptConditionalStop(client, agentId, final.turn_id);
           if (CHECKPOINT_OID.test(outcome?.checkpoint_sha ?? '') && final.checkpoint_sha !== outcome.checkpoint_sha) final = { ...final, checkpoint_sha: outcome.checkpoint_sha };
           record = applyStopOutcomeCheckpoint(record, outcome);
           if (stopError) {
             const action = changedTurn
-              ? (outcome?.action ?? `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list for ${agentId}; a newer turn may be running, so decide manually whether to stop it.`)
-              : `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and retry cloud_agent_stop for ${agentId}. The worker remains tracked while deletion is unconfirmed.`;
+              ? (outcome?.action ?? `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list for ${agentId}; a newer turn may be running, so decide manually whether to stop it.`)
+              : `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and retry cloud_agent_stop for ${agentId}. The worker remains tracked while deletion is unconfirmed.`;
             final = { ...final, status: 'failed', error: true, cleanup_error: true, preserve_worker: !changedTurn, recoverable: true, session: name, repo,
               message: changedTurn ? (stopError || 'The worker resumed before automatic cleanup; the CLI did not stop the newer turn.') : `The worker finished, but deletion was not confirmed after three attempts: ${stopError}`,
               action };
@@ -353,7 +353,7 @@ async function settleCachedCleanup(record) {
   const keep = (message, action) => ({ ...result, status: 'failed', error: true, cleanup_error: true, preserve_worker: true, recoverable: true, session: name, repo, message, action });
   if (!record.agent_id || !record.turn_id) {
     return keep('The worker finished, but deletion was never confirmed and the run record cannot drive a conditional stop.',
-      `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)}, inspect cloud_agent_result and cloud_agent_list, then call cloud_agent_stop when you have confirmed the work is safe on origin.`);
+      `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, inspect cloud_agent_result and cloud_agent_list, then call cloud_agent_stop when you have confirmed the work is safe on origin.`);
   }
   let transport;
   try {
@@ -364,7 +364,7 @@ async function settleCachedCleanup(record) {
     await client.notify('notifications/initialized');
     if (init?.capabilities?.extensions?.[CONDITIONAL_STOP_EXTENSION] === undefined) {
       return keep('The worker finished, but this session owner predates the workspace-verifying automatic stop, so the worker was kept instead of risking deletion.',
-        `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)}, inspect cloud_agent_result and the workspace for ${record.agent_id}, then call cloud_agent_stop when you have confirmed the work is safe on origin. Restart the session with an updated cloudy-cloud to enable automatic cleanup.`);
+        `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, inspect cloud_agent_result and the workspace for ${record.agent_id}, then call cloud_agent_stop when you have confirmed the work is safe on origin. Restart the session with an updated cloudycloud to enable automatic cleanup.`);
     }
     const { outcome, stopError, changedTurn } = await attemptConditionalStop(client, record.agent_id, record.turn_id);
     const updated = applyStopOutcomeCheckpoint(record, outcome);
@@ -376,12 +376,12 @@ async function settleCachedCleanup(record) {
     }
     writeRunRecord({ ...updated, updated_at: Date.now() }); // the checkpoint correction still lands
     const action = changedTurn
-      ? (outcome?.action ?? `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list for ${record.agent_id}; a newer turn may be running, so decide manually whether to stop it.`)
-      : `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and retry cloud_agent_stop for ${record.agent_id}. The worker remains tracked while deletion is unconfirmed.`;
+      ? (outcome?.action ?? `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list for ${record.agent_id}; a newer turn may be running, so decide manually whether to stop it.`)
+      : `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and retry cloud_agent_stop for ${record.agent_id}. The worker remains tracked while deletion is unconfirmed.`;
     return keep(changedTurn ? (stopError || 'The worker resumed before automatic cleanup; the CLI did not stop the newer turn.') : `The worker finished, but deletion was not confirmed after three attempts: ${stopError}`, action);
   } catch (error) {
     return keep(`The worker finished, but the cleanup retry could not reach the session owner: ${error.message}`,
-      `Reconnect with cloudy-cloud mcp-server --session ${name} --repo ${shellQuote(repo)} and retry cloud_agent_stop for ${record.agent_id ?? 'the worker'}; the worker remains tracked while deletion is unconfirmed.`);
+      `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and retry cloud_agent_stop for ${record.agent_id ?? 'the worker'}; the worker remains tracked while deletion is unconfirmed.`);
   } finally {
     await transport?.close?.().catch(() => {});
   }
@@ -422,9 +422,9 @@ export async function main(argv = process.argv.slice(2)) {
           const value = argv[++i];
           if (!value || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > MAX_TIMEOUT_SECONDS) throw new Error(`--timeout must be from 1 to ${MAX_TIMEOUT_SECONDS} seconds`);
           timeout = Number(value);
-        } else if (arg.startsWith('-')) throw new Error(`unknown option ${arg}`);
+        } else if (arg.startsWith('-')) { id = undefined; throw new Error(`unknown option ${arg}`); }
         else if (!id) id = arg;
-        else throw new Error(`unexpected argument ${arg}`);
+        else { id = undefined; throw new Error(`unexpected argument ${arg}`); }
       }
       if (!id) throw new Error('a run ID is required');
       const record = readRunRecord(id);
@@ -441,7 +441,7 @@ export async function main(argv = process.argv.slice(2)) {
       return result.error || checkBad(result) ? (process.exitCode === 124 ? 124 : 1) : 0;
     } catch (error) {
       if (!id) { process.stderr.write(`${error.message}\n${resumeUsage}\n`); return 2; }
-      const result = { status: 'failed', error: true, recoverable: true, run_id: id, message: error.message, action: 'Retry resume; it uses the repository recorded for this run and never starts a replacement worker.' };
+      const result = { status: 'failed', error: true, recoverable: true, run_id: id, message: error.message, action: /not available for this user|Run ID is invalid/.test(error.message) ? 'Copy the run ID that cloudycloud run printed. Past agents: cloudycloud jobs.' : /No live named session/.test(error.message) ? 'The program that owned this run has ended, so there is nothing to reconnect to. Run cloudycloud jobs to see what the agent did, or start again with cloudycloud run.' : 'Retry resume; it uses the repository recorded for this run and never starts a replacement worker.' };
       print(result, json);
       return 1;
     }
@@ -456,8 +456,8 @@ export async function main(argv = process.argv.slice(2)) {
     return result.error || checkBad(result) ? (process.exitCode === 124 ? 124 : 1) : 0;
   } catch (error) {
     const result = { status: 'failed', error: true, ...(error.runId && { run_id: error.runId }), message: error.message, action: error.runId
-      ? 'A worker may already be running. Run cloudy-cloud ls first; if this job is there, use or stop it instead of starting it again. If it is not, run cloudy-cloud doctor, then run the command again'
-      : 'run cloudy-cloud doctor to check your setup, then run the command again' };
+      ? 'A worker may already be running. Run cloudycloud ls first; if this job is there, use or stop it instead of starting it again. If it is not, run cloudycloud doctor, then run the command again'
+      : 'run cloudycloud doctor to check your setup, then run the command again' };
     print(result, options.json);
     return 1;
   }

@@ -68,7 +68,7 @@ export async function run(argv, deps = {}) {
     const Name = provider.name[0].toUpperCase() + provider.name.slice(1);
     let machines;
     try { machines = await (deps.list ?? listMachines)(env, provider); } catch (e) {
-      if (e.code === 'no_key') fail(`${Name} is not signed in. Run: cloudy-cloud setup`);
+      if (e.code === 'no_key') fail(provider.text.noKeyFix);
       fail(`Could not list your machines (${e.message}). Check your internet connection and that ${provider.keyName} is still valid.`);
     }
     const events = (deps.events ?? (() => readEvents(eventsFile(env))))();
@@ -76,7 +76,7 @@ export async function run(argv, deps = {}) {
     const selected = providerFor(provider, machine);
     const machineId = machine.id;
     const selectedName = selected.name[0].toUpperCase() + selected.name.slice(1);
-    const signIn = `If ${selectedName} is not signed in, run: cloudy-cloud setup`;
+    const signIn = `If ${selectedName} is not signed in, run: cloudycloud setup`;
     const need = (cap, what) => selected.caps[cap] || fail(`${selectedName} does not support ${what}.`);
     if (a.unshare) { need('hasPublish', 'published links'); return await selected.unpublishPort(machineId, a.port); }
     if (a.share) {
@@ -84,7 +84,7 @@ export async function run(argv, deps = {}) {
       let r;
       try { r = await selected.publishPort(machineId, a.port); } catch (e) { fail(`Publishing failed: ${e.message}\n${signIn}`); }
       out(r.url);
-      out(`Anyone with this link can open the app until the machine is deleted or you run: cloudy-cloud open ${a.id} ${a.port} --unshare`);
+      out(`Anyone with this link can open the app until the machine is deleted or you run: cloudycloud open ${a.id} ${a.port} --unshare`);
       return 0;
     }
     need('hasPortForward', 'port forwarding');
@@ -92,8 +92,8 @@ export async function run(argv, deps = {}) {
     out(`Forwarding http://127.0.0.1:${local} to port ${remote} on ${machineId}. Press Ctrl-C to stop.`);
     return await selected.forwardPort(machineId, a.port);
   } catch (e) {
-    err(e.message.startsWith('Usage') ? e.message : `cloudy-cloud open: ${e.message}`);
-    return 1;
+    err(e.message.startsWith('Usage') ? e.message : `cloudycloud open: ${e.message}`);
+    return /(^|\n)Usage: /.test(e.message) ? 2 : 1; // a usage text means the arguments were wrong
   }
 }
 
