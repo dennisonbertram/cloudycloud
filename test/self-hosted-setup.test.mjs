@@ -426,7 +426,7 @@ test('saveEnv refuses a value with CR, LF or NUL, naming the key but never the v
 });
 
 test('doctor --json data: self-hosted failures carry their fix as the next step', () => {
-  const d = doctorReport('  ok    Sleep: fine\n  fail  Settings: no host\n        fix: cloudycloud setup --provider self-hosted\n');
+  const d = doctorReport('  ok    Sleep: fine\n  fail  Settings: no host\n        fix: first\n        fix: second\n');
   assert.deepEqual(d.checks.map((c) => c.status), ['ok', 'fail']);
-  assert.equal(d.next_step, 'cloudycloud setup --provider self-hosted');
+  assert.equal(d.next_step, 'first second');
 });
