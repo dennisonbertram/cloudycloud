@@ -451,7 +451,8 @@ test('pty: pressing Enter gets the token from claude setup-token, with no copyin
   const g = rig({ saved: `INSTABOX_API_KEY=${KEY}\n`, claudeExtra: { 'setup-out': `Open the browser...\n${ESC}[2K\nYour token:\n${TOKEN}\nStore it safely\n` } });
   const r = g.run([['Replace it\\? \\[y/N\\]', 'n\n'], ['Enter, or paste', '\n'], ...tail]);
   assert.equal(r.code, 0, r.text);
-  assert.match(r.text, /Claude token works/);
+  assert.doesNotMatch(r.text, /Checking the token/); // Claude issued it a moment ago
+  assert.match(r.text, /Saved the Claude token/);
   assert.match(readFileSync(g.cfg, 'utf8'), /CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n/);
   assert.deepEqual(readdirSync(g.tdir).filter((f) => !f.startsWith('.')), []);
 });
@@ -2011,9 +2012,10 @@ test('pty: a first setup needs one Enter; the rest is browser sign-ins', () => {
   const g = rig({ alwaysOn: false, githubState: 'no', claudeExtra: { 'setup-out': `${TOKEN}\n` } });
   writeFileSync(join(g.cl, 'gh'), '#!/bin/sh\necho gho_from_gh_cli\n');
   writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\n${storesClaude(g.cl)}\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; *"secrets set GH_TOKEN"*) cat > "${g.cl}/gh-secret" ;; *"secrets set"*) cat >/dev/null ;; esac\nexit 0\n`);
-  writeFileSync(join(g.cl, 'curl'), `#!/bin/sh\ncat >/dev/null\nc='{"name":"CLAUDE_CODE_OAUTH_TOKEN","hosts":["api.anthropic.com"]}'\ncase "$*" in\n *"-w"*) printf 200 ;;\n *secrets*) if [ ! -f "${g.cl}/claude-secret" ]; then echo "[]"; elif [ -f "${g.cl}/gh-secret" ]; then echo "[$c,{\\"name\\":\\"GH_TOKEN\\",\\"hosts\\":[\\"github.com\\",\\"api.github.com\\"]}]"; else echo "[$c]"; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
+  writeFileSync(join(g.cl, 'curl'), `#!/bin/sh\ncat >/dev/null\nc='{"name":"CLAUDE_CODE_OAUTH_TOKEN","hosts":["api.anthropic.com"]}'\ncase "$*" in\n *"-w"*) printf 200 ;;\n *v1/me*) echo x >> "${g.cl}/org-lookups"; echo '{"org":{"id":"o1"}}' ;;\n *secrets*) if [ ! -f "${g.cl}/claude-secret" ]; then echo "[]"; elif [ -f "${g.cl}/gh-secret" ]; then echo "[$c,{\\"name\\":\\"GH_TOKEN\\",\\"hosts\\":[\\"github.com\\",\\"api.github.com\\"]}]"; else echo "[$c]"; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
   const r = g.run([['Do all of this now\\?', '\n']]);
   assert.equal(r.code, 0, r.text);
+  assert.equal(readFileSync(join(g.cl, 'org-lookups'), 'utf8'), 'x\n'); // each lookup is a wait
   assert.match(r.text, /every repo you can/); // the plan says what the gh sign-in reaches before the yes
   assert.equal((r.text.match(/\[(Y\/n|y\/N)\]/g) ?? []).length, 1, r.text);
   assert.equal(readFileSync(join(g.cl, 'gh-secret'), 'utf8'), 'gho_from_gh_cli');
