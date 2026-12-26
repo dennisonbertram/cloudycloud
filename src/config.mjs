@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -68,6 +69,11 @@ export function envLine(key, value) {
   const v = String(value);
   if (/[\r\n\0]/.test(v)) throw new Error(`${key}: the value may not contain CR, LF or NUL`);
   return `${key}=${v}`;
+}
+
+// The repository `run` and `exec` use without --repo: the one around the current folder.
+export function currentRepo(cwd = process.cwd()) {
+  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r?\n$/, '') || cwd; } catch { return cwd; }
 }
 
 // What the env file holds (only the names cloudy-cloud knows); a missing file is fine.
@@ -161,7 +167,8 @@ export function defaultWorkerNote(env) {
   const proxyOnly = !['self-hosted', 'microsandbox', 'host', 'boat', 'e2b'].includes(env.CLOUDY_CLOUD_PROVIDER || 'instabox');
   const profile = [['codex'], ['codex-chatgpt'], ['pi-glm'], ['openrouter', ' (also pass model, an OpenRouter model id)']].find(([n]) => resolveProfile(n, 'x', env, { proxyOnly }).ok);
   const head = 'No Claude token is saved, so a cloud_agent call without a profile is refused.';
-  const step = proxyOnly
+  const step = proxyOnly && !env.INSTABOX_API_KEY ? 'run: cloudy-cloud setup'
+    : proxyOnly
     ? 'run: cloudy-cloud setup --more (save OPENAI_API_KEY, PARTICLE_API_KEY or OPENROUTER_API_KEY as a proxy secret, or a Claude token).'
     : `add OPENAI_API_KEY, PARTICLE_API_KEY or OPENROUTER_API_KEY (or a Claude token) to ~/.config/cloudy-cloud/env; the ${env.CLOUDY_CLOUD_PROVIDER} provider reads the value on this computer.`;
   return profile ? `${head}\nNext step: pass profile: ${profile[0]}${profile[1] ?? ''} on every cloud_agent call.`

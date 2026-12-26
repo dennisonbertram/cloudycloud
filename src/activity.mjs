@@ -342,6 +342,7 @@ export async function watchMain(argv, deps = {}) {
       const tick = () => poller.poll().catch(() => {});
       tick(); timer = setInterval(tick, 10_000);
     }
+    if (!json && !readActivity({ env, now: now() }).length) err('No cloud agents are running on this computer. Waiting for one to start (Ctrl-C to stop).\n');
     await follow({ read: () => readActivity({ env, now: now(), ended: true }), out, json, filter: rest[0], sleep, signal: ac.signal, intervalMs, now });
   } finally { clearInterval(timer); poller?.stop(); process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop); }
   return 0;

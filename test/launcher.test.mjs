@@ -188,7 +188,7 @@ test('--version shows the install path with ~ for the home directory', () => {
 test('top-level help lists setup and run, and setup help explains the worker default profile', () => {
   const r = spawnSync('/bin/sh', [launcher, '--help'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
   assert.match(r.stdout, /^  setup \[--more\] \[--check-only\]/m);
-  assert.match(r.stdout, /^  run --repo PATH/m);
+  assert.match(r.stdout, /^  run \[--repo PATH\]/m);
   for (const line of r.stdout.split('\n')) assert.ok(line.length <= 80, `${line.length} columns: ${line}`);
   const s = spawnSync('/bin/sh', [launcher, 'setup', '--help'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmpdir(), CLOUDY_CLOUD_CONFIG: '/nonexistent' } });
   assert.match(s.stdout, /--default-profile NAME/);
@@ -213,13 +213,13 @@ const pty = (spec) => {
 
 test('a bare-word typo on a colour terminal prints a styled error line and a Next line', () => {
   const env = { PATH: '/usr/bin:/bin', HOME: tmpdir(), TERM: 'xterm-256color', LANG: 'en_US.UTF-8' };
-  const r = pty({ cmd: ['/bin/sh', launcher, 'ls'], env });
+  const r = pty({ cmd: ['/bin/sh', launcher, 'lss'], env });
   assert.equal(r.code, 2);
-  assert.match(r.text, /\x1b\[31m✖\x1b\[0m cloudy-cloud: "ls" is not a command\./);
+  assert.match(r.text, /\x1b\[31m✖\x1b\[0m cloudy-cloud: "lss" is not a command\./);
   assert.match(r.text, /\x1b\[1;34m→ Next: cloudy-cloud --help\x1b\[0m/);
-  assert.match(r.text, /› To send it to Claude as a prompt: cloudy-cloud -p "ls"/);
-  const n = pty({ cmd: ['/bin/sh', launcher, 'ls'], env: { ...env, NO_COLOR: '1' } });
-  assert.match(n.text, / {2}✖ cloudy-cloud: "ls" is not a command\.\n {2}→ Next: cloudy-cloud --help/);
+  assert.match(r.text, /› To send it to Claude as a prompt: cloudy-cloud -p "lss"/);
+  const n = pty({ cmd: ['/bin/sh', launcher, 'lss'], env: { ...env, NO_COLOR: '1' } });
+  assert.match(n.text, / {2}✖ cloudy-cloud: "lss" is not a command\.\n {2}→ Next: cloudy-cloud --help/);
   assert.doesNotMatch(n.text, /\x1b\[/);
 });
 
@@ -560,10 +560,10 @@ test('options after a known subcommand still show that command\'s help', () => {
 });
 
 test('one bare word that is not a command is refused with the way to send it as a prompt', () => {
-  const r = spawnSync('/bin/sh', [launcher, 'ls'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmpdir() } });
+  const r = spawnSync('/bin/sh', [launcher, 'lss'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmpdir() } });
   assert.equal(r.status, 2);
   assert.equal(r.stdout, '');
-  assert.equal(r.stderr, 'cloudy-cloud: "ls" is not a command. See: cloudy-cloud --help\nTo send it to Claude as a prompt: cloudy-cloud -p "ls"\n');
+  assert.equal(r.stderr, 'cloudy-cloud: "lss" is not a command. See: cloudy-cloud --help\nTo send it to Claude as a prompt: cloudy-cloud -p "lss"\n');
 });
 
 test("Claude Code's own subcommands still reach claude; any other bare word is refused", () => {
@@ -572,7 +572,7 @@ test("Claude Code's own subcommands still reach claude; any other bare word is r
     assert.equal(r.started, true, `${word}: ${r.stderr}`);
     assert.match(r.argv, new RegExp(`^${word}$`, 'm'));
   }
-  const r = run({ config: full, cwd: repo('https://github.com/test/repo.git'), args: ['ls'] });
+  const r = run({ config: full, cwd: repo('https://github.com/test/repo.git'), args: ['cat'] });
   assert.equal(r.status, 2);
   assert.equal(r.started, false);
 });

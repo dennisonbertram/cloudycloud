@@ -7,12 +7,12 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createNamedSessionTransport } from './session-transport.mjs';
-import { loadEnv } from './config.mjs';
+import { currentRepo, loadEnv } from './config.mjs';
 import { combine, loadProviders } from './providers/index.mjs';
 import { explainSubagent } from './run-subagent.mjs';
 import { CONDITIONAL_STOP_EXTENSION } from './mcp.mjs';
 
-const usage = 'usage: cloudy-cloud run --repo PATH [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--json] [--explain] -- PROMPT';
+const usage = 'usage: cloudy-cloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--json] [--explain] -- PROMPT';
 const resumeUsage = 'usage: cloudy-cloud resume RUN-ID [--json] [--timeout SECONDS]';
 const MAX_TIMEOUT_SECONDS = 86_400;
 const packageVersion = createRequire(import.meta.url)('../package.json').version;
@@ -48,7 +48,7 @@ function readRunRecord(id) {
   return record;
 }
 
-function parse(argv) {
+export function parse(argv) {
   const out = { json: false, explain: false, timeout: 35 * 60, rest: [] };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -74,7 +74,7 @@ function parse(argv) {
     out.rest = argv.slice(i);
     break;
   }
-  if (!out.help && !out.repo) throw new Error('--repo is required');
+  if (!out.help) out.repo ??= currentRepo();
   out.prompt ??= out.rest.join(' ');
   if (!out.help && !out.prompt.trim()) throw new Error('a task prompt is required');
   return out;
@@ -250,7 +250,7 @@ async function run(options, resumeRecord) {
       let waited;
       try { waited = await toolCall(client, 'cloud_agent_wait', { agent_ids: [agentId], timeout_seconds: seconds }); }
       catch (error) {
-        final = { status: 'failed', agent_id: agentId, branch: startData?.branch, provider: startData?.provider, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Could not confirm worker completion: ${error.message}`, action: reconnect };
+        final = { status: 'failed', agent_id: agentId, branch: startData?.branch, provider: startData?.provider, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Could not confirm worker completion: ${error.message}`, action: `Run cloudy-cloud resume ${id} to wait for the same worker. Or: ${reconnect}` };
         break;
       }
       let agent = waited?.structuredContent?.agents?.[0];
@@ -286,7 +286,7 @@ async function run(options, resumeRecord) {
     }
     if (!final) {
       timedOut = true;
-      final = { status: 'failed', agent_id: agentId, branch: startData?.branch, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Worker did not finish within ${options.timeout} seconds.`, action: `${reconnect} To wait longer next time, increase the limit with --timeout ${Math.min(MAX_TIMEOUT_SECONDS, options.timeout * 2)}.` };
+      final = { status: 'failed', agent_id: agentId, branch: startData?.branch, profile: startData?.profile, error: true, recoverable: true, session: name, repo, message: `Worker did not finish within ${options.timeout} seconds.`, action: `The worker is still running. Run cloudy-cloud resume ${id} --timeout ${Math.min(MAX_TIMEOUT_SECONDS, options.timeout * 2)} to keep waiting for it. Or: ${reconnect}` };
     }
     // An older session owner ignores `check`; that must not read as success, now or when `resume` replays the saved result.
     if (record.check && !final.check && !final.error) final.check = { status: 'not_run', command: record.check, reason: 'the session owner did not run it; restart the session with an updated cloudy-cloud' };
@@ -394,7 +394,7 @@ function print(value, json) {
   }
   if (value.result) process.stdout.write(`${value.result}\n`);
   if (value.error) {
-    process.stderr.write(`${value.message ?? 'Worker failed.'}${value.action ? `\nNext step: ${value.action}` : ''}\n`);
+    process.stderr.write(`${value.message ?? 'Worker failed.'}${value.action && !/^Next step:/m.test(value.message ?? '') ? `\nNext step: ${value.action}` : ''}\n`);
   } else {
     if (['eligible', 'conditional', 'ineligible'].includes(value.status)) {
       process.stdout.write(`${value.message ?? `Request is ${value.status}.`}\n`);
@@ -455,7 +455,9 @@ export async function main(argv = process.argv.slice(2)) {
     print(result, options.json);
     return result.error || checkBad(result) ? (process.exitCode === 124 ? 124 : 1) : 0;
   } catch (error) {
-    const result = { status: 'failed', error: true, ...(error.runId && { run_id: error.runId }), message: error.message, action: 'check the repo path and MCP owner, then run the command again' };
+    const result = { status: 'failed', error: true, ...(error.runId && { run_id: error.runId }), message: error.message, action: error.runId
+      ? 'A worker may already be running. Run cloudy-cloud ls first; if this job is there, use or stop it instead of starting it again. If it is not, run cloudy-cloud doctor, then run the command again'
+      : 'run cloudy-cloud doctor to check your setup, then run the command again' };
     print(result, options.json);
     return 1;
   }

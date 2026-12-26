@@ -11,7 +11,7 @@ Cloudy Cloud is open-source software (MIT license, install with `npx cloudycloud
 
 ![The Cloudy Cloud website: "Your subagents, up in the clouds", with the setup command npx -y cloudycloud setup](https://raw.githubusercontent.com/dennisonbertram/cloudycloud/main/docs/images/website.jpg)
 
-Run `cloudycloud` to start Claude Code with Cloudy Cloud's MCP tools. A worker runs in its own workspace and machine, then pushes its branch to your GitHub repo. Cloudy Cloud also has launcher commands for Codex, opencode, pi and free-pi, plus a standalone MCP server for other MCP clients. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. Launching `cloudycloud` does not change ordinary `claude` sessions.
+Run `cloudycloud` to start Claude Code with Cloudy Cloud's MCP tools. A worker runs in its own workspace and machine, then pushes its branch to your GitHub repo. Cloudy Cloud also has launcher commands for Codex, opencode, pi and free-pi, plus a standalone MCP server for other MCP clients. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. `cloudycloud on` adds the same tools to every ordinary `claude` session.
 
 ## Why
 
@@ -28,50 +28,34 @@ The main session and worker profile are chosen independently. The launcher and M
 
 ## Quick start
 
-Requirements:
+You need [Claude Code](https://code.claude.com) signed in (or [another main session](#supported-agents)), `git`, Node.js 20 or later, `npm`, `curl`, an [Instabox](https://instabox.sh) account (the default provider; see [Providers](#providers) for others), and a GitHub repo you can push to.
 
-- **Accounts:** an account with a configured sandbox provider, a credential for each kind of worker you use (for Claude Code workers, a Claude subscription: setup makes a long-lived token with `claude setup-token`; or an Anthropic API key, which you add as `ANTHROPIC_API_KEY=...` to `~/.config/cloudy-cloud/env` yourself), and a GitHub repo you can push to. Provider support and limits vary; see [Providers](#providers).
-- **On your computer:** macOS (tested live); the unit suite also runs on Linux (GitHub Actions: macOS and Ubuntu, Node 20 and 22). Windows is not verified. You need `git`, Node.js 20 or later, `npm`, `curl`, and the agent you will use as your main session: [Claude Code](https://code.claude.com) signed in (the default), or Codex (`npm install -g @openai/codex`), opencode (`npm install -g opencode-ai`), pi or free-pi. The other agents do not need a Claude token. pi and free-pi run through `npx` if they are not installed.
-
-Run setup once, in a terminal:
+**1. Set up once,** in a terminal:
 
 ```sh
 npx -y cloudycloud setup
 ```
 
-(`-y` skips npm's "Ok to proceed?" question. If `npm install -g cloudycloud` fails with `EEXIST`, the old `cloudy-cloud` package left a link in npm's global `bin` folder: remove the file named in the error with `rm <that path>`, then run `npm install -g cloudycloud` again. Setup offers to remove it for you.) Setup checks your tools, offers to install the `cloudycloud` command (`npm install -g cloudycloud`), copies the Cloudy Cloud skills into `~/.claude/skills/`, uses the saved agent list or the agents it finds on your PATH (on a fresh install it picks `claude` alone when it finds it; it asks only when it finds none, and `--more` asks anyway), and asks for the keys the first agent run needs, with a note on where to get each one:
+Setup shows what it will do. Press Enter once, then approve the Instabox and Claude sign-ins in your browser. It uses your `gh` sign-in for GitHub, which reaches every repo you can; without `gh`, GitHub's token page opens with the permissions filled in, and you choose the repos and paste the token. Plain `claude` has cloud agents from then on. Answer `n` to choose each step yourself.
 
-| Key | Where to get it |
-| --- | --- |
-| Instabox API key (`ibk_...`) | [dashboard.instabox.sh](https://dashboard.instabox.sh/dashboard/api-keys). Setup checks it with Instabox before saving. |
-| Claude token (`sk-ant-oat01-...`), only if you chose claude or want Claude workers | `claude setup-token`, or press Enter at that step and let setup get it. Your own `claude` login is not changed. |
-| OpenAI key (`OPENAI_API_KEY`), for codex workers; `setup --more` asks when codex is chosen or installed, plain setup only when codex is chosen and no other worker credential is saved | [platform.openai.com](https://platform.openai.com/api-keys), or use the ChatGPT login file instead; see [Models and keys](#models-and-keys). |
-| GitHub token | A [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to the repos you will use, with Contents, Pull requests and Workflows set to read and write (Workflows lets a subagent push `.github/workflows`), and Actions and Commit statuses set to read (so it can see CI). It is stored in Instabox as the secret `GH_TOKEN`. |
-
-`cloudycloud setup --more` adds the extras: cloud coordinators (it offers an optional image build, 10 to 20 minutes — coordinators work without one), Instabox usage alert emails, and keys for other models (OpenAI for codex workers, Particle.ai, OpenRouter). Plain setup asks for them only when no saved credential could start a first worker (a saved Codex login file counts as one, even one a worker would later reject). It does not set up the Codex ChatGPT login file; see [Models and keys](#models-and-keys).
-
-The Claude credential step runs only if Claude Code is a main session or you select it as a worker profile. You can set the worker default with `cloudycloud setup --default-profile NAME`; Claude Code is the default until you change it. Other worker profiles need their own credentials. Setup ends with "Setup incomplete" and exit status 1 if no worker credential is saved at all. The other route is to skip setup: add `INSTABOX_API_KEY=ibk_...` to `~/.config/cloudy-cloud/env`, store the GitHub token with `npx --yes instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, then run `cloudycloud setup --check-only`. The by-hand route has not been tested end to end.
-The Instabox key is saved in `~/.config/cloudy-cloud/env` (setup creates the folder with mode 700 and writes the file with mode 600) and stays on your computer. The Claude token and the provider keys are stored as Instabox proxy secrets, so worker machines see a placeholder; setup asks before moving keys that are already in the env file. Run `cloudycloud setup` (`setup --more` for the extra keys) again from any folder to change a key.
-
-![Terminal showing npx cloudycloud setup: the tools check, the skills copied, and the Instabox key prompt](https://raw.githubusercontent.com/dennisonbertram/cloudycloud/main/docs/images/setup.jpg)
-
-You can also run `npx skills add dennisonbertram/cloudycloud`, then ask Claude to "set up Cloudy Cloud". Claude checks your tools and asks you to run the setup command yourself, because setup asks for secret keys.
-
-**Other main sessions.** Skills: setup copies (npm install) or links (git clone) `cloud-fleet`, `cloudy-cloud-setup` and `cloud-dev` into `~/.claude/skills/`, which only Claude Code reads. Nothing installs them for Codex, opencode, pi or free-pi, and whether those agents can use them has not been checked. In those sessions run `npx -y cloudycloud setup` yourself in a terminal, and the session still gets the cloud tools and their built-in instructions. Signing in: Cloudy Cloud does not sign you in to your main agent or give it a model. Sign in to Codex (`codex login`) or opencode the way you normally do before starting `cloudycloud codex` or `cloudycloud opencode`. pi and free-pi need a model configured in the agent itself (not checked here, and Cloudy Cloud never passes them a key). free-pi-cli asks for consent the first time it runs, and that needs an interactive terminal, so start it once yourself in a terminal. If `pi` or `free-pi-cli` is not installed, `npx` runs a pinned copy. These keys and logins are separate from the worker credentials under [Models and keys](#models-and-keys).
-
-Protect your main branch before you start. A subagent can push to any branch your GitHub token can reach, so add a branch ruleset that blocks direct pushes to it (GitHub: Settings, Rules, Rulesets).
-
-**Start a Claude Code session** from inside a git repo that has a `github.com` origin:
+**2. Block direct pushes to your main branch,** because a subagent can push to any branch your GitHub token can reach. Run this in your repo:
 
 ```sh
-cd <your repo>
-cloudycloud          # or: npx cloudycloud, if you skipped the global install
+cloudycloud protect
 ```
 
-**Run your first subagent.** Ask in plain language:
+**3. Start your session** in a git repo that has a `github.com` origin:
+
+```sh
+claude
+```
+
+If you did not turn on every session, run `cloudycloud` instead (`npx cloudycloud` without the global install). It also turns off the built-in `Agent` tool, so every subagent goes to a cloud machine. `cloudycloud on` and `cloudycloud off` change your choice later.
+
+**4. Run your first subagent.** Ask in plain language:
 
 ```
-use a subagent to run hostname, write it to proof.txt, commit and push, and tell me the result
+use a cloud agent to run hostname, write it to proof.txt, commit and push, and tell me the result
 ```
 
 Claude starts the subagent and returns at once. The answer ends with `Pushed to origin cloudy-cloud/<id> at <sha>`. For several at once, ask for "10 subagents that ...".
@@ -98,6 +82,33 @@ cloudycloud -p "<prompt>" --allowedTools "Bash(git fetch *)" "Bash(git show *)"
 ```
 
 If a key is missing, `cloudycloud` says so and offers to run setup. If the folder is not a git repo, or has no `github.com` origin, it warns you that subagents cannot start or push.
+
+If something does not work, `cloudycloud doctor` checks your tools, keys and provider and names the fix.
+
+### Setup details
+
+- **Accounts:** an account with a configured sandbox provider, a credential for each kind of worker you use (for Claude Code workers, a Claude subscription: setup makes a long-lived token with `claude setup-token`; or an Anthropic API key, which you add as `ANTHROPIC_API_KEY=...` to `~/.config/cloudy-cloud/env` yourself), and a GitHub repo you can push to. Provider support and limits vary; see [Providers](#providers).
+- **On your computer:** macOS (tested live); the unit suite also runs on Linux (GitHub Actions: macOS and Ubuntu, Node 20 and 22). Windows is not verified. You need `git`, Node.js 20 or later, `npm`, `curl`, and the agent you will use as your main session: [Claude Code](https://code.claude.com) signed in (the default), or Codex (`npm install -g @openai/codex`), opencode (`npm install -g opencode-ai`), pi or free-pi. The other agents do not need a Claude token. pi and free-pi run through `npx` if they are not installed.
+
+(`-y` skips npm's "Ok to proceed?" question. If `npm install -g cloudycloud` fails with `EEXIST`, the old `cloudy-cloud` package left a link in npm's global `bin` folder: remove the file named in the error with `rm <that path>`, then run `npm install -g cloudycloud` again. Setup offers to remove it for you.) Setup checks your tools, offers to install the `cloudycloud` command (`npm install -g cloudycloud`), copies the Cloudy Cloud skills into `~/.claude/skills/`, uses the saved agent list or the agents it finds on your PATH (on a fresh install it picks `claude` alone when it finds it; it asks only when it finds none, and `--more` asks anyway), and asks for the keys the first agent run needs, with a note on where to get each one:
+
+| Key | Where to get it |
+| --- | --- |
+| Instabox API key (`ibk_...`) | Setup signs you in with your browser and creates it. Or answer `n` and paste one from [dashboard.instabox.sh](https://dashboard.instabox.sh/dashboard/api-keys); setup checks it before saving. |
+| Claude token (`sk-ant-oat01-...`), only if you chose claude or want Claude workers | `claude setup-token`, or press Enter at that step and let setup get it. Your own `claude` login is not changed. |
+| OpenAI key (`OPENAI_API_KEY`), for codex workers; `setup --more` asks when codex is chosen or installed, plain setup only when codex is chosen and no other worker credential is saved | [platform.openai.com](https://platform.openai.com/api-keys), or use the ChatGPT login file instead; see [Models and keys](#models-and-keys). |
+| GitHub token | If you are signed in to the GitHub CLI (`gh`), setup offers to use that sign-in, which reaches every repo you can. Or a [fine-grained token](https://github.com/settings/personal-access-tokens/new) limited to the repos you will use, with Contents, Pull requests and Workflows set to read and write (Workflows lets a subagent push `.github/workflows`), and Actions and Commit statuses set to read (so it can see CI). It is stored in Instabox as the secret `GH_TOKEN`. |
+
+`cloudycloud setup --more` adds the extras: cloud coordinators (it offers an optional image build, 10 to 20 minutes — coordinators work without one), Instabox usage alert emails, and keys for other models (OpenAI for codex workers, Particle.ai, OpenRouter). Plain setup asks for them only when no saved credential could start a first worker (a saved Codex login file counts as one, even one a worker would later reject). It does not set up the Codex ChatGPT login file; see [Models and keys](#models-and-keys).
+
+The Claude credential step runs only if Claude Code is a main session or you select it as a worker profile. You can set the worker default with `cloudycloud setup --default-profile NAME`; Claude Code is the default until you change it. Other worker profiles need their own credentials. Setup ends with "Setup incomplete" and exit status 1 if no worker credential is saved at all. The other route is to skip setup: add `INSTABOX_API_KEY=ibk_...` to `~/.config/cloudy-cloud/env`, store the GitHub token with `npx --yes instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, then run `cloudycloud setup --check-only`. The by-hand route has not been tested end to end.
+The Instabox key is saved in `~/.config/cloudy-cloud/env` (setup creates the folder with mode 700 and writes the file with mode 600) and stays on your computer. The Claude token and the provider keys are stored as Instabox proxy secrets, so worker machines see a placeholder; setup asks before moving keys that are already in the env file. Run `cloudycloud setup` (`setup --more` for the extra keys) again from any folder to change a key.
+
+![Terminal showing npx cloudycloud setup: the tools check, the skills copied, and the Instabox key prompt](https://raw.githubusercontent.com/dennisonbertram/cloudycloud/main/docs/images/setup.jpg)
+
+You can also run `npx skills add dennisonbertram/cloudycloud`, then ask Claude to "set up Cloudy Cloud". Claude checks your tools and asks you to run the setup command yourself, because setup asks for secret keys.
+
+**Other main sessions.** Skills: setup copies (npm install) or links (git clone) `cloud-fleet`, `cloudy-cloud-setup` and `cloud-dev` into `~/.claude/skills/`, which only Claude Code reads. Nothing installs them for Codex, opencode, pi or free-pi, and whether those agents can use them has not been checked. In those sessions run `npx -y cloudycloud setup` yourself in a terminal, and the session still gets the cloud tools and their built-in instructions. Signing in: Cloudy Cloud does not sign you in to your main agent or give it a model. Sign in to Codex (`codex login`) or opencode the way you normally do before starting `cloudycloud codex` or `cloudycloud opencode`. pi and free-pi need a model configured in the agent itself (not checked here, and Cloudy Cloud never passes them a key). free-pi-cli asks for consent the first time it runs, and that needs an interactive terminal, so start it once yourself in a terminal. If `pi` or `free-pi-cli` is not installed, `npx` runs a pinned copy. These keys and logins are separate from the worker credentials under [Models and keys](#models-and-keys).
 
 ## How it works
 
@@ -432,7 +443,8 @@ Both kinds of coordinator work from a git clone or an npm install: a coordinator
 | `cloudycloud pi [args]` | Starts pi as the main session with the cloud tools. Runs a pinned copy through `npx` if `pi` is not installed. |
 | `cloudycloud free-pi [args]` | Starts free-pi as the main session. It writes a `cloudy-cloud` entry into `~/.free-pi/agent/mcp.json` on each start and refuses to replace a `cloudy-cloud` entry it did not write. Your own `cloud` entry is not touched. |
 | `cloudycloud setup [--more] [--check-only] [--provider NAME] [--default-profile NAME]` | Checks your tools and saves provider and worker credentials. `--provider` selects the provider setup configures; runtime placement uses `CLOUDY_CLOUD_PROVIDERS` (ordered) or the legacy `CLOUDY_CLOUD_PROVIDER`. `--default-profile` selects the worker profile used when a request does not name one; Claude Code remains the default unless changed. `--more` adds coordinators, usage alert emails and optional model keys. |
-| `cloudycloud doctor` | Checks your own machine when subagents run there (`self-hosted`). |
+| `cloudycloud on` \| `off` | Turns cloud agents on or off in every ordinary Claude Code session. |
+| `cloudycloud doctor` | Checks that everything cloud agents need is set up and working. |
 | `cloudycloud dashboard [--demo] [--port N] [--no-open] [--prune]` | Opens the read-only local dashboard. |
 | `cloudycloud watch [NAME\|ID] [--json]` | Prints one line per new step of your running agents, like `tail -f`. |
 | `cloudycloud statusline` | Prints one line of agent activity for a Claude Code status line. |
@@ -446,8 +458,8 @@ Both kinds of coordinator work from a git clone or an npm install: a coordinator
 | `cloudycloud display <agent> [--control] [--ttl S] [--screenshot FILE] [--unshare]` | Prints a link to a machine's desktop, or saves a screenshot. |
 | `cloudycloud mcp add <name> [--allow-literal]` \| `ls` \| `rm <name>` | Chooses which of your MCP servers cloud subagents get. |
 | `cloudycloud mcp-server --repo PATH [--session NAME]` | Runs the MCP server on stdio for another MCP client, bound to one repository. Named sessions let separate connections reconnect to one local owner. |
-| `cloudycloud run --repo PATH [--profile NAME] [--model NAME] [--description TEXT] [--issue N] [--base REF] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--explain] [--json] [--prompt TEXT \| -- PROMPT]` | Runs one worker to completion; `--explain` previews local eligibility without starting it. Run prints a run ID; `cloudycloud resume RUN-ID [--timeout SECONDS] [--json]` reads a cached result even after its owner exits, or reconnects to active work while the original owner is running. |
-| `cloudycloud exec --repo PATH [--timeout SECONDS] [--json] -- COMMAND [ARG ...]` | Runs literal argv in a fresh Linux sandbox from tracked local git state, without model or GitHub credentials. Untracked files are omitted. Dirty or uncertain workspace state is retained for inspection. |
+| `cloudycloud run [--repo PATH] [--profile NAME] [--model NAME] [--description TEXT] [--issue N] [--base REF] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--explain] [--json] [--prompt TEXT \| -- PROMPT]` | Runs one worker to completion; `--explain` previews local eligibility without starting it. Run prints a run ID; `cloudycloud resume RUN-ID [--timeout SECONDS] [--json]` reads a cached result even after its owner exits, or reconnects to active work while the original owner is running. |
+| `cloudycloud exec [--repo PATH] [--timeout SECONDS] [--json] -- COMMAND [ARG ...]` | Runs literal argv in a fresh Linux sandbox from tracked local git state, without model or GitHub credentials. Untracked files are omitted. Dirty or uncertain workspace state is retained for inspection. |
 | `cloudycloud cloud [--name N] [--branch B] [--max-hours H] [--model M] [--env FILE]... [--account LABEL] [--no-attach] [--json]` | Inside a github.com clone: start a coordinator for this branch and attach to it (reattaches to a running one). |
 | `cloudycloud coordinator ...` | Manages cloud coordinators: `image`, `start` (`--repo`, `--branch`, `--task`, `--task-file`, `--max-hours`, `--model`, `--env`, `--account`, `--json`), `attach`, `login [--code CODE\|-]`, `ls`, `status NAME [--json]`, `stop`, `finish`. |
 | `cloudycloud accounts ls [--json]` \| `rm LABEL` \| `sync [--watch]` | Manages the saved Claude accounts coordinators reuse: list, remove, sync credentials back. |
@@ -518,10 +530,11 @@ When you start a session in a terminal, Cloudy Cloud prints one line if a newer 
 Delete any leftover machines first: `cloudycloud machines` lists them and `cloudycloud machines stop --all` deletes them. Then:
 
 ```sh
+cloudycloud off   # if you turned on every session
 npm uninstall -g cloudycloud
 ```
 
-and remove `~/.config/cloudy-cloud`, `~/.claude/skills/cloud-fleet`, `~/.claude/skills/cloudy-cloud-setup` and `~/.claude/skills/cloud-dev`, but only the ones setup installed (a link into the cloudycloud folder, or a copy it made); leave a skill folder you made yourself. If you installed from a git clone, run `npm unlink -g cloudycloud` instead of the first command. Full steps, including deleting the `cloudy-cloud/*` branches on GitHub: [Troubleshooting](https://cloudycloud.tech/docs/troubleshooting.html#faq-uninstall).
+and remove `~/.config/cloudy-cloud`, `~/.claude/skills/cloud-fleet`, `~/.claude/skills/cloudy-cloud-setup` and `~/.claude/skills/cloud-dev`, but only the ones setup installed (a link into the cloudycloud folder, or a copy it made); leave a skill folder you made yourself. If you installed from a git clone, run `npm unlink -g cloudycloud` instead of `npm uninstall`. Full steps, including deleting the `cloudy-cloud/*` branches on GitHub: [Troubleshooting](https://cloudycloud.tech/docs/troubleshooting.html#faq-uninstall).
 
 ## Hosted version
 

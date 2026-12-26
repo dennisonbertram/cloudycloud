@@ -20,7 +20,7 @@ const packageVersion = createRequire(import.meta.url)('../package.json').version
 const localExec = promisify(execFile);
 
 const ids = { type: 'array', items: { type: 'string' }, description: 'Agent ids' };
-const tools = [
+export const tools = [
   {
     name: 'cloud_agent',
     description: 'Start a subagent in a remote sandbox on committed and tracked files (no untracked files). The repo needs a github.com origin. Returns at once while the sandbox starts and the task runs in the background. In Claude Code terminal sessions that support MCP tasks, the call becomes a background task: its progress shows in /tasks and the result arrives on its own, with the agent_id. Otherwise it returns an agent_id and you call cloud_agent_wait to get the result. The agent stays open for follow-ups until cloud_agent_stop, 60 idle minutes or its max_minutes cap. Before an idle stop, uncommitted edits to tracked files are saved to a branch cloudy-cloud/<id>-rescue-<random>; if that fails the machine is kept until its deadline. The agent pushes its work to origin branch cloudy-cloud/<id>; nothing is copied into the local repo. The optional machine argument picks another kind of machine (android, omarchy, gpu, macos). Each turn is limited to 29 minutes by default (CLOUDY_CLOUD_TURN_MINUTES changes it, 5 or more); the prompt tells the agent when its turn ends. If a turn fails or hits the limit after the agent has started, the agent stays open: call cloud_agent_message to continue it.',
@@ -206,8 +206,10 @@ const handlers = {
     const cleanValue = (value) => typeof value === 'string' ? scrub(value) : Array.isArray(value) ? value.map(cleanValue) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanValue(item)])) : value;
     let repo;
     try {
-      const boundRoot = await realpath(deps.cwd ?? process.cwd());
-      const requested = await realpath(resolve(boundRoot, args.repo ?? '.'));
+      const cwd = await realpath(deps.cwd ?? process.cwd());
+      // A session started in a subfolder is bound to the repository around it, as for cloud_agent.
+      const boundRoot = await localExec('git', ['-C', cwd, 'rev-parse', '--show-toplevel']).then((r) => realpath(r.stdout.replace(/\r?\n$/, '')), () => cwd);
+      const requested = await realpath(resolve(cwd, args.repo ?? '.'));
       const withinBound = (path) => {
         const rel = relative(boundRoot, path);
         return rel === '' || (rel !== '..' && !rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !isAbsolute(rel));
@@ -287,6 +289,19 @@ const canTask = (ctx) => ctx.mcpReq?.envelope?.[CAPABILITIES_META]?.extensions?.
 
 const taskParams = fromJsonSchema({ type: 'object', properties: { taskId: { type: 'string' } }, required: ['taskId'] });
 
+// Sent to every client at connection. It is the only guidance a plain `claude` session gets (`cloudy-cloud on`), because
+// the launcher's system prompt is not there. Clients may cut it at 2048 characters.
+export const INSTRUCTIONS = [
+  'Cloudy Cloud runs coding agents and commands on separate cloud machines, each with a copy of this git repo. Each agent gets its own branch.',
+  'Use cloud_agent when the user asks for a subagent, a cloud agent or parallel work, and for builds, test suites and other heavy tasks that would slow this computer. Use cloud_exec for one command that needs no agent. Do small edits and quick lookups yourself.',
+  'Start as many agents as the work needs at once; starts are queued automatically. An agent sees committed and tracked files, not untracked ones, and none of this conversation, so put everything it needs in the prompt.',
+  'For work nobody is watching, pass check (a test command that must pass on the pushed commit) and on_loss: "continue". If a turn reaches its time limit, call cloud_agent_message with "continue".',
+  'If the start returns an agent id instead of a background task, call cloud_agent_wait for the result. Then fetch the branch named in the result with git fetch origin <branch>, and call cloud_agent_stop when you are done with the agent.',
+  'If a cloud_exec result has preserve_machine true, its machine keeps running with the files it left: run its cleanup_command when you do not need them.',
+  'Ending this session deletes the machines of its agents. Pushed commits stay on their branches; work that was not pushed is lost, so wait for running agents before you finish.',
+  'When a tool returns an error, follow its Next step line and pass on its Tell the user line.',
+].join('\n');
+
 // deps: { createSandbox, env, open, tasks, cwd? }. One server per connection.
 export function buildServer(deps) {
   deps.count ??= { started: 0 }; // agents started by this server, for the per-session cap
@@ -296,7 +311,7 @@ export function buildServer(deps) {
   deps.literals ??= new Set(); // tokens to redact, added when an agent starts and needed by every later call
   deps.closed ??= new Map(); // results of agents this server stopped by itself
   deps.stoppedBranches ??= new Map(); // branches of stopped agents, for the not-open error of a later call
-  const server = new Server({ name: 'cloud', version: packageVersion }, { capabilities: { tools: {}, extensions: { [TASKS_EXTENSION]: {}, [CONDITIONAL_STOP_EXTENSION]: { workspaceProbe: true } } } });
+  const server = new Server({ name: 'cloud', version: packageVersion }, { capabilities: { tools: {}, extensions: { [TASKS_EXTENSION]: {}, [CONDITIONAL_STOP_EXTENSION]: { workspaceProbe: true } } }, instructions: INSTRUCTIONS });
   server.setRequestHandler('tools/list', async () => ({ tools }));
   server.setRequestHandler('tools/call', async (req, ctx) => {
     if (req.params.name === 'cloud_agent_capabilities') return capabilities(deps);

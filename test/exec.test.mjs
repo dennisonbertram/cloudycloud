@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { executeRemoteArgv, main as execMain, parseExecArgs } from '../src/exec.mjs';
+import { currentRepo } from '../src/config.mjs';
+import { parse as parseRunArgs } from '../src/run.mjs';
 import { classifyCreateFailure } from '../src/create-routing.mjs';
 
 const run = promisify(execFile);
@@ -328,4 +331,17 @@ test('exec tells the truth when a retained machine has no shell', async () => {
     assert.match(result.action, /noshell:same-id/);
     assert.match(result.cleanup_command, /cloudy-cloud machines stop 'noshell:same-id'/);
   } finally { await Promise.all([rm(repo, { recursive: true, force: true }), rm(instance.home, { recursive: true, force: true })]); }
+});
+
+test('without --repo, run and exec use the repository around the current folder', () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'cc-repo-'))), repo = join(base, 'app '); // git prints the trailing space
+  mkdirSync(join(repo, 'src/deep'), { recursive: true });
+  execFileSync('git', ['init', '-q', repo]);
+  assert.equal(currentRepo(join(repo, 'src/deep')), repo);
+  const cwd = process.cwd();
+  try {
+    process.chdir(join(repo, 'src/deep'));
+    assert.equal(parseExecArgs(['--', 'true']).repo, repo);
+    assert.equal(parseRunArgs(['hi']).repo, repo);
+  } finally { process.chdir(cwd); }
 });

@@ -3,6 +3,7 @@
 //   node src/self-hosted-setup.mjs doctor   checks the saved machine and prints ok / warn / fail lines, each with a fix
 // Everything on the machine goes through src/providers/ssh.mjs. Secrets are read with hidden input and written to the env
 // file only; they never appear in a command, an argument or the output.
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -158,10 +159,11 @@ async function checkImage({ ssh, ui, bin }) {
 }
 
 // ---- doctor ----
-export async function runDoctor({ env = loadEnv(), out = process.stdout } = {}) {
+const checkSetup = () => spawnSync('/bin/bash', [fileURLToPath(new URL('../install.sh', import.meta.url)), '--check-only'], { stdio: 'inherit' }).status ?? 1;
+export async function runDoctor({ env = loadEnv(), out = process.stdout, check = checkSetup } = {}) {
   const ui = makeUi(out);
   const provider = env.CLOUDY_CLOUD_PROVIDER || 'instabox';
-  if (provider !== 'self-hosted') { ui.text(`Provider is ${provider}; doctor checks self-hosted boxes only`); return 0; }
+  if (provider !== 'self-hosted') return check(); // every other provider: the setup check
   const host = env.CLOUDY_CLOUD_SSH_HOST;
   if (!host) { ui.say('fail', 'Settings: CLOUDY_CLOUD_SSH_HOST is not set', SETUP_CMD); return 1; }
   let ssh;

@@ -142,6 +142,19 @@ test('cloud_exec streams ordered MCP progress updates and redacts split secrets 
   assert.equal(result.structuredContent.status, 'completed');
 });
 
+test('cloud_exec works in a session started in a subfolder, and stays inside the repository around it', async () => {
+  const f = await setup();
+  const sub = join(f.repo, 'src/deep');
+  await mkdir(sub, { recursive: true });
+  let executions = 0;
+  const server = buildServer({ ...f.deps, cwd: sub, executeRemoteArgv: async () => { executions++; return { status: 'completed', exit_code: 0 }; } });
+  const call = (args) => server._requestHandlers.get('tools/call')({ method: 'tools/call', params: { name: 'cloud_exec', arguments: { argv: ['true'], ...args } } }, { mcpReq: { requestState: () => undefined } });
+  const inside = await call({});
+  assert.equal(inside.structuredContent.status, 'completed', inside.content[0].text);
+  assert.equal((await call({ repo: f.bare })).isError, true);
+  assert.equal(executions, 1);
+});
+
 test('cloud_exec rejects paths outside the MCP-bound repository before execution', async () => {
   const f = await setup();
   let executions = 0;

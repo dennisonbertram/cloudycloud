@@ -47,6 +47,9 @@ const cmds = {
     ['--no-attach', 'Start the coordinator without attaching'],
     ['--json', 'Print the start result as JSON'],
   ], note: 'The repo is the origin URL and the machine clones from GitHub, so local commits and uncommitted edits are flagged first — on a terminal you confirm, off one the command refuses and names the push command. A running coordinator of the same name whose repo and branch match is reattached to instead of restarted.' },
+  on: { desc: 'Turn on cloud agents in every Claude Code session, so plain `claude` can use them.', usages: [['on']], note: 'Adds the MCP server `cloud` and permission for its tools to your Claude Code user settings. The built-in Agent tool stays available. Restart open sessions afterwards. Undo: cloudy-cloud off' },
+  off: { desc: 'Turn off cloud agents in ordinary Claude Code sessions.', usages: [['off']], note: 'Removes only what `cloudy-cloud on` added. Your keys stay saved, and `cloudy-cloud` still starts a session with cloud agents.' },
+  ls: { desc: 'List your Cloudy Cloud machines (short for `machines ls`).', usages: [['ls', '[--json]']] },
   setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider instabox|self-hosted|microsandbox|boat|e2b']], rows: [
     ['--more', 'Add coordinators, usage alerts and other model keys'],
     ['--check-only', 'Check everything and change nothing'],
@@ -100,9 +103,9 @@ const cmds = {
   'mcp-server': { desc: 'Run the Cloudy Cloud MCP server on stdio, for MCP clients other than the built-in hosts.', usages: [['mcp-server', '[--repo PATH]', '[--session NAME]']], rows: [
     ['--repo PATH', 'Bind workers to this workspace (default: the current directory)'],
     ['--session NAME', 'Share workers across MCP client connections and reconnects; combine with --repo'],
-  ], note: 'Named sessions use one private local owner process while workers are open. The server reads its keys from ~/.config/cloudy-cloud/env itself; run `cloudy-cloud setup` once first. Claude Code, Codex, opencode and pi sessions get the same tools through their own cloudy-cloud host command.' },
-  run: { desc: 'Run one Cloudy Cloud worker in the foreground and print its result when it finishes.', usages: [['run', '--repo', 'PATH', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--max-minutes N]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
-    ['--repo PATH', 'Required repository with a github.com origin'],
+  ], note: 'Named sessions use one private local owner process while workers are open. The server reads its keys from ~/.config/cloudy-cloud/env itself; run `cloudy-cloud setup` once first. For Claude Code, `cloudy-cloud on` registers this server for you. Codex, opencode and pi sessions get the same tools through their own cloudy-cloud host command.' },
+  run: { desc: 'Run one Cloudy Cloud worker in the foreground and print its result when it finishes.', usages: [['run', '[--repo PATH]', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--max-minutes N]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
+    ['--repo PATH', 'Repository with a github.com origin (default: the one you are in)'],
     ['--profile NAME', 'Worker profile (default: saved default profile)'],
     ['--workspace PATH', 'Run the worker in a directory inside the bound repository'],
     ['--session NAME', 'Attach to a named MCP owner session; without it, the command creates a temporary owner'],
@@ -125,8 +128,8 @@ const cmds = {
     ['--json', 'Write one structured result object to stdout'],
     ['--timeout SECONDS', 'Maximum wait for the worker result'],
   ], note: 'Default timeout: 2100 seconds; maximum: 86400. Run as the same local user; the saved repo is used. A cached result remains available after its owner exits. Active work needs the original owner running. Resume never starts a replacement worker.' },
-  exec: { desc: 'Run a command in a fresh Linux sandbox seeded from a local git snapshot.', usages: [['exec', '--repo', 'PATH', '[--timeout SECONDS]', '[--json]', '--', 'COMMAND', '[ARG ...]']], rows: [
-    ['--repo PATH', 'Required local git repository to snapshot'],
+  exec: { desc: 'Run a command in a fresh Linux sandbox seeded from a local git snapshot.', usages: [['exec', '[--repo PATH]', '[--timeout SECONDS]', '[--json]', '--', 'COMMAND', '[ARG ...]']], rows: [
+    ['--repo PATH', 'Local git repository to snapshot (default: the one you are in)'],
     ['--timeout SECONDS', 'Maximum command execution time'],
     ['--json', 'Write one structured result object to stdout'],
     ['-- COMMAND', 'Literal command and arguments for the sandbox'],
@@ -135,7 +138,7 @@ const cmds = {
     ['owner/repo', 'The repo (default: the repo of the current folder)'],
     ['--yes', 'Do not ask first (you are saying yes to the change shown)'],
   ], note: 'Changes need a pull request, no force pushes, no deletion, and no bypass actors (it covers you and the cloud agents). A repo admin can still edit or disable the ruleset. Uses your own gh sign-in; you must be a repo admin.' },
-  doctor: { desc: 'Check your own machine when subagents run there (self-hosted provider only).', usages: [['doctor']], note: 'Changes nothing. Run `cloudy-cloud setup --provider self-hosted` to choose that provider.' },
+  doctor: { desc: 'Check that everything cloud agents need is set up and working.', usages: [['doctor']], note: 'Changes nothing. Checks your tools, keys and provider like `cloudy-cloud setup --check-only`; with the self-hosted provider it checks your own machine.' },
   dashboard: { desc: 'Open a read-only web page about your cloud machines.', usages: [['dashboard', '[--demo]', '[--port N]', '[--no-open]'], ['dashboard', '--prune']], rows: [
     ['--demo', 'Show made-up machines instead of yours'],
     ['--port N', 'Listen on port N (default: 4477)'],
