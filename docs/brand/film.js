@@ -70,7 +70,7 @@ function draw(c, w, h, t) {
   const line = (str, y, px, from, to, weight) => { const a = during(t, from, to); text(str, w / 2, h * y + (1 - ease(t, from, from + .7)) * 18 * U, px * U, a, weight); };
   const pill = (x, y, W, H, a) => { c.globalAlpha = a; c.fillStyle = 'rgba(16,17,52,.88)'; c.beginPath(); c.roundRect(x - W / 2, y - H / 2, W, H, H / 2.6); c.fill(); c.strokeStyle = 'rgba(255,255,255,.16)'; c.lineWidth = 1.5 * U; c.stroke(); c.globalAlpha = 1; };
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  const big = phone ? 128 : 150, mid = phone ? 74 : 84, mono = phone ? 34 : 38, sky = phone ? .25 : .24;
+  const big = phone ? 128 : 150, mid = phone ? 64 : 84, mono = phone ? 34 : 38, sky = phone ? .25 : .24;
   line(FILM.title, sky, big, .15, 2.9); line(FILM.promise, sky + (phone ? .062 : .125), mid * .72, .9, 2.9, '500');
 
   const ask = during(t, 3.3, 7.3);
