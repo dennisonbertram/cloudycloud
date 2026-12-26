@@ -1134,7 +1134,7 @@ capture_token() {
 # create_ibk: signs in to Instabox in the browser when needed and prints a new API key (never on the screen: callers capture it).
 create_ibk() (
   ibx_signin || exit 1
-  out=$(ibx_npx keys create --name cloudycloud --json \
+  out=$(ibx_npx keys create --name cloudy-cloud --json \
     --scope machines:read,machines:write,machines:delete,images:read,images:write,images:delete 2>/dev/null) || exit 1
   key=$(printf '%s' "$out" | grep -oE 'ibk_[A-Za-z0-9_-]+' | head -n 1)
   valid_ibk "$key" || exit 1

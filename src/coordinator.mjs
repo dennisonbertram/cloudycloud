@@ -594,7 +594,7 @@ async function saveNew(c, sbx) {
   // pending record carries PENDING_CLEAN_KEY only when this check passed: a record without it is not trusted.
   await sbx.commands.run('c="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"; rm -f "$c" && [ ! -e "$c" ]', { timeoutMs: 30_000 });
   c.progress('Saving the image snapshot. This can take 10 to 20 minutes.');
-  const snap = await c.provider.snapshot(sbx, { name: `cloudy-cloud-coordinator-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`, description: 'cloudycloud coordinator image' });
+  const snap = await c.provider.snapshot(sbx, { name: `cloudy-cloud-coordinator-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}`, description: 'cloudy-cloud coordinator image' });
   // The pending record goes in even for an instantly-ready snapshot: it is what finishSave checks
   // before writing the image key (an image --forget during the save must stop the write), and
   // PENDING_CLEAN names exactly this snapshot — a mark for another id is never trusted.

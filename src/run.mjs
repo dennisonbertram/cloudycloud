@@ -420,7 +420,7 @@ export async function main(argv = process.argv.slice(2)) {
         else if (arg === '--help' || arg === '-h') { process.stdout.write(`${resumeUsage}\n`); return 0; }
         else if (arg === '--timeout') {
           const value = argv[++i];
-          if (!value || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > MAX_TIMEOUT_SECONDS) throw new Error(`--timeout must be from 1 to ${MAX_TIMEOUT_SECONDS} seconds`);
+          if (!value || !/^\d+$/.test(value) || Number(value) < 1 || Number(value) > MAX_TIMEOUT_SECONDS) { id = undefined; throw new Error(`--timeout must be from 1 to ${MAX_TIMEOUT_SECONDS} seconds`); }
           timeout = Number(value);
         } else if (arg.startsWith('-')) { id = undefined; throw new Error(`unknown option ${arg}`); }
         else if (!id) id = arg;

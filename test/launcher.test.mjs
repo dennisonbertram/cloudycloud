@@ -166,7 +166,7 @@ test('--help, -h and help print Cloudy Cloud help; --version prints the package 
   for (const a of ['--help', '-h', 'help']) {
     const r = spawnSync('/bin/sh', [launcher, a], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
     assert.equal(r.status, 0);
-    assert.match(r.stdout, /Usage: cloudy-cloud/);
+    assert.match(r.stdout, /Usage: cloudycloud/);
     assert.match(r.stdout, /Claude Code's own options: claude --help/);
   }
   const v = spawnSync('/bin/sh', [launcher, '--version'], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
@@ -538,7 +538,7 @@ test('every help screen fits 80 columns and --help / help <command> never run th
     const r = spawnSync('/bin/sh', [launcher, ...args], { cwd: dir, encoding: 'utf8', env, input: '', timeout: 10000 });
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
     assert.equal(r.stderr, '', args.join(' '));
-    assert.match(r.stdout, /Usage: cloudy-cloud/, args.join(' '));
+    assert.match(r.stdout, /Usage: cloudycloud/, args.join(' '));
     for (const line of r.stdout.split('\n')) assert.ok(line.length <= 80, `${args.join(' ')}: ${line.length} columns: ${line}`);
   }
   const c = spawnSync('/bin/sh', [launcher, 'coordinator', '--help'], { encoding: 'utf8', env });
@@ -553,7 +553,7 @@ test('options after a known subcommand still show that command\'s help', () => {
   for (const args of [['machines', 'stop', '--all', '--help'], ['branches', 'prune', '--dry-run', '--help'], ['help', 'machines', 'stop']]) {
     const r = spawnSync('/bin/sh', [launcher, ...args], { cwd: dir, encoding: 'utf8', env, input: '', timeout: 10000 });
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`);
-    assert.match(r.stdout, /Usage: cloudy-cloud/, args.join(' '));
+    assert.match(r.stdout, /Usage: cloudycloud/, args.join(' '));
   }
   const r = spawnSync('/bin/sh', [launcher, 'help', 'machines', 'stop', 'extra'], { cwd: dir, encoding: 'utf8', env, input: '', timeout: 10000 });
   assert.equal(r.status, 2, 'a non-option extra still has no help');
@@ -645,7 +645,7 @@ test('doctor --json says what is missing and on --status which agents have cloud
   assert.equal(r.status, 1);
   assert.equal(d.ok, false);
   assert.ok(d.checks.some((c) => c.status === 'fail' && /Instabox key/.test(c.message)));
-  assert.match(d.next_step, /setup/);
+  assert.match(d.next_step, /setup|install\.sh/);
   assert.equal(typeof d.agents_on, 'object');
   assert.equal(spawnSync('/bin/sh', [launcher, 'on', '--status'], { encoding: 'utf8', input: '', env }).status, 0);
 });

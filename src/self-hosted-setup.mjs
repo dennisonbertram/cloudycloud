@@ -340,7 +340,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (cmd === 'doctor' && (args.length > 1 || (args[0] && args[0] !== '--json'))) { process.stderr.write(`cloudycloud doctor: unknown option ${args.find((a) => a !== '--json') ?? '--json'}\nNext step: cloudycloud doctor --help\n`); process.exit(2); }
   if (args[0] === '--json') {
     const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'doctor'], { encoding: 'utf8', env: { ...process.env, TERM: 'dumb' } });
-    process.stdout.write(`${JSON.stringify({ ok: r.status === 0, ...doctorReport(r.stdout), agents_on: onStates() })}\n`);
+    process.stdout.write(`${JSON.stringify({ ok: r.status === 0, ...doctorReport(r.stdout), ...(r.stderr.trim() && r.status !== 0 && { error: r.stderr.trim().split('\n').find((l) => /Error|cloudy/.test(l)) ?? r.stderr.trim().split('\n')[0] }), agents_on: onStates() })}\n`);
     process.exitCode = r.status ?? 1;
   } else process.exitCode = await (cmd === 'setup' ? runSetup() : runDoctor());
 }

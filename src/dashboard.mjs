@@ -533,7 +533,7 @@ export async function main(argv = process.argv.slice(2)) {
   const demo = argv.includes('--demo');
   const pi = argv.indexOf('--port');
   const port = pi >= 0 ? Number(argv[pi + 1]) : DEFAULT_PORT;
-  if (pi >= 0 && !(port >= 0 && port < 65536)) { console.error('cloudycloud dashboard: --port needs a number from 0 to 65535'); process.exit(2); }
+  if (pi >= 0 && !(Number.isInteger(port) && port >= 0 && port < 65536)) { console.error('cloudycloud dashboard: --port needs a number from 0 to 65535'); process.exit(2); }
   const env = loadEnv();
   const token = randomBytes(18).toString('base64url');
   // one provider and one reader per process; consented MCP token values are read at each use, so values added later are covered

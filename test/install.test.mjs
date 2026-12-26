@@ -1973,7 +1973,7 @@ test('pty: setup creates the Instabox key after a sign-in, without showing it, a
   assert.ok(!r.text.includes(KEY), 'the key is on the screen');
   assert.ok(readFileSync(g.cfg, 'utf8').includes(`INSTABOX_API_KEY=${KEY}\n`));
   assert.match(readFileSync(join(g.cl, 'npx-argv'), 'utf8'), /keys create --name cloudy-cloud/);
-  assert.match(readFileSync(join(g.cl, 'argv'), 'utf8'), /^mcp add --scope user cloud -- .*bin\/cloudycloud mcp-server$/m);
+  assert.match(readFileSync(join(g.cl, 'argv'), 'utf8'), /^mcp add --scope user cloud -- .*bin\/cloudy-cloud mcp-server$/m);
   assert.ok(JSON.parse(readFileSync(join(g.tdir, '.claude/settings.json'), 'utf8')).permissions.allow.includes('mcp__cloud__cloud_agent'));
   assert.match(r.text.slice(r.text.lastIndexOf('Next')), /^[^\n]*\n[^\n]*\n[^\n]*  claude\b/);
 });

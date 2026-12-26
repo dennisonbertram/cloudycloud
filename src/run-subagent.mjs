@@ -1209,7 +1209,7 @@ function autofix(a, ctx, t) {
   const hand = `${fixByHand}, or send cloud_agent_message to agent ${a.id} asking it to run \`gh auth status\` and report.`;
   const done = (text, st) => ({ text: safe(`${text}${lastPush ? `\n${lastPush}` : ''}${ignored ? `\n${ignored} comment${ignored === 1 ? '' : 's'} from people without write access ${ignored === 1 ? 'was' : 'were'} ignored.` : ''}`), ...(latestCheckpointSha && { checkpointSha: latestCheckpointSha }), ...latestDisposition, af: { state: 'stopped', ...(a.prUrl && { pr: a.prUrl }), ...st } });
   const stop = (why) => /Resource not accessible by (personal access token|integration)/i.test(why)
-    ? done(`Autofix stopped: ${why} The GitHub token (Instabox secret GH_TOKEN) lacks a permission. At https://github.com/settings/personal-access-tokens open the cloudycloud token and set Pull requests to read and write and Actions and Commit statuses to read, then save; the token value does not change.\nNext step: ${fixByHand}.`)
+    ? done(`Autofix stopped: ${why} The GitHub token (Instabox secret GH_TOKEN) lacks a permission. At https://github.com/settings/personal-access-tokens open the cloudy-cloud token and set Pull requests to read and write and Actions and Commit statuses to read, then save; the token value does not change.\nNext step: ${fixByHand}.`)
     : done(`Autofix stopped: ${why}\nNext step: ${hand}`);
   const bail = (result) => { throw Object.assign(new Error('autofix ends'), { result }); };
   const exec = async (cmd, ms = GH_MS) => {
@@ -1576,7 +1576,7 @@ async function work(a, message, first, ctx, t) {
   // A failed turn fails the agent only when it cannot be resumed: its sandbox is gone, or the first turn never announced a session id.
   const fresh = first || onReplacement(a, t);
   const dead = r.capped ? false : fresh ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
-  const limit = r.error && !dead && !r.capped ? accountLimit(r.text) : undefined;
+  const limit = r.error && !dead && !r.capped && !r.pushOnly ? accountLimit(r.text) : undefined;
   if (limit) r = { ...r, usageLimit: true };
   if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(limit ? 'usage_limit' : dead ? 'agent_failed' : fresh ? 'turn_failed_open' : 'worker_error', { ...limit, id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };

@@ -216,7 +216,7 @@ export function createProvider(env = process.env, deps = {}) {
 
     // Coordinator image: `docker commit` of the sandbox. It keeps the Claude login under /home/worker/.claude; /run/secrets is a
     // tmpfs mount, so the env file (and any token in it) is not part of the image. The container is paused for a consistent copy.
-    async snapshot(sb, { name, description = 'cloudycloud coordinator image' } = {}) {
+    async snapshot(sb, { name, description = 'cloudy-cloud coordinator image' } = {}) {
       if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(String(name))) throw new Error(`invalid snapshot name "${name}"`);
       const id = COORD + name;
       await docker(['commit', '--pause=true', '-m', description, '--change', `LABEL ${PREFIX}snapshot=${name}`, sb.id, id]);
