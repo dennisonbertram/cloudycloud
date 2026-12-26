@@ -47,8 +47,8 @@ const cmds = {
     ['--no-attach', 'Start the coordinator without attaching'],
     ['--json', 'Print the start result as JSON'],
   ], note: 'The repo is the origin URL and the machine clones from GitHub, so local commits and uncommitted edits are flagged first — on a terminal you confirm, off one the command refuses and names the push command. A running coordinator of the same name whose repo and branch match is reattached to instead of restarted.' },
-  on: { desc: 'Turn on cloud agents in every Claude Code session, so plain `claude` can use them.', usages: [['on']], note: 'Adds the MCP server `cloud` and permission for its tools to your Claude Code user settings. The built-in Agent tool stays available. Restart open sessions afterwards. Undo: cloudy-cloud off' },
-  off: { desc: 'Turn off cloud agents in ordinary Claude Code sessions.', usages: [['off']], note: 'Removes only what `cloudy-cloud on` added. Your keys stay saved, and `cloudy-cloud` still starts a session with cloud agents.' },
+  on: { desc: 'Turn on cloud agents in every session of your coding agents, so plain `claude`, `codex`, `opencode`, `pi` and `omp` can use them.', usages: [['on', '[claude] [codex] [opencode] [pi] [omp]']], note: 'With no name it covers every one of these agents that is installed. It adds the MCP server `cloud` to the agent\'s own user settings and lets the agent use its tools without asking. The agent\'s built-in subagents stay available. Restart open sessions afterwards. Undo: cloudy-cloud off' },
+  off: { desc: 'Turn off cloud agents in ordinary sessions of your coding agents.', usages: [['off', '[claude] [codex] [opencode] [pi] [omp]']], note: 'With no name it covers every agent that is installed. Removes only what `cloudy-cloud on` added. Your keys stay saved, and `cloudy-cloud` still starts a session with cloud agents. OMP also reads the MCP servers of Claude Code, Codex and opencode, so turn those off too if OMP should not have cloud agents.' },
   ls: { desc: 'List your Cloudy Cloud machines (short for `machines ls`).', usages: [['ls', '[--json]']] },
   setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider instabox|self-hosted|microsandbox|boat|e2b']], rows: [
     ['--more', 'Add coordinators, usage alerts and other model keys'],
@@ -256,6 +256,7 @@ const hosts = {
   codex: 'starts the Codex CLI with the cloud_agent tools. Its own help: cloudy-cloud codex --help',
   opencode: 'starts opencode with the cloud_agent tools. Its own help: cloudy-cloud opencode --help',
   pi: 'starts pi as the main session with the cloud_agent tools. Its own help: cloudy-cloud pi --help',
+  omp: 'starts OMP (oh-my-pi) as the main session with the cloud_agent tools. Its own help: cloudy-cloud omp --help',
   'free-pi': 'starts free-pi as the main session with the cloud_agent tools. Its own help: cloudy-cloud free-pi --help',
 };
 

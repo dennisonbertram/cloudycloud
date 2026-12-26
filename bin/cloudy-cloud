@@ -130,7 +130,7 @@ if [ "${1:-}" = ls ]; then
   exec node "$root/src/machines.mjs" "$@"
 fi
 
-# `cloudy-cloud on|off` adds the cloud_agent tools to every ordinary Claude Code session, or removes them.
+# `cloudy-cloud on|off` [AGENT ...] adds the cloud_agent tools to every ordinary session of your coding agents, or removes them.
 if [ "${1:-}" = on ] || [ "${1:-}" = off ]; then
   exec node "$root/src/always-on.mjs" "$@"
 fi
@@ -146,8 +146,8 @@ update_notice() {
   if [ -t 1 ] && [ -t 2 ] && [ -z "${CI:-}" ] && [ "${CLOUDY_CLOUD_NO_UPDATE_CHECK:-}" != 1 ]; then node "$root/src/update-check.mjs" || true; fi
 }
 
-# `cloudy-cloud pi|free-pi [args]` starts pi or free-pi as the main session with the cloud_agent tools.
-if [ "${1:-}" = pi ] || [ "${1:-}" = free-pi ]; then
+# `cloudy-cloud pi|omp|free-pi [args]` starts pi, OMP or free-pi as the main session with the cloud_agent tools.
+if [ "${1:-}" = pi ] || [ "${1:-}" = omp ] || [ "${1:-}" = free-pi ]; then
   update_notice
   exec node "$root/src/host-pi.mjs" "$@"
 fi
@@ -204,10 +204,11 @@ Cloudy Cloud: give every subagent of your coding agent its own cloud machine.
 Usage: cloudy-cloud [command] [options]  (alias: cloudycloud)
 
   (no command)            Start a Claude Code session
-  on | off                Cloud agents in every Claude Code session, or not
+  on | off [AGENT ...]    Cloud agents in every session of your coding agents
   codex [args]            Start the Codex CLI with the cloud_agent tools
   opencode [args]         Start opencode with the cloud_agent tools
   pi [args]               Start pi as the main session (with cloud_agent)
+  omp [args]              Start OMP (oh-my-pi) as the main session
   free-pi [args]          Start free-pi as the main session (with cloud_agent)
   setup [--more] [--check-only]  Check tools and save keys
   setup --default-profile NAME  Choose the default worker profile

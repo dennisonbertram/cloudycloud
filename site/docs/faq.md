@@ -10,11 +10,11 @@ Short answers about what Cloudy Cloud does, what it needs, what it keeps and how
 
 ### What is a subagent?
 
-When your coding agent (Claude Code, Codex, opencode, pi or free-pi) hands a piece of work to a helper agent, that helper is a subagent. Cloudy Cloud runs each helper on its own cloud machine instead of on your laptop.
+When your coding agent (Claude Code, Codex, opencode, pi, OMP or free-pi) hands a piece of work to a helper agent, that helper is a subagent. Cloudy Cloud runs each helper on its own cloud machine instead of on your laptop.
 
 ### How do I start Cloudy Cloud?
 
-Run `cloudycloud` instead of `claude`, from inside a git repo with a GitHub remote. It starts a normal Claude Code session in which every subagent runs on its own cloud machine. To use another main session, run `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. `cloudy-cloud` is the same command; if you skipped the global install, use `npx cloudycloud`. Set it up first with `npx -y cloudycloud setup`.
+Run `cloudycloud` instead of `claude`, from inside a git repo with a GitHub remote. It starts a normal Claude Code session in which every subagent runs on its own cloud machine. To use another main session, run `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi`, `cloudycloud omp` or `cloudycloud free-pi`. `cloudy-cloud` is the same command; if you skipped the global install, use `npx cloudycloud`. Set it up first with `npx -y cloudycloud setup`.
 
 ### What do I need?
 
@@ -42,7 +42,7 @@ Your GitHub token never reaches the cloud machine. Subagents run with permission
 
 ### Does it change plain `claude`?
 
-Only if you turn it on. `cloudycloud on` (setup offers it) adds the cloud agent tools and permission to use them to your Claude Code settings, and `cloudycloud off` removes them. Launching `cloudycloud` does not change ordinary `claude` sessions.
+Only if you turn it on. `cloudycloud on` (setup offers it) adds the cloud agent tools and permission to use them to the settings of Claude Code, Codex, opencode, pi and OMP, whichever you have, and `cloudycloud off` removes them. Launching `cloudycloud` does not change ordinary `claude` sessions.
 
 ### What does it cost?
 

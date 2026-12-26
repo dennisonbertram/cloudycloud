@@ -1,12 +1,14 @@
-// `cloudy-cloud pi [pi args]` and `cloudy-cloud free-pi [free-pi-cli args]`: start pi or free-pi as the main session with the
+// `cloudy-cloud pi|omp|free-pi [args]`: start pi, OMP or free-pi as the main session with the
 // cloud_agent tools. pi gets them from a per-session extension that registers `node src/server.mjs` as an MCP server over stdio
 // (the handlers do not run inside pi). free-pi-cli takes no extension flag, so the same server is registered in its own mcp.json
 // (~/.free-pi/agent) under the name cloudy-cloud, which leaves a user's own `cloud` server alone.
+// OMP has no per-session MCP option either, so starting it does what `cloudy-cloud on omp` does.
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agentOn } from './always-on.mjs';
 import { defaultWorkerNote, loadEnv } from './config.mjs';
 import { PI_VERSION } from './profiles.mjs';
 import { resolveMsbBin } from './providers/microsandbox.mjs';
@@ -35,6 +37,7 @@ export function hostPlan(agent, { root, env, args, note = '', onPath: has = onPa
     const pre = ['-e', `${root}/src/host-pi-extension.mjs`, '--append-system-prompt', note ? `${HOST_PROMPT} ${note.replace(/\n/g, ' ')}` : HOST_PROMPT, ...args];
     return { run: has('pi', env) ? { cmd: 'pi', args: pre } : { cmd: 'npx', args: ['--yes', `@earendil-works/pi-coding-agent@${PI_VERSION}`, ...pre] } };
   }
+  if (agent === 'omp') return { on: true, run: { cmd: 'omp', args: ['--append-system-prompt', note ? `${HOST_PROMPT} ${note.replace(/\n/g, ' ')}` : HOST_PROMPT, ...args] } };
   const bin = has('free-pi-cli', env) ? { cmd: 'free-pi-cli', pre: [] } : { cmd: 'npx', pre: ['--yes', `free-pi-cli@${FREE_PI_VERSION}`] };
   // free-pi-cli has no prompt flag; the server's `description` is shown in its system prompt, so the profile hint goes there.
   const description = `Cloudy Cloud: start coding agents on their own cloud machines. Start with cloud_agent, get results with cloud_agent_wait, stop with cloud_agent_stop.${note ? ` ${note.replace(/\n/g, ' ')}` : ''}`;
@@ -60,20 +63,28 @@ export function registerFreePi(file, name, entry) {
 
 function main(agent, args) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-  if (!['pi', 'free-pi'].includes(agent)) { console.error('usage: cloudy-cloud pi|free-pi [args]'); return 2; }
+  if (!['pi', 'omp', 'free-pi'].includes(agent)) { console.error('usage: cloudy-cloud pi|omp|free-pi [args]'); return 2; }
+  const start = ({ cmd, args: a }) => {
+    const r = spawnSync(cmd, a, { stdio: 'inherit', env: { ...process.env, CLOUDY_CLOUD_BIN: join(root, 'bin/cloudy-cloud') } });
+    if (r.error) { console.error(`Could not start ${cmd}: ${r.error.message}`); return 1; }
+    return r.status ?? 1;
+  };
+  // Help and version start no session, so they need no setup and change no settings.
+  if (args.length === 1 && ['-h', '--help', '-v', '--version'].includes(args[0])) return start(hostPlan(agent, { root, env: process.env, args }).run);
   const env = loadEnv();
   const missing = missingSetup(env);
   if (missing) { console.error(`cloudy-cloud is not set up yet: no ${missing} in ${process.env.CLOUDY_CLOUD_CONFIG || '~/.config/cloudy-cloud/env'}\n  Next step: run cloudy-cloud setup`); return 1; }
   const note = defaultWorkerNote(env);
   if (note) console.error(`  ! ${note.replace(/\n/g, '\n    ')}`);
   const plan = hostPlan(agent, { root, env: process.env, args, note });
+  if (plan.on) {
+    try { if (agentOn(agent, root, process.env)) console.error(`  Cloud agents are now on in every OMP session. Undo: cloudycloud off ${agent}`); } catch (e) { console.error(`cloudy-cloud ${agent}: ${e.message}`); return 1; }
+  }
   if (plan.register) {
     const r = registerFreePi(freePiFile(), plan.register.name, plan.register.entry);
     if (r.error) { console.error(r.error); return 1; }
   }
-  const r = spawnSync(plan.run.cmd, plan.run.args, { stdio: 'inherit', env: { ...process.env, CLOUDY_CLOUD_BIN: join(root, 'bin/cloudy-cloud') } });
-  if (r.error) { console.error(`Could not start ${plan.run.cmd}: ${r.error.message}`); return 1; }
-  return r.status ?? 1;
+  return start(plan.run);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv[2], process.argv.slice(3)));

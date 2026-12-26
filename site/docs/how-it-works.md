@@ -6,11 +6,11 @@ Source: https://cloudycloud.tech/docs/how-it-works.html
 
 The `cloudycloud` command starts your coding agent with its built-in subagents turned off. Every subagent runs on its own cloud machine and pushes its work to a branch on GitHub.
 
-The built-in host commands cover Claude Code, Codex, opencode, pi and free-pi; other MCP clients can use the standalone server. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. Live verification differs by client and worker; see [the status table](https://cloudycloud.tech/docs/models.html#verified).
+The built-in host commands cover Claude Code, Codex, opencode, pi, OMP and free-pi; other MCP clients can use the standalone server. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. Live verification differs by client and worker; see [the status table](https://cloudycloud.tech/docs/models.html#verified).
 
 ## One subagent, start to finish
 
-1. **You start Cloudy Cloud in a git repo.** The built-in host commands launch Claude Code, Codex, opencode, pi or free-pi with Cloudy Cloud's MCP tools. Another MCP client can connect to `cloudycloud mcp-server --repo PATH`. The repository is bound when that server starts; a call's `workspace` can select a directory only inside that repository. A named server session uses `--session NAME` to let separate MCP connections reconnect to the same local worker owner.
+1. **You start Cloudy Cloud in a git repo.** The built-in host commands launch Claude Code, Codex, opencode, pi, OMP or free-pi with Cloudy Cloud's MCP tools. Another MCP client can connect to `cloudycloud mcp-server --repo PATH`. The repository is bound when that server starts; a call's `workspace` can select a directory only inside that repository. A named server session uses `--session NAME` to let separate MCP connections reconnect to the same local worker owner.
 2. **The main session calls `cloud_agent`** (Claude Code, Codex, opencode or pi, whichever you started) with a prompt and a short description. The call returns at once while the machine starts.
 3. **A snapshot of your repo is made.** It holds the committed files plus your uncommitted edits to tracked files. It is made without touching your working tree or index.
 4. **A provider is selected** from the configured provider order. The first provider eligible for the request is tried. If creation fails in a recoverable way, Cloudy Cloud may try the next eligible provider; it does not start a second worker after a machine has been returned. Ambiguous creation results are reconciled before proceeding.

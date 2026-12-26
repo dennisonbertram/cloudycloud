@@ -164,7 +164,7 @@ Your GitHub token never reaches the cloud machine. Subagents run with permission
 
 ### Does it change plain `claude`?
 
-Only if you turn it on. `cloudycloud on` (setup offers it) adds the cloud agent tools and permission to use them to your Claude Code settings, and `cloudycloud off` removes them. Launching `cloudycloud` does not change ordinary `claude` sessions.
+Only if you turn it on. `cloudycloud on` (setup offers it) adds the cloud agent tools and permission to use them to the settings of Claude Code, Codex, opencode, pi and OMP, whichever you have, and `cloudycloud off` removes them. Launching `cloudycloud` does not change ordinary `claude` sessions.
 
 ### Is there a hosted version?
 

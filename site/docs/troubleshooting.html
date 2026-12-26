@@ -77,7 +77,7 @@
 <p class="lede">Find the message you see, what causes it, and the command that fixes it. The security and FAQ sections follow.</p>
 
 <h2 id="troubleshooting">Troubleshooting</h2>
-<p>This page applies to every main session (Claude Code, Codex, opencode, pi, free-pi) and every worker agent (Claude Code, pi, oh-my-pi, Codex, opencode). Entries that apply to one agent say so.</p>
+<p>This page applies to every main session (Claude Code, Codex, opencode, pi, OMP, free-pi) and every worker agent (Claude Code, pi, oh-my-pi, Codex, opencode). Entries that apply to one agent say so.</p>
 
 <h3 id="not-set-up">"cloudycloud is not set up yet"</h3>
 <p>A key is missing from <code>~/.config/cloudy-cloud/env</code>. In a terminal, <code>cloudycloud</code> asks <code>Run setup now? [Y/n]</code>. Without a terminal it exits with status 1. Run setup yourself:</p>
@@ -199,7 +199,7 @@ npx instabox@latest rm &lt;name&gt;</code></pre>
 <li><code>free-pi</code> stops at its first-run consent prompt: <code>free-pi-cli</code> asks for consent the first time it runs, and that needs an interactive terminal. Start it once yourself in a terminal, answer the prompt, then use <code>cloudycloud free-pi</code>.</li>
 </ul>
 <h3 id="what-runs-where">What runs where</h3>
-<p>Your main session (Claude Code, Codex, opencode, pi or free-pi) and the <code>cloudycloud</code> tool server run on your machine. Each subagent runs its agent (<code>claude -p</code> by default, or pi, omp, Codex or opencode for a profile) on its own Instabox machine, on a snapshot of your repo's tracked files. Subagents run with permission checks off, so protect your main branch with a GitHub ruleset that blocks direct pushes. The GitHub token can push to any branch it reaches.</p>
+<p>Your main session (Claude Code, Codex, opencode, pi, OMP or free-pi) and the <code>cloudycloud</code> tool server run on your machine. Each subagent runs its agent (<code>claude -p</code> by default, or pi, omp, Codex or opencode for a profile) on its own Instabox machine, on a snapshot of your repo's tracked files. Subagents run with permission checks off, so protect your main branch with a GitHub ruleset that blocks direct pushes. The GitHub token can push to any branch it reaches.</p>
 
 <h3 id="credentials">Which credentials reach the cloud machine</h3>
 <ul>

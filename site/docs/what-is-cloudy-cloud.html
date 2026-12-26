@@ -75,7 +75,7 @@
     <article>
 <h1>What is Cloudy Cloud?</h1>
 <p class="lede">Cloudy Cloud is open-source software (MIT license, install with npx cloudycloud setup) that gives every subagent of your coding agent its own cloud machine, a copy of your repo, and its own branch.</p>
-<p>Built-in launchers support Claude Code, Codex, opencode, pi and free-pi as the main session; other MCP clients can connect to the standalone server. Workers support Claude Code, pi, oh-my-pi, Codex and opencode. The <code>cloudycloud</code> launcher starts Claude Code, and Claude Code is the initial worker profile default; free-pi can only be a main session.</p>
+<p>Built-in launchers support Claude Code, Codex, opencode, pi, OMP and free-pi as the main session; other MCP clients can connect to the standalone server. Workers support Claude Code, pi, oh-my-pi, Codex and opencode. The <code>cloudycloud</code> launcher starts Claude Code, and Claude Code is the initial worker profile default; free-pi can only be a main session.</p>
 
 <h2 id="what-is-it">What is Cloudy Cloud?</h2>
 <p>Cloudy Cloud provides built-in launchers for several coding agents and a standalone MCP server for other MCP clients. When your session hands work to a subagent, Cloudy Cloud creates a machine on an eligible configured provider, uploads a snapshot of your repo, runs the selected worker profile (Claude Code by default), and pushes the result to a branch named <code>cloudy-cloud/&lt;id&gt;</code> on your GitHub repo.</p>
@@ -91,7 +91,7 @@
 </ul>
 
 <h2 id="who-for">Who is it for?</h2>
-<p>It is for people who use a coding agent (Claude Code, Codex, opencode, pi or free-pi) and want subagents to run on cloud machines instead of on their own computer. You need a GitHub repo you can push to, because each subagent pushes its work there.</p>
+<p>It is for people who use a coding agent (Claude Code, Codex, opencode, pi, OMP or free-pi) and want subagents to run on cloud machines instead of on their own computer. You need a GitHub repo you can push to, because each subagent pushes its work there.</p>
 <p>For a long job that must keep going with your laptop closed, use a <a href="fleets.html">cloud coordinator</a>, which runs on its own machine.</p>
 
 <h2 id="what-you-need">What do I need?</h2>
@@ -107,7 +107,7 @@
 <p>Cloudy Cloud is open source under the MIT license, and the tool itself has no price in this repo. You pay your own providers: your Instabox plan, your Claude subscription or API usage, and any other provider (OpenAI, open-model hosts) you use. The free Instabox plan is too small for more than a few subagents at once.</p>
 
 <h2 id="start">How do I start it?</h2>
-<p>In a terminal, inside a git repo with a GitHub remote, run the command for your agent where you would run that agent: <code>cloudycloud</code> for Claude Code, <code>cloudycloud codex</code>, <code>cloudycloud opencode</code>, <code>cloudycloud pi</code> or <code>cloudycloud free-pi</code>. Other MCP clients can use <code>cloudycloud mcp-server --repo PATH</code>. A worker runs on its own cloud machine and pushes its work to a branch on GitHub. <code>cloudy-cloud</code> is the same command, and <code>npx cloudycloud</code> works without a global install.</p>
+<p>In a terminal, inside a git repo with a GitHub remote, run the command for your agent where you would run that agent: <code>cloudycloud</code> for Claude Code, <code>cloudycloud codex</code>, <code>cloudycloud opencode</code>, <code>cloudycloud pi</code>, <code>cloudycloud omp</code> or <code>cloudycloud free-pi</code>. Other MCP clients can use <code>cloudycloud mcp-server --repo PATH</code>. A worker runs on its own cloud machine and pushes its work to a branch on GitHub. <code>cloudy-cloud</code> is the same command, and <code>npx cloudycloud</code> works without a global install.</p>
 
 <h2 id="install">How do I install it?</h2>
 <p>Run this once in a terminal:</p>

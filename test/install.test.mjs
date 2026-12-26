@@ -203,6 +203,7 @@ echo "$@" >> "${dir}/argv"
 case "$1" in
   auth) echo '{"email":"me@example.com"}'; exit 0 ;;
   setup-token) [ -f "${dir}/setup-out" ] && cat "${dir}/setup-out"; exit 0 ;;
+  mcp) [ "$2" != add ] || printf '{"mcpServers":{"cloud":{"command":"%s","args":["mcp-server"]}}}' "$7" > "$HOME/.claude.json"; exit 0 ;;
 esac
 echo "$CLAUDE_CODE_OAUTH_TOKEN" >> "${dir}/seen"
 [ -f "${dir}/sleep" ] && sleep 5
@@ -344,7 +345,9 @@ function rig({ saved = '', claudeExtra = {}, githubState = 'yes', alwaysOn = tru
   writeFileSync(join(cl, 'curl'), `#!/bin/sh\ncat >/dev/null\ncase "$*" in\n *"-w"*) printf 200 ;;\n *secrets*) if [ -f "${cl}/claude-secret" ]; then echo '[${gh}${gh && ','}${claudeSecret}]'; else echo '[${gh}]'; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
   writeFileSync(join(cl, 'npm'), '#!/bin/sh\n[ "$1" = prefix ] && echo /nowhere\nexit 0\n');
   writeFileSync(join(cl, 'npx'), `#!/bin/sh\n${storesClaude(cl)}\nexit 0\n`);
-  writeFileSync(join(cl, 'codex'), '#!/bin/sh\nexit 0\n'); // codex is always on PATH here, so --more offers the OpenAI key
+  // codex is always on PATH here, so --more offers the OpenAI key. It knows a cloud server once its settings file has one.
+  const codexCloud = JSON.stringify({ enabled: true, transport: { command: resolve('bin/cloudy-cloud'), args: ['mcp-server'] } });
+  writeFileSync(join(cl, 'codex'), `#!/bin/sh\n[ "$1 $2" = "mcp get" ] || exit 0\ngrep -q '^.mcp_servers.cloud.$' "$HOME/.codex/config.toml" 2>/dev/null && { echo '${codexCloud}'; exit 0; }\necho "Error: No MCP server named 'cloud' found." >&2\nexit 1\n`);
   writeFileSync(join(cl, 'docker'), '#!/bin/sh\nexit 0\n'); // docker is always on PATH here, so coordinators are offered
   for (const n of ['curl', 'npm', 'npx', 'codex', 'docker']) chmodSync(join(cl, n), 0o755);
   symlinkSync(resolve('bin/cloudy-cloud'), join(cl, 'cloudy-cloud'));
@@ -353,6 +356,8 @@ function rig({ saved = '', claudeExtra = {}, githubState = 'yes', alwaysOn = tru
     writeFileSync(join(tdir, '.claude.json'), JSON.stringify({ mcpServers: { cloud: { command: resolve('bin/cloudy-cloud'), args: ['mcp-server'] } } }));
     mkdirSync(join(tdir, '.claude'), { recursive: true });
     writeFileSync(join(tdir, '.claude/settings.json'), JSON.stringify({ permissions: { allow: ALLOWED } }));
+    mkdirSync(join(tdir, '.codex'));
+    writeFileSync(join(tdir, '.codex/config.toml'), '[mcp_servers.cloud]\n');
   }
   writeFileSync(join(cl, 'gh'), '#!/bin/sh\nexit 1\n'); chmodSync(join(cl, 'gh'), 0o755); // not signed in
   for (const n of ['open', 'xdg-open']) { writeFileSync(join(cl, n), '#!/bin/sh\nexit 0\n'); chmodSync(join(cl, n), 0o755); } // never a real browser
@@ -1959,7 +1964,7 @@ test('pty: setup_e2b saves a pasted key with hidden input and never echoes it', 
 });
 
 // ---- fewer steps: browser sign-in for the key, gh for the token, always on ----
-test('pty: setup creates the Instabox key after a sign-in, without showing it, and turns on every Claude Code session', () => {
+test('pty: setup creates the Instabox key after a sign-in, without showing it, and turns on every session', () => {
   const g = rig({ alwaysOn: false });
   writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\n${storesClaude(g.cl)}\necho "$@" >> "${g.cl}/npx-argv"\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; esac\nexit 0\n`);
   const r = g.run([STEPWISE, ['Sign in and create the key\\?', '\n'], ['Enter, or paste', TOKEN + '\n'], ...tail, ['Turn it on\\?', '\n']]);
@@ -1971,6 +1976,16 @@ test('pty: setup creates the Instabox key after a sign-in, without showing it, a
   assert.match(readFileSync(join(g.cl, 'argv'), 'utf8'), /^mcp add --scope user cloud -- .*bin\/cloudy-cloud mcp-server$/m);
   assert.ok(JSON.parse(readFileSync(join(g.tdir, '.claude/settings.json'), 'utf8')).permissions.allow.includes('mcp__cloud__cloud_agent'));
   assert.match(r.text.slice(r.text.lastIndexOf('Next')), /^[^\n]*\n[^\n]*\n[^\n]*  claude\b/);
+});
+
+test('without Claude, setup turns on only the agents you chose, and free-pi has its own command', () => {
+  const home = tmp(), bin = tmp();
+  for (const c of ['pi', 'omp']) { writeFileSync(join(bin, c), '#!/bin/sh\n'); chmodSync(join(bin, c), 0o755); }
+  const turnOn = (agents) => fn(`yn_yes() { echo "ASK $1"; }; ask() { :; }; AGENTS=${agents}; ALWAYS_ON=0; offer_always_on "${resolve('.')}"; echo "on=$ALWAYS_ON"`, [], { HOME: home, PATH: `${bin}:${process.env.PATH}` }).stdout;
+  assert.equal(turnOn('free-pi'), 'on=0\n');
+  assert.match(turnOn('pi,free-pi'), /^ASK Turn it on\?\n  pi: cloud agents are now on\non=1\n$/);
+  assert.ok(existsSync(join(home, '.pi/agent/mcp.json')) && !existsSync(join(home, '.omp')));
+  assert.equal(turnOn('pi'), 'on=1\n'); // nothing left to ask
 });
 
 test('pty: when no key can be created, setup falls back to pasting one', () => {

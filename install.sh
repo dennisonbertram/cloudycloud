@@ -783,7 +783,7 @@ read_secret() {
 
 stop_empty() { warn "Stopped. Run $(rerun_cmd) again to continue." >&2; exit 1; }
 
-# AGENTS: the agents this setup is for, as a comma list (claude, codex, opencode, pi, free-pi). Saved as CLOUDY_CLOUD_AGENTS.
+# AGENTS: the agents this setup is for, as a comma list (claude, codex, opencode, pi, omp, free-pi). Saved as CLOUDY_CLOUD_AGENTS.
 AGENTS=""
 agents_has() { case ",$AGENTS," in *",$1,"*) return 0 ;; esac; return 1; }
 
@@ -1743,7 +1743,7 @@ choose_provider() {
 # It asks only when none is found, or in setup --more (MORE=1), where Enter keeps the current list (claude when none is saved).
 choose_agents() {
   local a c det="" input tries=0 unknown parts list saved def
-  for a in claude codex opencode pi free-pi; do
+  for a in claude codex opencode pi omp free-pi; do
     c=$a; [ "$a" != free-pi ] || c=free-pi-cli
     ! command -v "$c" >/dev/null || det="${det:+$det,}$a"
   done
@@ -1755,7 +1755,7 @@ choose_agents() {
     def=${AGENTS:-claude}; AGENTS=""
     while [ "$tries" -lt 3 ]; do
       drain_tty
-      ask "Which agents do you run locally?" "Choose from: claude, codex, opencode, pi, free-pi (several, separated by spaces)." "${saved:+Saved: $saved. }Found on this computer: ${det:-none}. Only what these agents need is asked for."
+      ask "Which agents do you run locally?" "Choose from: claude, codex, opencode, pi, omp, free-pi (several, separated by spaces)." "${saved:+Saved: $saved. }Found on this computer: ${det:-none}. Only what these agents need is asked for."
       ask_line "Enter for $def, or type your choice:"
       IFS= read -r input </dev/tty || input=""
       input=${input//,/ }
@@ -1764,11 +1764,11 @@ choose_agents() {
       unknown=""; list=""
       for a in "${parts[@]}"; do
         case $a in
-          claude|codex|opencode|pi|free-pi) case ",$list," in *",$a,"*) ;; *) list="${list:+$list,}$a" ;; esac ;;
+          claude|codex|opencode|pi|omp|free-pi) case ",$list," in *",$a,"*) ;; *) list="${list:+$list,}$a" ;; esac ;;
           *) unknown=$a ;;
         esac
       done
-      if [ -n "$unknown" ]; then bad "Unknown agent \"$unknown\"" "choose from claude, codex, opencode, pi, free-pi"; tries=$((tries + 1)); continue; fi
+      if [ -n "$unknown" ]; then bad "Unknown agent \"$unknown\"" "choose from claude, codex, opencode, pi, omp, free-pi"; tries=$((tries + 1)); continue; fi
       AGENTS=$list; break
     done
     [ -n "$AGENTS" ] || stop_empty
@@ -1843,19 +1843,35 @@ list_hint() {
 
 usage() { echo "usage: install.sh [--more] [--provider instabox|self-hosted|microsandbox|boat|e2b] [--default-profile NAME] [--check-only]" >&2; }
 
-# offer_always_on ROOT: cloud agents in plain `claude` sessions, so nobody has to remember a separate command.
+# offer_always_on ROOT: cloud agents in plain `claude`, `codex`, `opencode`, `pi` and `omp` sessions, so nobody has to remember a separate command.
 ALWAYS_ON=0
 offer_always_on() {
-  agents_has claude || return 0
-  if node "$1/src/always-on.mjs" state; then ALWAYS_ON=1; return 0; fi
-  [ "$EXPRESS" = 1 ] || ask "Use cloud agents in every Claude Code session" "Plain claude then has them, with no separate command to remember." \
-    "This adds one MCP server and permission for its tools to your Claude Code" "settings. Undo it any time with: cloudycloud off"
-  yn_yes "Turn it on?" || return 0
+  local a names="" found
+  # Every installed agent, or only the ones you chose when claude is not among them. free-pi has its own command only.
+  if ! agents_has claude; then
+    for a in ${AGENTS//,/ }; do [ "$a" = free-pi ] || names="$names $a"; done
+    [ -n "$names" ] || return 0
+  fi
   # npm's global folder may not be on PATH yet; the full path of the command is what gets registered.
-  if PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin" node "$1/src/always-on.mjs" on >/dev/null; then ALWAYS_ON=1; ok "Cloud agents are on in every Claude Code session"; fi
+  local PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin"
+  # shellcheck disable=SC2086 # a list of agent names
+  found=$(node "$1/src/always-on.mjs" found $names)
+  [ -n "$found" ] || return 0
+  # shellcheck disable=SC2086
+  if ! node "$1/src/always-on.mjs" state $names; then
+    [ "$EXPRESS" = 1 ] || ask "Use cloud agents in every session of $found" "You then start them as usual, with no separate command to remember." \
+      "This adds one MCP server and permission for its tools to the user settings" "of each. Undo it any time with: cloudycloud off"
+    # shellcheck disable=SC2086
+    if yn_yes "Turn it on?"; then
+      found=$(node "$1/src/always-on.mjs" on $names) || warn "Cloud agents are not on in every agent (see above)" "fix that, then run: cloudycloud on"
+      printf '%s\n' "$found" | sed '/: cloud agents/!d;s/^/  /'
+    fi
+  fi
+  a=${AGENTS%%,*}; ! agents_has claude || a=claude
+  [ "$a" = free-pi ] || ! node "$1/src/always-on.mjs" state "$a" || ALWAYS_ON=1
 }
 # offer_express: a first setup with the defaults needs one yes. Anything already chosen or saved keeps the step-by-step flow.
-offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER
+offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER ROOT
   local n
   [ "$MORE" = 0 ] && command -v claude >/dev/null || return 0
   case ${1:-instabox},${2:-instabox} in instabox,instabox) ;; *) return 0 ;; esac
@@ -1872,7 +1888,7 @@ offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER
     "2. Instabox: sign in with your browser and save a key" \
     "3. Claude: sign in with your browser to make a token for subagents" \
     "4. GitHub: $gh" \
-    "5. Turn on cloud agents in every Claude Code session (undo: cloudycloud off)" \
+    "5. Turn on cloud agents in every session (undo: cloudycloud off) of:" "   $(PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin" node "$3/src/always-on.mjs" found)" \
     "Answer n to choose each step yourself."
   if yn_yes "Do all of this now?"; then EXPRESS=1; fi
 }
@@ -1940,7 +1956,7 @@ main() {
   step 1 Tools
   check_prereqs || exit 1
   ok "git, node, npm and curl are installed"
-  offer_express "$provider_arg" "$saved_provider"
+  offer_express "$provider_arg" "$saved_provider" "$root"
 
   local branch sha log
   log=$(mktemp)
@@ -2072,8 +2088,8 @@ main() {
   offer_always_on "$root"
   box_open Next
   box_text "In a repo with a github.com origin, run:"
-  host=${AGENTS%%,*}; [ "$host" != claude ] || host=""
-  if [ -z "$host" ] && [ "$ALWAYS_ON" = 1 ]; then box_text "  claude" "$C_B$C_ACC"
+  host=${AGENTS%%,*}; ! agents_has claude || host=""
+  if [ "$ALWAYS_ON" = 1 ]; then box_text "  ${host:-claude}" "$C_B$C_ACC"
   else box_text "  cloudy-cloud${host:+ $host}" "$C_B$C_ACC"; fi
   box_text "then type:"
   box_text "  use a cloud agent to run hostname, write it to proof.txt," "$C_ACC"

@@ -1,5 +1,10 @@
 # Development log
 
+## 2026-12-26 — 0.10.0: `cloudycloud on` for Codex, opencode, pi and OMP
+
+- Each agent has an adapter in `src/always-on.mjs`. Codex gets a text block in `config.toml`, because `codex mcp add` cannot set the timeout or the approval; Codex then reads the file, and a refusal puts the old text back. opencode gets a plugin file of our own, because a rewrite of `opencode.jsonc` would lose comments. pi and OMP get an `mcp.json` entry.
+- OMP reads the MCP servers of the other agents too, and has no per-session option, so `cloudycloud omp` registers the server first.
+
 ## 2026-12-25 — 0.10.0: fewer setup steps and an always-on mode
 
 Branch: `feat/easy-start`. Two testers who saw only the public docs and code, plus a new-user walk with an empty home folder, found the sticking points this release fixes.

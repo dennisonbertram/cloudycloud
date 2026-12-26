@@ -1,7 +1,7 @@
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -25,6 +25,26 @@ test('pi host: without pi on PATH it runs the pinned npm package', () => {
   const p = hostPlan('pi', { root, env: {}, args: [], onPath: () => false });
   assert.equal(p.run.cmd, 'npx');
   assert.deepEqual(p.run.args.slice(0, 2), ['--yes', `@earendil-works/pi-coding-agent@${PI_VERSION}`]);
+});
+
+test('omp host: turns the tools on for OMP first, then passes the prompt and the user args', () => {
+  const p = hostPlan('omp', { root, env: {}, args: ['-p', 'hi there'] });
+  assert.equal(p.on, true);
+  assert.deepEqual(p.run, { cmd: 'omp', args: ['--append-system-prompt', HOST_PROMPT, '-p', 'hi there'] });
+});
+
+test('omp --help works before setup and changes no settings', () => {
+  const home = mkdtempSync(join(tmpdir(), 'cc-test-')), bin = join(home, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'omp'), '#!/bin/sh\necho "omp ran: $*"\n'); chmodSync(join(bin, 'omp'), 0o755);
+  const run = (...args) => spawnSync(process.execPath, [resolve('src/host-pi.mjs'), 'omp', ...args], { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, CLOUDY_CLOUD_CONFIG: join(home, 'env') } });
+  const help = run('--help');
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /omp ran: .*--help/);
+  assert.ok(!existsSync(join(home, '.omp')));
+  const session = run('-p', 'hi');
+  assert.equal(session.status, 1);
+  assert.match(session.stderr, /not set up yet[\s\S]*Next step:/);
 });
 
 test('free-pi host: registers a cloudy-cloud entry (not cloud) with direct tools, a long timeout and no secret, then runs it', () => {

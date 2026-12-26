@@ -8,7 +8,7 @@ Find the message you see, what causes it, and the command that fixes it. The sec
 
 ## Troubleshooting
 
-This page applies to every main session (Claude Code, Codex, opencode, pi, free-pi) and every worker agent (Claude Code, pi, oh-my-pi, Codex, opencode). Entries that apply to one agent say so.
+This page applies to every main session (Claude Code, Codex, opencode, pi, OMP, free-pi) and every worker agent (Claude Code, pi, oh-my-pi, Codex, opencode). Entries that apply to one agent say so.
 
 ### "cloudycloud is not set up yet"
 
@@ -167,7 +167,7 @@ See [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html) for what
 
 ### What runs where
 
-Your main session (Claude Code, Codex, opencode, pi or free-pi) and the `cloudycloud` tool server run on your machine. Each subagent runs its agent (`claude -p` by default, or pi, omp, Codex or opencode for a profile) on its own Instabox machine, on a snapshot of your repo's tracked files. Subagents run with permission checks off, so protect your main branch with a GitHub ruleset that blocks direct pushes. The GitHub token can push to any branch it reaches.
+Your main session (Claude Code, Codex, opencode, pi, OMP or free-pi) and the `cloudycloud` tool server run on your machine. Each subagent runs its agent (`claude -p` by default, or pi, omp, Codex or opencode for a profile) on its own Instabox machine, on a snapshot of your repo's tracked files. Subagents run with permission checks off, so protect your main branch with a GitHub ruleset that blocks direct pushes. The GitHub token can push to any branch it reaches.
 
 ### Which credentials reach the cloud machine
 

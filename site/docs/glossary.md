@@ -10,7 +10,7 @@ The terms used in the Cloudy Cloud docs, with one short definition each.
 
 ### Subagent
 
-A helper agent that your main session (Claude Code, Codex, opencode, pi or free-pi) hands a piece of work to. Cloudy Cloud runs each subagent on its own cloud machine instead of on your laptop.
+A helper agent that your main session (Claude Code, Codex, opencode, pi, OMP or free-pi) hands a piece of work to. Cloudy Cloud runs each subagent on its own cloud machine instead of on your laptop.
 
 ### Cloud agent
 
@@ -38,7 +38,7 @@ The coding agent that runs on a worker machine: `claude` (Claude Code), `pi`, `o
 
 ### Main session (host)
 
-The coding agent you talk to, started with `cloudycloud` (Claude Code), `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. It gets the `cloud_agent` tools. It is separate from the harness of the workers it starts.
+The coding agent you talk to, started with `cloudycloud` (Claude Code), `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi`, `cloudycloud omp` or `cloudycloud free-pi`. It gets the `cloud_agent` tools. It is separate from the harness of the workers it starts.
 
 ### MCP sync
 
