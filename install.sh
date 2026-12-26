@@ -1632,7 +1632,7 @@ setup_github_gh() {
   GH_RESULT="OK (GH_TOKEN stored in Instabox)"; ok "GitHub access is stored" "from your gh sign-in"
   case $(env -u GH_TOKEN -u GITHUB_TOKEN gh api -i user 2>/dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:') in
     ''|*workflow*) ;;
-    *) warn "Subagents cannot push changes to .github/workflows with this sign-in" "to allow it, run gh auth refresh -h github.com -s workflow, then $(rerun_cmd) and replace the token" ;;
+    *) warn "Subagents cannot push changes to .github/workflows with this sign-in" "to allow it, run env -u GH_TOKEN -u GITHUB_TOKEN gh auth refresh -h github.com -s workflow, then $(rerun_cmd) and replace the token" ;;
   esac
 }
 setup_github() {

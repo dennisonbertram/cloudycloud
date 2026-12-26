@@ -96,8 +96,9 @@ export function turnOn(root, env) {
   const add = !entry || !works(entry, env); // a working entry the user wrote by hand is kept
   if (add) {
     if (entry && Object.keys(entry.env ?? {}).length) throw new Error(`The "${NAME}" MCP server in Claude Code has its own environment variables, but its command no longer works (${entry.command}), so nothing was changed.\nNext step: save those variables, run claude mcp remove ${NAME} -s user, then run: cloudycloud on`);
+    const start = serverCommand(root, env); // can refuse, so it comes before the old entry is removed
     if (entry) claude(['mcp', 'remove', NAME, '-s', 'user'], env);
-    claude(['mcp', 'add', '--scope', 'user', NAME, '--', ...serverCommand(root, env)], env);
+    claude(['mcp', 'add', '--scope', 'user', NAME, '--', ...start], env);
     const { command, args } = registered(env) ?? {};
     record.registered = { command, args };
     writeJson(recordFile(env), record);
