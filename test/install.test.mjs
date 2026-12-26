@@ -203,6 +203,7 @@ echo "$@" >> "${dir}/argv"
 case "$1" in
   auth) echo '{"email":"me@example.com"}'; exit 0 ;;
   setup-token) [ -f "${dir}/setup-out" ] && cat "${dir}/setup-out"; exit 0 ;;
+  mcp) [ "$2" != add ] || printf '{"mcpServers":{"cloud":{"command":"%s","args":["mcp-server"]}}}' "$7" > "$HOME/.claude.json"; exit 0 ;;
 esac
 echo "$CLAUDE_CODE_OAUTH_TOKEN" >> "${dir}/seen"
 [ -f "${dir}/sleep" ] && sleep 5
@@ -1959,7 +1960,7 @@ test('pty: setup_e2b saves a pasted key with hidden input and never echoes it', 
 });
 
 // ---- fewer steps: browser sign-in for the key, gh for the token, always on ----
-test('pty: setup creates the Instabox key after a sign-in, without showing it, and turns on every Claude Code session', () => {
+test('pty: setup creates the Instabox key after a sign-in, without showing it, and turns on every session', () => {
   const g = rig({ alwaysOn: false });
   writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\n${storesClaude(g.cl)}\necho "$@" >> "${g.cl}/npx-argv"\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; esac\nexit 0\n`);
   const r = g.run([STEPWISE, ['Sign in and create the key\\?', '\n'], ['Enter, or paste', TOKEN + '\n'], ...tail, ['Turn it on\\?', '\n']]);
@@ -1971,6 +1972,16 @@ test('pty: setup creates the Instabox key after a sign-in, without showing it, a
   assert.match(readFileSync(join(g.cl, 'argv'), 'utf8'), /^mcp add --scope user cloud -- .*bin\/cloudy-cloud mcp-server$/m);
   assert.ok(JSON.parse(readFileSync(join(g.tdir, '.claude/settings.json'), 'utf8')).permissions.allow.includes('mcp__cloud__cloud_agent'));
   assert.match(r.text.slice(r.text.lastIndexOf('Next')), /^[^\n]*\n[^\n]*\n[^\n]*  claude\b/);
+});
+
+test('without Claude, setup turns on only the agents you chose, and free-pi has its own command', () => {
+  const home = tmp(), bin = tmp();
+  for (const c of ['pi', 'omp']) { writeFileSync(join(bin, c), '#!/bin/sh\n'); chmodSync(join(bin, c), 0o755); }
+  const turnOn = (agents) => fn(`yn_yes() { echo "ASK $1"; }; ask() { :; }; AGENTS=${agents}; ALWAYS_ON=0; offer_always_on "${resolve('.')}"; echo "on=$ALWAYS_ON"`, [], { HOME: home, PATH: `${bin}:${process.env.PATH}` }).stdout;
+  assert.equal(turnOn('free-pi'), 'on=0\n');
+  assert.match(turnOn('pi,free-pi'), /^ASK Turn it on\?\n  pi: cloud agents are now on\non=1\n$/);
+  assert.ok(existsSync(join(home, '.pi/agent/mcp.json')) && !existsSync(join(home, '.omp')));
+  assert.equal(turnOn('pi'), 'on=1\n'); // nothing left to ask
 });
 
 test('pty: when no key can be created, setup falls back to pasting one', () => {

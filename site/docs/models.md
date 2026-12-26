@@ -41,8 +41,8 @@ This table is the one status list. Other pages link here. "Verified live" means 
 |---|---|---|
 | Claude Code | Verified live | Verified live |
 | pi | Partly verified: MCP connection only, no model turn | Verified live |
-| oh-my-pi | Not a main session | Verified live (follow-ups by unit tests only) |
-| Codex | Partly verified: it listed the six cloud tools (codex-cli 0.166.0) | Not verified on a real machine |
+| oh-my-pi (OMP) | Partly verified: MCP connection only, no model turn | Verified live (follow-ups by unit tests only) |
+| Codex | Verified live (codex-cli 0.180.0) | Not verified on a real machine |
 | opencode | Verified live | Not verified on a real machine |
 | free-pi | Partly verified: `mcp list` only | Cannot be a worker |
 

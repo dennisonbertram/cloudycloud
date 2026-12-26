@@ -6,7 +6,7 @@ Source: https://cloudycloud.tech/docs/what-is-cloudy-cloud.html
 
 Cloudy Cloud is open-source software (MIT license, install with npx cloudycloud setup) that gives every subagent of your coding agent its own cloud machine, a copy of your repo, and its own branch.
 
-Built-in launchers support Claude Code, Codex, opencode, pi and free-pi as the main session; other MCP clients can connect to the standalone server. Workers support Claude Code, pi, oh-my-pi, Codex and opencode. The `cloudycloud` launcher starts Claude Code, and Claude Code is the initial worker profile default; free-pi can only be a main session.
+Built-in launchers support Claude Code, Codex, opencode, pi, OMP and free-pi as the main session; other MCP clients can connect to the standalone server. Workers support Claude Code, pi, oh-my-pi, Codex and opencode. The `cloudycloud` launcher starts Claude Code, and Claude Code is the initial worker profile default; free-pi can only be a main session.
 
 ## What is Cloudy Cloud?
 
@@ -25,7 +25,7 @@ Subagents that run on your laptop share its CPU, memory and battery with you, so
 
 ## Who is it for?
 
-It is for people who use a coding agent (Claude Code, Codex, opencode, pi or free-pi) and want subagents to run on cloud machines instead of on their own computer. You need a GitHub repo you can push to, because each subagent pushes its work there.
+It is for people who use a coding agent (Claude Code, Codex, opencode, pi, OMP or free-pi) and want subagents to run on cloud machines instead of on their own computer. You need a GitHub repo you can push to, because each subagent pushes its work there.
 
 For a long job that must keep going with your laptop closed, use a [cloud coordinator](https://cloudycloud.tech/docs/fleets.html), which runs on its own machine.
 
@@ -44,7 +44,7 @@ Cloudy Cloud is open source under the MIT license, and the tool itself has no pr
 
 ## How do I start it?
 
-In a terminal, inside a git repo with a GitHub remote, run the command for your agent where you would run that agent: `cloudycloud` for Claude Code, `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi` or `cloudycloud free-pi`. Other MCP clients can use `cloudycloud mcp-server --repo PATH`. A worker runs on its own cloud machine and pushes its work to a branch on GitHub. `cloudy-cloud` is the same command, and `npx cloudycloud` works without a global install.
+In a terminal, inside a git repo with a GitHub remote, run the command for your agent where you would run that agent: `cloudycloud` for Claude Code, `cloudycloud codex`, `cloudycloud opencode`, `cloudycloud pi`, `cloudycloud omp` or `cloudycloud free-pi`. Other MCP clients can use `cloudycloud mcp-server --repo PATH`. A worker runs on its own cloud machine and pushes its work to a branch on GitHub. `cloudy-cloud` is the same command, and `npx cloudycloud` works without a global install.
 
 ## How do I install it?
 

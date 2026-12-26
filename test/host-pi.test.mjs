@@ -27,6 +27,12 @@ test('pi host: without pi on PATH it runs the pinned npm package', () => {
   assert.deepEqual(p.run.args.slice(0, 2), ['--yes', `@earendil-works/pi-coding-agent@${PI_VERSION}`]);
 });
 
+test('omp host: turns the tools on for OMP first, then passes the prompt and the user args', () => {
+  const p = hostPlan('omp', { root, env: {}, args: ['-p', 'hi there'] });
+  assert.equal(p.on, true);
+  assert.deepEqual(p.run, { cmd: 'omp', args: ['--append-system-prompt', HOST_PROMPT, '-p', 'hi there'] });
+});
+
 test('free-pi host: registers a cloudy-cloud entry (not cloud) with direct tools, a long timeout and no secret, then runs it', () => {
   const p = hostPlan('free-pi', { root, env: { CLOUDY_CLOUD_CONFIG: cfg, INSTABOX_API_KEY: 'ibk_SECRET' }, args: ['--continue'], onPath: () => true, note: 'No Claude token is saved.\nNext step: pass profile: codex.' });
   assert.equal(p.register.name, 'cloudy-cloud');

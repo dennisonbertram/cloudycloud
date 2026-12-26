@@ -64,8 +64,8 @@ Main sessions (the agent you talk to) and worker profiles (the agent on each clo
 |---|---|---|---|
 | Claude Code | `cloudycloud` | default; `glm`, `deepseek`, `particle`, `openrouter` | Main session: verified live. Worker: verified live |
 | pi | `cloudycloud pi` | `pi-glm`, `pi-deepseek`, `pi-particle` | Main session: partly verified (MCP connection only, no model turn). Worker: verified live |
-| oh-my-pi | none | `omp-glm`, `omp-deepseek`, `omp-particle` | Worker: verified live (follow-ups by unit tests only) |
-| Codex | `cloudycloud codex` | `codex`, `codex-chatgpt`, `codex-openrouter` | Main session: partly verified (it listed the six cloud tools with codex-cli 0.166.0; no worker was started from it). Worker: not verified on a real machine (fake-sandbox tests only) |
+| oh-my-pi (OMP) | `cloudycloud omp` | `omp-glm`, `omp-deepseek`, `omp-particle` | Main session: partly verified (MCP connection only, no model turn). Worker: verified live (follow-ups by unit tests only) |
+| Codex | `cloudycloud codex` | `codex`, `codex-chatgpt`, `codex-openrouter` | Main session: verified live (codex-cli 0.180.0 started a worker, got its result and stopped it). Worker: not verified on a real machine (fake-sandbox tests only) |
 | opencode | `cloudycloud opencode` | `opencode-glm`, `opencode-deepseek`, `opencode-particle`, `opencode-openrouter` | Main session: verified live. Worker: not verified on a real machine (fake-sandbox tests only) |
 | free-pi | `cloudycloud free-pi` | none (blocked: no headless mode, and its terms forbid it) | Main session: partly verified (`mcp list` only) |
 

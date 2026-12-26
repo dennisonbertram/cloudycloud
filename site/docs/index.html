@@ -75,7 +75,7 @@
 <h1>Getting started</h1>
 <p class="lede">Cloudy Cloud runs each subagent of your coding agent on its own cloud machine, with a copy of your repo and its own branch. You stay in your local session and fetch the finished work from GitHub.</p>
 
-<p>The built-in main-session commands cover Claude Code, Codex, opencode, pi and free-pi; other MCP clients can use the standalone server. Workers can use Claude Code, pi, oh-my-pi, Codex and opencode. Live verification differs by client and worker, as the status tables explain.</p>
+<p>The built-in main-session commands cover Claude Code, Codex, opencode, pi, OMP and free-pi; other MCP clients can use the standalone server. Workers can use Claude Code, pi, oh-my-pi, Codex and opencode. Live verification differs by client and worker, as the status tables explain.</p>
 
 <h2 id="before-you-start">Before you start</h2>
 <p>You need these accounts and tools:</p>
@@ -83,7 +83,7 @@
 <li><strong>An account with a configured sandbox provider.</strong> Providers have different feature and credential requirements. You can select one with <code>CLOUDY_CLOUD_PROVIDER</code> or configure an ordered provider list with <code>CLOUDY_CLOUD_PROVIDERS</code>; see <a href="reference.html#env-settings">provider settings</a>.</li>
 <li><strong>A credential for each agent you use.</strong> Claude Code workers (the default) use a Claude subscription token from <code>claude setup-token</code>, or an Anthropic API key that is billed separately. Workers on another agent use that profile's key instead: <code>PARTICLE_API_KEY</code> for pi, oh-my-pi and opencode, <code>OPENROUTER_API_KEY</code> for the OpenRouter profiles, and <code>OPENAI_API_KEY</code> or a ChatGPT login file for Codex. <a href="models.html#agents">Models and keys</a> lists them all. A session that uses only non-Claude workers needs no Claude credential.</li>
 <li><strong>A GitHub repository you can push to.</strong> The repo you work in must have a <code>github.com</code> remote named <code>origin</code>.</li>
-<li><strong>On your computer:</strong> macOS (tested); Linux and Windows are not verified, <code>git</code>, Node.js 20 or later, <code>npm</code>, <code>curl</code>, and the agent you will start as your main session: <a href="https://code.claude.com">Claude Code</a> signed in (the default), or Codex, opencode, pi or free-pi (see <a href="#other-hosts">Start a session with another agent</a>).</li>
+<li><strong>On your computer:</strong> macOS (tested); Linux and Windows are not verified, <code>git</code>, Node.js 20 or later, <code>npm</code>, <code>curl</code>, and the agent you will start as your main session: <a href="https://code.claude.com">Claude Code</a> signed in (the default), or Codex, opencode, pi, OMP or free-pi (see <a href="#other-hosts">Start a session with another agent</a>).</li>
 </ul>
 
 <h2 id="install">Install</h2>
@@ -95,7 +95,7 @@
 <h3 id="install-with-the-skill">Or add the skill and ask Claude Code</h3>
 <pre><code>npx skills add dennisonbertram/cloudycloud</code></pre>
 <p>Then ask Claude to "set up Cloudy Cloud". Claude checks your tools and asks you to run <code>npx -y cloudycloud setup</code> yourself, because setup asks for secret keys that Claude should not see.</p>
-<p>This route is for Claude Code: <code>npx skills add</code> installs the skill for Claude Code, and setup copies (npm install) or links (git clone) the <code>cloud-fleet</code>, <code>cloudy-cloud-setup</code> and <code>cloud-dev</code> skills into <code>~/.claude/skills/</code>, which only Claude Code reads. Nothing installs them for Codex, opencode, pi or free-pi, and whether those agents can use them has not been checked. If your main session is one of them, run <code>npx -y cloudycloud setup</code> yourself in a terminal (above). The session still gets the cloud tools and Cloudy Cloud's built-in instructions for them.</p>
+<p>This route is for Claude Code: <code>npx skills add</code> installs the skill for Claude Code, and setup copies (npm install) or links (git clone) the <code>cloud-fleet</code>, <code>cloudy-cloud-setup</code> and <code>cloud-dev</code> skills into <code>~/.claude/skills/</code>, which only Claude Code reads. Nothing installs them for Codex, opencode, pi, OMP or free-pi, and whether those agents can use them has not been checked. If your main session is one of them, run <code>npx -y cloudycloud setup</code> yourself in a terminal (above). The session still gets the cloud tools and Cloudy Cloud's built-in instructions for them.</p>
 <h3 id="from-source">From source</h3>
 <pre><code>git clone https://github.com/dennisonbertram/cloudycloud.git
 cd cloudycloud
@@ -111,7 +111,7 @@ cd cloudycloud
 <tr><td>GitHub token</td><td>If you are signed in to the GitHub CLI (<code>gh</code>), setup offers to use that sign-in, which reaches every repo you can. Or create a <a href="https://github.com/settings/personal-access-tokens/new">fine-grained token</a> limited to the repos you will use, with Contents, Pull requests and Workflows set to read and write, and Actions and Commit statuses set to read. The Instabox command-line tool asks for it.</td></tr>
 </tbody>
 </table>
-<div class="note"><p><strong>No Claude token is needed unless you use Claude.</strong> If you choose only Codex, opencode, pi or free-pi, setup does not ask for a Claude token and does not need the <code>claude</code> command. You do need one credential for the workers you will run (an OpenAI, Particle.ai or OpenRouter key, or the Codex login file); setup ends with "Setup incomplete" and exits 1 if none is saved. Workers run Claude Code unless <code>cloud_agent</code> gets a <code>profile</code>, so with no Claude token the host command prints the profile to pass, such as <code>codex</code>. You can also skip setup and save the keys by hand: add <code>INSTABOX_API_KEY=ibk_...</code> to <code>~/.config/cloudy-cloud/env</code>, store the GitHub token with <code>npx --yes instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com</code>, then run <code>cloudycloud setup --check-only</code>. The by-hand route has not been tested end to end.</p></div>
+<div class="note"><p><strong>No Claude token is needed unless you use Claude.</strong> If you choose only Codex, opencode, pi, OMP or free-pi, setup does not ask for a Claude token and does not need the <code>claude</code> command. You do need one credential for the workers you will run (an OpenAI, Particle.ai or OpenRouter key, or the Codex login file); setup ends with "Setup incomplete" and exits 1 if none is saved. Workers run Claude Code unless <code>cloud_agent</code> gets a <code>profile</code>, so with no Claude token the host command prints the profile to pass, such as <code>codex</code>. You can also skip setup and save the keys by hand: add <code>INSTABOX_API_KEY=ibk_...</code> to <code>~/.config/cloudy-cloud/env</code>, store the GitHub token with <code>npx --yes instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com</code>, then run <code>cloudycloud setup --check-only</code>. The by-hand route has not been tested end to end.</p></div>
 <h3 id="agent-credentials">Credentials for each worker agent</h3>
 <p>Setup asks only for the keys above, plus optional Particle.ai and OpenRouter keys. Set up the rest yourself, once, for the worker agents you use:</p>
 <table>
@@ -131,7 +131,7 @@ cd cloudycloud
 <div class="warn"><p>Subagents can push to any branch your GitHub token reaches. Add a branch ruleset that blocks direct pushes to your main branch (GitHub: Settings, Rules, Rulesets).</p></div>
 
 <h2 id="start-a-session">Start a session</h2>
-<p>If you answered yes to "Turn it on?" in setup, plain <code>claude</code> in your repo has the cloud agents. Change that choice at any time with <code>cloudycloud on</code> and <code>cloudycloud off</code>.</p>
+<p>If you answered yes to "Turn it on?" in setup, plain <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>pi</code> and <code>omp</code> have the cloud agents in your repo. Change that choice at any time with <code>cloudycloud on</code> and <code>cloudycloud off</code>.</p>
 <p>Or run <code>cloudycloud</code> from inside your repo, instead of <code>claude</code>. The package installs the same command under two names, <code>cloudycloud</code> and <code>cloudy-cloud</code>; use either. If you skipped the global install, run <code>npx cloudycloud</code> instead; everything below works the same:</p>
 <pre><code>cd &lt;your repo&gt;
 cloudycloud</code></pre>
@@ -151,9 +151,10 @@ cloudycloud</code></pre>
 <thead><tr><th>Main session</th><th>Command</th><th>Install the agent first</th><th>Status</th></tr></thead>
 <tbody>
 <tr><td>Claude Code</td><td><code>cloudycloud</code></td><td>See <a href="https://code.claude.com">code.claude.com</a></td><td>Verified live</td></tr>
-<tr><td>Codex</td><td><code>cloudycloud codex</code></td><td><code>npm install -g @openai/codex</code></td><td>Partly verified: it listed the six cloud tools (codex-cli 0.166.0)</td></tr>
+<tr><td>Codex</td><td><code>cloudycloud codex</code></td><td><code>npm install -g @openai/codex</code></td><td>Verified live (codex-cli 0.180.0)</td></tr>
 <tr><td>opencode</td><td><code>cloudycloud opencode</code></td><td><code>npm install -g opencode-ai</code></td><td>Verified live</td></tr>
 <tr><td>pi</td><td><code>cloudycloud pi</code></td><td>Optional: without <code>pi</code> on your PATH it runs a pinned copy through <code>npx</code></td><td>Partly verified: MCP connection only, no model turn</td></tr>
+<tr><td>OMP (oh-my-pi)</td><td><code>cloudycloud omp</code></td><td>See <a href="https://omp.sh">omp.sh</a></td><td>Partly verified: MCP connection only, no model turn</td></tr>
 <tr><td>free-pi</td><td><code>cloudycloud free-pi</code></td><td>Optional: without <code>free-pi-cli</code> on your PATH it runs a pinned copy through <code>npx</code></td><td>Partly verified: <code>mcp list</code> only</td></tr>
 <tr><td>Another MCP client</td><td><code>cloudycloud mcp-server --repo PATH</code></td><td>Configure its stdio MCP server command</td><td>Protocol entry point; client-specific behavior is not separately verified</td></tr>
 </tbody>

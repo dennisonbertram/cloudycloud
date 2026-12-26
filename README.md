@@ -11,7 +11,7 @@ Cloudy Cloud is open-source software (MIT license, install with `npx cloudycloud
 
 ![The Cloudy Cloud website: "Your subagents, up in the clouds", with the setup command npx -y cloudycloud setup](https://raw.githubusercontent.com/dennisonbertram/cloudycloud/main/docs/images/website.jpg)
 
-Run `cloudycloud` to start Claude Code with Cloudy Cloud's MCP tools. A worker runs in its own workspace and machine, then pushes its branch to your GitHub repo. Cloudy Cloud also has launcher commands for Codex, opencode, pi and free-pi, plus a standalone MCP server for other MCP clients. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. `cloudycloud on` adds the same tools to every ordinary `claude` session.
+Run `cloudycloud` to start Claude Code with Cloudy Cloud's MCP tools. A worker runs in its own workspace and machine, then pushes its branch to your GitHub repo. Cloudy Cloud also has launcher commands for Codex, opencode, pi, OMP and free-pi, plus a standalone MCP server for other MCP clients. Workers can use Claude Code, pi, oh-my-pi, Codex or opencode. `cloudycloud on` adds the same tools to every ordinary `claude` session.
 
 ## Why
 
@@ -21,7 +21,7 @@ Subagents that run on your laptop share its CPU, memory and network. Ten of them
 
 | Role | Agents |
 | --- | --- |
-| Main session entry points | Claude Code (`cloudycloud`), Codex (`cloudycloud codex`), opencode (`cloudycloud opencode`), pi (`cloudycloud pi`), free-pi (`cloudycloud free-pi`), or another MCP client configured for `cloudycloud mcp-server` |
+| Main session entry points | Claude Code (`cloudycloud`), Codex (`cloudycloud codex`), opencode (`cloudycloud opencode`), pi (`cloudycloud pi`), OMP (`cloudycloud omp`), free-pi (`cloudycloud free-pi`), or another MCP client configured for `cloudycloud mcp-server` |
 | Worker (the agent on each cloud machine, selected by the request's `profile` or saved default) | Claude Code (initial default), pi, oh-my-pi (`omp`), Codex, opencode. free-pi cannot be a worker |
 
 The main session and worker profile are chosen independently. The launcher and MCP protocol are available across these entry points, but the degree of live verification differs by client and worker; see [docs/STATUS.md](docs/STATUS.md#supported-agents-and-what-is-proven). Coordinators always run Claude Code.
@@ -50,7 +50,7 @@ cloudycloud protect
 claude
 ```
 
-If you did not turn on every session, run `cloudycloud` instead (`npx cloudycloud` without the global install). It also turns off the built-in `Agent` tool, so every subagent goes to a cloud machine. `cloudycloud on` and `cloudycloud off` change your choice later.
+The same works for `codex`, `opencode`, `pi` and `omp`. If you did not turn on every session, run `cloudycloud` instead (`npx cloudycloud` without the global install). It also turns off the built-in `Agent` tool, so every subagent goes to a cloud machine. `cloudycloud on` and `cloudycloud off` change your choice later.
 
 **4. Run your first subagent.** Ask in plain language:
 
@@ -433,7 +433,7 @@ Both kinds of coordinator work from a git clone or an npm install: a coordinator
 
 ## Commands
 
-`cloudycloud --help` prints these. Any other arguments go to `claude`; after `codex`, `opencode`, `pi` or `free-pi` they go to that agent. The package installs two command names, `cloudycloud` and `cloudy-cloud`.
+`cloudycloud --help` prints these. Any other arguments go to `claude`; after `codex`, `opencode`, `pi`, `omp` or `free-pi` they go to that agent. The package installs two command names, `cloudycloud` and `cloudy-cloud`.
 
 | Command | What it does |
 | --- | --- |
@@ -441,9 +441,10 @@ Both kinds of coordinator work from a git clone or an npm install: a coordinator
 | `cloudycloud codex [args]` | Starts the Codex CLI as the main session with the cloud tools (`npm install -g @openai/codex` first). |
 | `cloudycloud opencode [args]` | Starts opencode as the main session with the cloud tools (`npm install -g opencode-ai` first). Tools are named `cloud_cloud_agent` and so on. |
 | `cloudycloud pi [args]` | Starts pi as the main session with the cloud tools. Runs a pinned copy through `npx` if `pi` is not installed. |
+| `cloudycloud omp [args]` | Starts OMP (oh-my-pi) as the main session. OMP has no per-session option, so this also does `cloudycloud on omp`. |
 | `cloudycloud free-pi [args]` | Starts free-pi as the main session. It writes a `cloudy-cloud` entry into `~/.free-pi/agent/mcp.json` on each start and refuses to replace a `cloudy-cloud` entry it did not write. Your own `cloud` entry is not touched. |
 | `cloudycloud setup [--more] [--check-only] [--provider NAME] [--default-profile NAME]` | Checks your tools and saves provider and worker credentials. `--provider` selects the provider setup configures; runtime placement uses `CLOUDY_CLOUD_PROVIDERS` (ordered) or the legacy `CLOUDY_CLOUD_PROVIDER`. `--default-profile` selects the worker profile used when a request does not name one; Claude Code remains the default unless changed. `--more` adds coordinators, usage alert emails and optional model keys. |
-| `cloudycloud on` \| `off` | Turns cloud agents on or off in every ordinary Claude Code session. |
+| `cloudycloud on` \| `off` `[AGENT ...]` | Turns cloud agents on or off in every ordinary session of Claude Code, Codex, opencode, pi and OMP. With no name, every one that is installed. |
 | `cloudycloud doctor` | Checks that everything cloud agents need is set up and working. |
 | `cloudycloud dashboard [--demo] [--port N] [--no-open] [--prune]` | Opens the read-only local dashboard. |
 | `cloudycloud watch [NAME\|ID] [--json]` | Prints one line per new step of your running agents, like `tail -f`. |

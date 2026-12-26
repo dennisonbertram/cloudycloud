@@ -8,7 +8,8 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 
 ## 0.10.0 — 2026-12-25
 
-- **Cloud agents in every Claude Code session.** `cloudycloud on` adds the cloud agent tools to plain `claude`, with permission to use them, and `cloudycloud off` removes them. Setup offers it at the end.
+- **Cloud agents in every session of your coding agent.** `cloudycloud on` adds the cloud agent tools to plain `claude`, `codex`, `opencode`, `pi` and `omp`, whichever you have, with permission to use them. `cloudycloud off` removes them. Setup offers it at the end.
+- `cloudycloud omp` starts OMP (oh-my-pi) as the main session.
 - **Setup with one Enter.** A first setup lists what it will do and asks once. It signs you in to Instabox with your browser and creates the API key, does the same for Claude, and uses your GitHub CLI sign-in as the GitHub token. Without `gh`, GitHub's token page opens with the permissions filled in. Answer `n` to choose each step, paste your own keys, or limit the token to some repos.
 - The MCP server now tells the session when and how to use cloud agents, so it works without the launcher's prompt.
 - The launcher also allows `cloud_exec`, `cloud_agent_explain` and `cloud_agent_activity`, so unattended sessions are not denied them.
