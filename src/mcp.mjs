@@ -290,12 +290,13 @@ const taskParams = fromJsonSchema({ type: 'object', properties: { taskId: { type
 // Sent to every client at connection. It is the only guidance a plain `claude` session gets (`cloudy-cloud on`), because
 // the launcher's system prompt is not there. Clients may cut it at 2048 characters.
 export const INSTRUCTIONS = [
-  'Cloudy Cloud runs coding agents and commands on separate cloud machines, each with a copy of this git repo and its own branch.',
+  'Cloudy Cloud runs coding agents and commands on separate cloud machines, each with a copy of this git repo. Each agent gets its own branch.',
   'Use cloud_agent when the user asks for a subagent, a cloud agent or parallel work, and for builds, test suites and other heavy tasks that would slow this computer. Use cloud_exec for one command that needs no agent. Do small edits and quick lookups yourself.',
   'Start as many agents as the work needs at once; starts are queued automatically. An agent sees committed and tracked files, not untracked ones, and none of this conversation, so put everything it needs in the prompt.',
   'For work nobody is watching, pass check (a test command that must pass on the pushed commit) and on_loss: "continue". If a turn reaches its time limit, call cloud_agent_message with "continue".',
   'If the start returns an agent id instead of a background task, call cloud_agent_wait for the result. Then fetch the branch named in the result with git fetch origin <branch>, and call cloud_agent_stop when you are done with the agent.',
-  'Ending this session deletes its machines. Pushed commits stay on their branches; work that was not pushed is lost, so wait for running agents before you finish.',
+  'If a cloud_exec result has preserve_machine true, its machine keeps running with the files it left: run its cleanup_command when you do not need them.',
+  'Ending this session deletes the machines of its agents. Pushed commits stay on their branches; work that was not pushed is lost, so wait for running agents before you finish.',
   'When a tool returns an error, follow its Next step line and pass on its Tell the user line.',
 ].join('\n');
 

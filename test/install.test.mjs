@@ -815,7 +815,7 @@ test('setup_provider stores a pasted key as an Instabox secret with its host, ke
   const cfg = join(tmp(), 'env');
   const r = spawnSync('/bin/bash', ['-c', provCmd()], { encoding: 'utf8', env: { PATH: s.path, HOME: tmp(), CLOUDY_CLOUD_CONFIG: cfg } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(calls(s), /secrets set PARTICLE_API_KEY --host api\.particle\.ai\n/);
+  assert.match(calls(s), /secrets set PARTICLE_API_KEY --host api\.particle\.ai --org o1\n/);
   assert.equal(readFileSync(s.stdin, 'utf8'), PK);
   assert.ok(!calls(s).includes(PK), 'key in argv');
   assert.equal(readFileSync(cfg, 'utf8'), 'CLOUDY_CLOUD_PROXY_SECRETS=PARTICLE_API_KEY\n');
@@ -896,7 +896,7 @@ test('a changed Instabox key replaces the coordinator secret even when it is alr
     return s;
   };
   const s = run(true);
-  assert.match(calls(s), /secrets set CLOUDY_CLOUD_INSTABOX_API_KEY --host api\.instabox\.sh\n/);
+  assert.match(calls(s), /secrets set CLOUDY_CLOUD_INSTABOX_API_KEY --host api\.instabox\.sh --org o1\n/);
   assert.equal(readFileSync(s.stdin, 'utf8'), KEY);
   assert.ok(!/secrets set/.test(calls(run(false))));
 });
@@ -1971,17 +1971,30 @@ test('pty: when no key can be created, setup falls back to pasting one', () => {
   assert.match(r.text, /Could not create a key that way/);
 });
 
+test('a created key is used only when it is whole, the command succeeded and Instabox accepts it', () => {
+  const create = (npx, code) => fn(`ibx_signin() { :; }; ibx_npx() { ${npx}; }; http_code() { echo ${code}; }; create_ibk`);
+  assert.equal(create(`echo '{"secret":"${KEY}"}'`, 200).stdout, KEY);
+  for (const [npx, code] of [[`echo ${KEY}abc`, 200], [`echo ${KEY}; return 1`, 200], [`echo ${KEY}`, 401]]) {
+    const r = create(npx, code);
+    assert.notEqual(r.status, 0); assert.equal(r.stdout, '');
+  }
+});
+
 test('pty: the gh sign-in is stored as GH_TOKEN on stdin only, and only after a yes', () => {
   for (const [answer, stored] of [['y\n', true], ['n\n', false]]) {
-    const cl = stubDir(['gh', 'npx'], { gh: '#!/bin/sh\necho gho_from_gh_cli\n' });
-    writeFileSync(join(cl, 'npx'), `#!/bin/sh\necho "$@" >> "${cl}/argv"\ncase "$*" in *"secrets set"*) cat > "${cl}/stdin" ;; esac\nexit 0\n`);
-    const r = pty({ cmd: ['/bin/bash', '-c', `. "${script}"; gh_secret_state() { echo yes; }; if setup_github_gh; then echo STORED; else echo SKIPPED; fi`], env: { PATH: `${cl}:${process.env.PATH}`, HOME: tmp() }, steps: [['Use your gh sign-in\\?', answer]] });
+    const cl = stubDir(['gh', 'npx', 'curl'], { gh: '#!/bin/sh\necho "${GH_TOKEN:-gho_from_gh_cli}"\n' }); // like gh, an exported token wins
+    writeFileSync(join(cl, 'npx'), `#!/bin/sh\necho "$@" >> "${cl}/argv"\necho "key=$INSTABOX_API_KEY" >> "${cl}/argv"\ncase "$*" in *whoami*) [ -f "${cl}/in" ] || exit 1 ;; *login*) : > "${cl}/in" ;; *"secrets set"*) cat > "${cl}/stdin" ;; esac\nexit 0\n`);
+    writeFileSync(join(cl, 'curl'), '#!/bin/sh\ncat >/dev/null\ncase "$*" in *v1/me*) echo \'{"org":{"id":"team-a"}}\' ;; *) echo \'{"orgs":[{"id":"personal-b","personal":true}]}\' ;; esac\n');
+    const r = pty({ cmd: ['/bin/bash', '-c', `. "${script}"; gh_secret_state() { echo yes; }; if setup_github_gh; then echo STORED; else echo SKIPPED; fi`], env: { PATH: `${cl}:${process.env.PATH}`, HOME: tmp(), GH_TOKEN: 'ghs_exported', INSTABOX_API_KEY: 'ibk_exported' }, steps: [['Use your gh sign-in\\?', answer]] });
     assert.match(r.text, stored ? /STORED/ : /SKIPPED/);
     assert.ok(!r.text.includes('gho_from_gh_cli'));
     assert.equal(existsSync(join(cl, 'stdin')), stored);
     if (stored) {
       assert.equal(readFileSync(join(cl, 'stdin'), 'utf8'), 'gho_from_gh_cli');
-      assert.ok(!readFileSync(join(cl, 'argv'), 'utf8').includes('gho_from_gh_cli'));
+      const argv = readFileSync(join(cl, 'argv'), 'utf8');
+      assert.ok(!argv.includes('gho_from_gh_cli') && !argv.includes('ibk_exported'));
+      assert.match(argv, /instabox@latest login\n/); // it was signed out
+      assert.match(argv, /secrets set GH_TOKEN .*--org team-a\n/); // the key's own org, not the sign-in's default
     }
   }
 });
@@ -2005,4 +2018,12 @@ test('pty: a first setup needs one Enter; the rest is browser sign-ins', () => {
 test('the GitHub token link asks for exactly the documented permissions', () => {
   const u = new URL(fn('printf %s "$GH_FORM"').stdout);
   assert.deepEqual(Object.fromEntries(u.searchParams), { name: 'cloudy-cloud', expires_in: '366', contents: 'write', pull_requests: 'write', workflows: 'write', actions: 'read', statuses: 'read' });
+});
+
+test('the one-yes setup is offered only when nothing is saved, so it never approves a step it did not list', () => {
+  const g = rig();
+  const plan = (saved, env = {}) => { writeFileSync(g.cfg, saved); return fn('MORE=0; yn_yes() { return 0; }; offer_express "" ""; echo "EXPRESS=$EXPRESS"', [], { ...g.env, ...env }).stdout; };
+  assert.match(plan(''), /Setup will do this now[\s\S]*EXPRESS=1/);
+  for (const line of ['CLAUDE_CODE_OAUTH_TOKEN=x', 'ANTHROPIC_API_KEY=x', `INSTABOX_API_KEY=${KEY}`, 'CLOUDY_CLOUD_AGENTS=codex']) assert.match(plan(`${line}\n`), /^EXPRESS=0$/m, line);
+  assert.match(plan('', { INSTABOX_API_KEY: KEY }), /^EXPRESS=0$/m);
 });

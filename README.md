@@ -55,7 +55,7 @@ If you did not turn on every session, run `cloudycloud` instead (`npx cloudyclou
 **4. Run your first subagent.** Ask in plain language:
 
 ```
-use a subagent to run hostname, write it to proof.txt, commit and push, and tell me the result
+use a cloud agent to run hostname, write it to proof.txt, commit and push, and tell me the result
 ```
 
 Claude starts the subagent and returns at once. The answer ends with `Pushed to origin cloudy-cloud/<id> at <sha>`. For several at once, ask for "10 subagents that ...".

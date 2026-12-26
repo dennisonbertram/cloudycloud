@@ -346,33 +346,34 @@ msb_bin() {
 is_proxied() { case ",$(get_saved CLOUDY_CLOUD_PROXY_SECRETS)," in *",$1,"*) return 0 ;; esac; return 1; }
 
 # ibx_npx ARGS: the instabox CLI through npx, run from a trusted directory with only PATH, HOME, the proxy/CA
-# variables and INSTABOX_API_KEY. npm reads the checkout's .npmrc (registry, scripts) and every npm_config_* the
+# variables. INSTABOX_API_KEY stays out: these commands need your sign-in, and env's arguments are visible to other
+# processes. npm reads the checkout's .npmrc (registry, scripts) and every npm_config_* the
 # caller exported, so run from the temp directory, not the repository, and pass nothing else of the environment.
 ibx_npx() {
   local e=(PATH="$PATH" HOME="$HOME") v
-  for v in TERM LANG LC_ALL USER TMPDIR HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy NODE_EXTRA_CA_CERTS INSTABOX_API_KEY; do
+  for v in TERM LANG LC_ALL USER TMPDIR HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy NODE_EXTRA_CA_CERTS; do
     [ -n "${!v:-}" ] && e+=("$v=${!v}")
   done
   ( cd "${TMPDIR:-/tmp}" 2>/dev/null || cd /tmp || return
     env -i "${e[@]}" npx --yes instabox@latest "$@" )
 }
 
-# store_secret NAME VALUE: stores VALUE as an Instabox secret limited to NAME's hosts (the value goes on stdin, never argv),
-# records NAME in CLOUDY_CLOUD_PROXY_SECRETS and removes any NAME= line from the config. Needs your instabox login session.
 # ibx_signin: signs in to the Instabox CLI if needed, and checks only once per run.
 IBX_SIGNED_IN=0
 ibx_signin() {
   [ "$IBX_SIGNED_IN" = 1 ] || ibx_npx whoami >/dev/null 2>&1 || ibx_npx login </dev/tty >&2 || return 1
   IBX_SIGNED_IN=1
 }
+# store_secret NAME VALUE: stores VALUE as an Instabox secret limited to NAME's hosts (the value goes on stdin, never argv),
+# records NAME in CLOUDY_CLOUD_PROXY_SECRETS and removes any NAME= line from the config. Needs your instabox login session.
 store_secret() {
   local name=$1 h cur args=()
   for h in $(secret_hosts "$name") ; do args+=(--host "$h"); done
   [ "${#args[@]}" -gt 0 ] || return 1
   ibx_signin || return 1
+  h=$(ibx_org); [ -z "$h" ] || args+=(--org "$h")
   printf '%s' "$2" | ibx_npx secrets set "$name" "${args[@]}" >/dev/null || return 1
-  # The runtime reads secrets in the org of INSTABOX_API_KEY; your login may point at another org or workspace
-  # (instabox secrets set uses --org, else your default workspace). Keep the env line unless the API-key org shows the secret.
+  # The runtime reads secrets in the org of INSTABOX_API_KEY. Keep the env line unless that org shows the secret.
   secret_visible "$name" || { warn "$name is not visible to your Instabox API key (your login may use another org or workspace), so it is not treated as stored" "check with: npx --yes instabox@latest whoami" >&2; return 1; }
   if ! is_proxied "$name"; then cur=$(get_saved CLOUDY_CLOUD_PROXY_SECRETS); write_env CLOUDY_CLOUD_PROXY_SECRETS "${cur:+$cur,}$name" || return 1; fi
   del_env "$name" || { warn "Stored $name, but could not remove its line from $(cfg)" "delete the $name= line yourself" >&2; return 1; }
@@ -1114,11 +1115,13 @@ capture_token() {
 
 # create_ibk: signs in to Instabox in the browser when needed and prints a new API key (never on the screen: callers capture it).
 create_ibk() (
-  unset INSTABOX_API_KEY # a key cannot create keys; this needs the sign-in
   ibx_signin || exit 1
-  ibx_npx keys create --name cloudy-cloud --json \
-    --scope machines:read,machines:write,machines:delete,images:read,images:write,images:delete 2>/dev/null \
-    | grep -oE 'ibk_[a-z2-7]{52}' | head -n 1 | grep .
+  out=$(ibx_npx keys create --name cloudy-cloud --json \
+    --scope machines:read,machines:write,machines:delete,images:read,images:write,images:delete 2>/dev/null) || exit 1
+  key=$(printf '%s' "$out" | grep -oE 'ibk_[A-Za-z0-9_-]+' | head -n 1)
+  valid_ibk "$key" || exit 1
+  case $(http_code "$key") in 401|403) exit 1 ;; esac
+  printf '%s' "$key"
 )
 setup_instabox() {
   local saved code key tries=0
@@ -1135,11 +1138,18 @@ setup_instabox() {
       warn "Instabox key saved ($(mask ibk_ "$saved")) but the check failed" "HTTP $code"
     fi
   fi
+  key=${INSTABOX_API_KEY:-}
+  if [ -z "$saved" ] && valid_ibk "$key" && [ "$(http_code "$key")" = 200 ]; then
+    write_env INSTABOX_API_KEY "$key" || { bad "Could not write $(cfg)." >&2; exit 1; }
+    STATUS_INSTABOX="OK ($(mask ibk_ "$key"))"; INSTABOX_KEY_CHANGED=1
+    ok "Saved the working Instabox key from your shell" "$(mask ibk_ "$key")"
+    return
+  fi
   [ "$EXPRESS" = 1 ] || ask "Instabox account" "Your cloud machines run there. Setup can sign you in with your browser" "and create the API key, or you can paste a key you already have."
+  [ -z "$PREFETCH_PID" ] || { wait "$PREFETCH_PID" 2>/dev/null; PREFETCH_PID=""; }
   if yn_yes "Sign in and create the key?"; then
-    [ -z "$PREFETCH_PID" ] || { wait "$PREFETCH_PID" 2>/dev/null; PREFETCH_PID=""; }
     hint "Sign in to Instabox if your browser opens; your cloud machines run there."
-    if key=$(create_ibk) && valid_ibk "$key"; then
+    if key=$(create_ibk); then
       IBX_SIGNED_IN=1 # create_ibk ran in a subshell
       write_env INSTABOX_API_KEY "$key" || { bad "Could not write $(cfg)." >&2; exit 1; }
       STATUS_INSTABOX="OK ($(mask ibk_ "$key"))"
@@ -1484,14 +1494,21 @@ setup_coordinators() {
 offer_coordinators() { case $PROVIDER in self-hosted|boat) return 0 ;; esac; setup_coordinators "$1"; }
 
 # Prints the JSON list of the org's secrets (nothing if the org lookup fails).
-secrets_list() { # optional $1: the key to use (default: the saved one)
-  local key orgs id
+# ibx_org: the org an Instabox key belongs to. Secrets are written there and read there, whatever org your sign-in defaults to.
+ibx_org() { # optional $1: the key to use (default: the saved one)
+  local key id path
   key=${1:-$(get_saved INSTABOX_API_KEY)}
-  orgs=$(api_get "$key" /v1/orgs) || true
-  id=$(printf '%s' "$orgs" | node -e '
-    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
-    const a=Array.isArray(j)?j:(j.items||j.data||j.orgs||[]);const o=a.find(x=>x&&x.personal)||a[0];console.log(o&&o.id||"")}catch{console.log("")}})') || true
-  [[ $id =~ ^[A-Za-z0-9_.-]+$ ]] || return 0
+  for path in /v1/me /v1/orgs; do
+    id=$(api_get "$key" "$path" | node -e '
+      let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
+      const a=j.org?[j.org]:Array.isArray(j)?j:(j.items||j.data||j.orgs||[]);const o=a.find(x=>x&&x.personal)||a[0];console.log(o&&o.id||"")}catch{console.log("")}})') || true
+    if [[ $id =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then printf '%s' "$id"; return 0; fi
+  done
+}
+secrets_list() { # optional $1: the key to use (default: the saved one)
+  local key id
+  key=${1:-$(get_saved INSTABOX_API_KEY)}
+  id=$(ibx_org "$key"); [ -n "$id" ] || return 0
   api_get "$key" "/v1/orgs/$id/secrets" || true
 }
 
@@ -1565,7 +1582,15 @@ setup_alerts() {
   else warn "Could not change the alerts (your login may not be the workspace's owner or admin, or may point at another account)" "check with npx instabox@latest whoami, or set them at https://instabox.sh Billing, or: $fix"; fi
 }
 
-gh_signed_in() { command -v gh >/dev/null && gh auth token --hostname github.com >/dev/null 2>&1; }
+# gh prefers an exported token, which may be short-lived, over its own sign-in; setup wants the sign-in.
+gh_token() { env -u GH_TOKEN -u GITHUB_TOKEN gh auth token --hostname github.com 2>/dev/null; }
+gh_signed_in() { command -v gh >/dev/null && gh_token >/dev/null; }
+# set_gh_token: GH_TOKEN for the key's org; the value comes from stdin or, on a terminal, from the CLI's hidden prompt.
+set_gh_token() {
+  local org a=(--host github.com --host api.github.com)
+  org=$(ibx_org </dev/null); [ -z "$org" ] || a+=(--org "$org")
+  ibx_npx secrets set GH_TOKEN "${a[@]}"
+}
 # GitHub fills in the token page from this link; only the repos are left to choose.
 GH_NEW="https://github.com/settings/personal-access-tokens/new"
 GH_FORM="$GH_NEW?name=cloudy-cloud&expires_in=366&contents=write&pull_requests=write&workflows=write&actions=read&statuses=read"
@@ -1579,7 +1604,7 @@ setup_github_gh() {
     "You are signed in to the GitHub CLI (gh), so setup can use that sign-in now." "It lets subagents reach every repo you can. To limit them to chosen repos," "answer n and create a token for those repos instead."
   [ "$EXPRESS" = 1 ] || yn "Use your gh sign-in?" || return 1
   ibx_signin || return 1
-  gh auth token --hostname github.com | tr -d '\r\n' | ibx_npx secrets set GH_TOKEN --host github.com --host api.github.com >/dev/null || { warn "Could not store the gh sign-in, so create a token instead"; return 1; }
+  gh_token | tr -d '\r\n' | set_gh_token >/dev/null || { warn "Could not store the gh sign-in, so create a token instead"; return 1; }
   [ "$(gh_secret_state)" = yes ] || { warn "GH_TOKEN is not visible to your Instabox API key, so create a token instead" "check the account with: npx --yes instabox@latest whoami"; return 1; }
   GH_RESULT="OK (GH_TOKEN stored in Instabox)"; ok "GitHub access is stored" "from your gh sign-in"
 }
@@ -1605,7 +1630,7 @@ setup_github() {
   open_url "$GH_FORM"
   # The token goes from the terminal straight to the Instabox CLI; this script never sees it.
   ibx_signin
-  ibx_npx secrets set GH_TOKEN --host github.com --host api.github.com </dev/tty
+  set_gh_token </dev/tty
   spin_start "Confirming GH_TOKEN"
   state=$(gh_secret_state)
   spin_stop
@@ -1785,15 +1810,17 @@ offer_always_on() {
 # offer_express: a first setup with the defaults needs one yes. Anything already chosen or saved keeps the step-by-step flow.
 PREFETCH_PID=""
 offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER
+  local n
   [ "$MORE" = 0 ] && command -v claude >/dev/null || return 0
   case ${1:-instabox},${2:-instabox} in instabox,instabox) ;; *) return 0 ;; esac
-  [ -z "$(get_saved INSTABOX_API_KEY)$(get_saved CLOUDY_CLOUD_AGENTS)" ] || return 0
+  [ -z "${INSTABOX_API_KEY:-}$(get_saved CLOUDY_CLOUD_AGENTS)" ] || return 0
+  for n in INSTABOX_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do [ -z "$(get_saved $n)" ] || return 0; done
   # Fills npm's download cache while you read, so the first Instabox call does not wait for it.
   ibx_npx --version >/dev/null 2>&1 </dev/null & PREFETCH_PID=$!
   local gh="create a token on a page that opens filled in, then paste it here"
   ! gh_signed_in || gh="use your gh sign-in, so subagents can reach every repo you can"
   ask "Setup will do this now" \
-    "1. Install the cloudycloud command" \
+    "1. Install the cloudycloud command and its Claude Code skills" \
     "2. Instabox: sign in with your browser and save a key" \
     "3. Claude: sign in with your browser to make a token for subagents" \
     "4. GitHub: $gh" \
@@ -2000,7 +2027,7 @@ main() {
   if [ -z "$host" ] && [ "$ALWAYS_ON" = 1 ]; then box_text "  claude" "$C_B$C_ACC"
   else box_text "  cloudy-cloud${host:+ $host}" "$C_B$C_ACC"; fi
   box_text "then type:"
-  box_text "  use a subagent to run hostname, write it to proof.txt," "$C_ACC"
+  box_text "  use a cloud agent to run hostname, write it to proof.txt," "$C_ACC"
   box_text "  commit and push, and tell me the result" "$C_ACC"
   box_close
   hint "Recommended: block direct pushes to your main branch. In a repo, run: cloudy-cloud protect"

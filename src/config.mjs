@@ -73,7 +73,7 @@ export function envLine(key, value) {
 
 // The repository `run` and `exec` use without --repo: the one around the current folder.
 export function currentRepo(cwd = process.cwd()) {
-  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || cwd; } catch { return cwd; }
+  try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\r?\n$/, '') || cwd; } catch { return cwd; }
 }
 
 // What the env file holds (only the names cloudy-cloud knows); a missing file is fine.

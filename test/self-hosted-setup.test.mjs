@@ -84,6 +84,7 @@ test('doctor: on any other provider runs the setup check, returns its status and
   const { runDoctor } = await import('../src/self-hosted-setup.mjs');
   assert.equal(await runDoctor({ env: {}, check: () => 1 }), 1);
   const g = rig(mac());
+  writeFileSync(join(g.dir, 'bin/curl'), '#!/bin/sh\nexit 1\n'); chmodSync(join(g.dir, 'bin/curl'), 0o755); // no network
   const r = g.run(['doctor']);
   assert.equal(r.code, 1, r.text); // nothing is set up in the rig
   assert.match(r.out, /Check failed/);

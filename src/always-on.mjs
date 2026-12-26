@@ -2,9 +2,9 @@
 // remember to start `cloudy-cloud` instead of `claude`. It registers this server at user scope with Claude Code's own
 // `claude mcp add`, and allows the same tools the launcher allows, so an unattended session never stops at a prompt.
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { helpText } from './cli-help.mjs';
 
@@ -30,9 +30,12 @@ export const registered = (env) => readObject(claudeJson(env)).mcpServers?.[NAME
 // An entry counts as ours only when it runs this package's MCP server; anything else named "cloud" belongs to the user.
 export const isOurs = (entry) => {
   const words = [entry?.command, ...(Array.isArray(entry?.args) ? entry.args : [])].map(String);
-  return words.includes('mcp-server') && words.some((w) => /^cloudy-?cloud(@.*)?$/.test(basename(w)));
+  return words.includes('mcp-server') && words.some((w) => /^cloudy-?cloud(@.*)?$/.test(isAbsolute(w) ? basename(w) : w)); // @someone/cloudycloud is not ours
 };
-export const isOn = (env) => { try { return isOurs(registered(env)); } catch { return false; } };
+// On means it works: our entry, a command that exists, and permission for every tool. Anything less, and setup offers it again.
+export const isOn = (env) => { try { const e = registered(env), a = readObject(settingsFile(env)).permissions?.allow; return isOurs(e) && works(e, env) && ALLOWED.every((t) => a?.includes(t)); } catch { return false; } };
+// What `on` added to this Claude Code profile, so `off` removes that and nothing the user had before.
+const recordFile = (env) => join(dirname(settingsFile(env)), 'cloudy-cloud-on.json');
 
 // The command Claude Code runs. npx's cache is temporary, so from there use the installed command, else npx itself.
 export function serverCommand(root, env) {
@@ -41,30 +44,38 @@ export function serverCommand(root, env) {
     const file = join(dir, 'cloudycloud');
     try { accessSync(file, constants.X_OK); if (!realpathSync(file).includes('/_npx/')) return [file, 'mcp-server']; } catch { /* not here */ }
   }
-  return ['npx', '-y', 'cloudycloud', 'mcp-server'];
+  return ['npx', '-y', 'cloudycloud@latest', 'mcp-server']; // @latest: never an older copy inside the current repository
 }
 
-// False for a command file that is gone (a removed checkout) or sits in npx's temporary cache.
-function works(command) {
-  if (!String(command).startsWith('/')) return true;
+// False for a command that is gone (a removed checkout, an uninstalled package) or sits in npx's temporary cache.
+function works(entry, env) {
+  const command = String(entry.command);
   if (command.includes('/_npx/')) return false;
-  try { accessSync(command, constants.X_OK); return true; } catch { return false; }
+  const files = isAbsolute(command) ? [command] : (entry.env?.PATH || env.PATH || '').split(delimiter).filter(Boolean).map((d) => join(d, command));
+  return files.some((f) => { try { accessSync(f, constants.X_OK); return true; } catch { return false; } });
 }
 
-// Adds or removes our entries in permissions.allow and keeps everything else. A linked settings file stays a link.
-function editAllow(env, on) {
-  let file = settingsFile(env);
-  const settings = readObject(file);
-  const before = settings.permissions?.allow ?? [];
-  if (!Array.isArray(before)) throw new Error(`permissions.allow in ${file} is not a list, so it was not changed.\nNext step: fix that file, then run this command again.`);
-  const after = on ? [...before, ...ALLOWED.filter((t) => !before.includes(t))] : before.filter((t) => !ALLOWED.includes(t));
-  if (after.length === before.length) return;
-  settings.permissions = { ...settings.permissions, allow: after };
-  mkdirSync(dirname(file), { recursive: true });
-  let mode = 0o600;
-  try { file = realpathSync(file); mode = statSync(file).mode & 0o777; } catch { /* a new file */ }
+function writeJson(path, value) {
+  mkdirSync(dirname(path), { recursive: true });
+  let file = path, mode = 0o600;
+  try { file = realpathSync(path); mode = statSync(file).mode & 0o777; } catch { /* a new file */ }
   const temp = `${file}.${process.pid}.tmp`;
-  try { writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode, flag: 'wx' }); renameSync(temp, file); } catch (e) { rmSync(temp, { force: true }); throw e; }
+  try { writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, { mode, flag: 'wx' }); renameSync(temp, file); } catch (e) { rmSync(temp, { force: true }); throw e; }
+}
+
+// The settings and their allow list, or an error that says how to fix the file. A linked settings file stays a link.
+function readSettings(env) {
+  const file = settingsFile(env);
+  if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    try { realpathSync(file); } catch { throw new Error(`${file} is a link to a file that does not exist, so it was not changed.\nNext step: restore the linked file or remove the link, then run this command again.`); }
+  }
+  const settings = readObject(file), allow = settings.permissions?.allow ?? [];
+  if (!Array.isArray(allow)) throw new Error(`permissions.allow in ${file} is not a list, so it was not changed.\nNext step: fix that file, then run this command again.`);
+  return { settings, allow };
+}
+function writeAllow(env, settings, allow) {
+  settings.permissions = { ...settings.permissions, allow };
+  writeJson(settingsFile(env), settings);
 }
 
 function claude(args, env) {
@@ -76,23 +87,42 @@ function claude(args, env) {
 export function turnOn(root, env) {
   const entry = registered(env);
   if (entry && !isOurs(entry)) throw new Error(`Claude Code already has a different MCP server named "${NAME}", so nothing was changed.\nNext step: rename or remove it (claude mcp remove ${NAME} -s user), then run: cloudycloud on`);
-  editAllow(env, true); // first: it can refuse a broken settings file before anything is registered
-  if (entry && works(entry.command)) return false; // also keeps an entry the user wrote by hand
-  if (entry) claude(['mcp', 'remove', NAME, '-s', 'user'], env);
-  claude(['mcp', 'add', '--scope', 'user', NAME, '--', ...serverCommand(root, env)], env);
-  return true;
+  const { settings, allow } = readSettings(env); // can refuse a broken file before anything changes
+  const record = { registered: false, allow: [], ...readObject(recordFile(env)) };
+  const add = !entry || !works(entry, env); // a working entry the user wrote by hand is kept
+  if (add) {
+    if (entry && Object.keys(entry.env ?? {}).length) throw new Error(`The "${NAME}" MCP server in Claude Code has its own environment variables, but its command no longer works (${entry.command}), so nothing was changed.\nNext step: save those variables, run claude mcp remove ${NAME} -s user, then run: cloudycloud on`);
+    if (entry) claude(['mcp', 'remove', NAME, '-s', 'user'], env);
+    claude(['mcp', 'add', '--scope', 'user', NAME, '--', ...serverCommand(root, env)], env);
+    record.registered = true;
+    writeJson(recordFile(env), record);
+  }
+  // Permission comes last, so a failed registration leaves none behind.
+  const missing = ALLOWED.filter((t) => !allow.includes(t));
+  if (missing.length) {
+    record.allow = [...new Set([...record.allow, ...missing])];
+    writeJson(recordFile(env), record);
+    writeAllow(env, settings, [...allow, ...missing]);
+  }
+  return add || missing.length > 0;
 }
 
 export function turnOff(env) {
   const entry = registered(env);
   if (entry && !isOurs(entry)) throw new Error(`The MCP server named "${NAME}" in Claude Code is not Cloudy Cloud's, so nothing was changed.`);
-  editAllow(env, false);
-  if (entry) claude(['mcp', 'remove', NAME, '-s', 'user'], env);
+  const { settings, allow } = readSettings(env);
+  const record = { registered: false, allow: [], ...readObject(recordFile(env)) };
+  const kept = allow.filter((t) => !record.allow.includes(t));
+  if (kept.length < allow.length) writeAllow(env, settings, kept);
+  if (entry && record.registered) claude(['mcp', 'remove', NAME, '-s', 'user'], env);
+  rmSync(recordFile(env), { force: true });
+  if (entry && !record.registered) throw new Error(`The "${NAME}" MCP server was in Claude Code before cloudycloud on, so it was kept.\nNext step: to remove it too, run: claude mcp remove ${NAME} -s user`);
   return Boolean(entry);
 }
 
 export function main(argv, { env = process.env, root = join(dirname(fileURLToPath(import.meta.url)), '..'), out = console.log, err = console.error } = {}) {
   const [cmd, ...rest] = argv;
+  if (env.CLAUDE_CONFIG_DIR) env = { ...env, CLAUDE_CONFIG_DIR: resolve(env.CLAUDE_CONFIG_DIR) }; // claude runs from the home folder below
   if (cmd === 'state' && !rest.length) return isOn(env) ? 0 : 1; // for install.sh
   if (rest.length || !['on', 'off'].includes(cmd)) { err(helpText(cmd === 'off' ? 'off' : 'on', true)); return 2; }
   try {

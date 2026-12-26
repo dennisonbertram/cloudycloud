@@ -160,7 +160,7 @@ Other commands: `cloudycloud mcp ls` lists what is saved and which secrets it ne
 In the `cloudycloud` session, type:
 
 ```
-use a subagent to run hostname, write it to proof.txt, commit and push, and tell me the result
+use a cloud agent to run hostname, write it to proof.txt, commit and push, and tell me the result
 ```
 
 **Expected:** the answer names a hostname starting with `instabox-sbx-`, and ends with `Pushed to origin cloudy-cloud/<id> at <sha>`. Then confirm the file reached GitHub:

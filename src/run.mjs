@@ -48,7 +48,7 @@ function readRunRecord(id) {
   return record;
 }
 
-function parse(argv) {
+export function parse(argv) {
   const out = { json: false, explain: false, timeout: 35 * 60, rest: [] };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -455,7 +455,9 @@ export async function main(argv = process.argv.slice(2)) {
     print(result, options.json);
     return result.error || checkBad(result) ? (process.exitCode === 124 ? 124 : 1) : 0;
   } catch (error) {
-    const result = { status: 'failed', error: true, ...(error.runId && { run_id: error.runId }), message: error.message, action: 'run cloudy-cloud doctor to check your setup, then run the command again' };
+    const result = { status: 'failed', error: true, ...(error.runId && { run_id: error.runId }), message: error.message, action: error.runId
+      ? 'A worker may already be running. Run cloudy-cloud ls first; if this job is there, use or stop it instead of starting it again. If it is not, run cloudy-cloud doctor, then run the command again'
+      : 'run cloudy-cloud doctor to check your setup, then run the command again' };
     print(result, options.json);
     return 1;
   }

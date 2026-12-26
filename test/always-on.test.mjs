@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { ALLOWED, isOurs, main, serverCommand } from '../src/always-on.mjs';
 import { INSTRUCTIONS, tools } from '../src/mcp.mjs';
 
@@ -61,11 +61,20 @@ test("another MCP server named cloud is never replaced or removed", () => {
 });
 
 test('a working entry added by hand is kept; one whose command is gone is replaced', () => {
-  const g = rig({ config: { mcpServers: { cloud: { command: 'cloudycloud', args: ['mcp-server'], env: { A: '1' } } } } });
+  const mine = { command: 'cloudycloud', args: ['mcp-server'], env: { A: '1' } };
+  const g = rig({ config: { mcpServers: { cloud: mine } }, settings: JSON.stringify({ permissions: { allow: [ALLOWED[0]] } }) });
+  writeFileSync(join(g.home, 'bin/cloudycloud'), '#!/bin/sh\n'); chmodSync(join(g.home, 'bin/cloudycloud'), 0o755);
+  assert.equal(g.run('state'), 1); // permissions are missing
   assert.equal(g.run('on'), 0);
+  assert.equal(g.run('state'), 0);
   assert.deepEqual(g.calls(), []);
   assert.deepEqual(g.read().permissions.allow, ALLOWED);
+  assert.equal(g.run('off'), 1); // says the entry was there before
+  assert.match(g.err.join(''), /so it was kept[\s\S]*Next step: .*claude mcp remove cloud/);
+  assert.deepEqual(g.servers().cloud, mine);
+  assert.deepEqual(g.read().permissions.allow, [ALLOWED[0]]);
   const gone = rig({ config: { mcpServers: { cloud: { command: '/gone/bin/cloudycloud', args: ['mcp-server'] } } } });
+  assert.equal(gone.run('state'), 1);
   assert.equal(gone.run('on'), 0);
   assert.equal(gone.servers().cloud.command, join(root, 'bin/cloudy-cloud'));
 });
@@ -76,21 +85,27 @@ test('a linked settings file stays a link', () => {
   assert.equal(g.run('on'), 0);
   assert.ok(lstatSync(g.file).isSymbolicLink());
   assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')).permissions.allow, ALLOWED);
+  const d = rig(); symlinkSync(join(d.home, 'missing.json'), d.file);
+  assert.equal(d.run('on'), 1);
+  assert.ok(lstatSync(d.file).isSymbolicLink());
+  assert.deepEqual(d.calls(), []);
 });
 
 test('without Claude Code, on says how to install it', () => {
   const g = rig(); g.env.PATH = '/nonexistent';
   assert.equal(g.run('on'), 1);
   assert.match(g.err.join(''), /Next step: install it/);
+  assert.ok(!existsSync(g.file)); // a failed registration leaves no permission behind
 });
 
 test("from npx's temporary cache the installed command is registered, else npx itself", () => {
   const g = rig(), cache = '/x/_npx/ab/node_modules/cloudycloud';
-  assert.deepEqual(serverCommand(cache, g.env), ['npx', '-y', 'cloudycloud', 'mcp-server']);
+  assert.deepEqual(serverCommand(cache, g.env), ['npx', '-y', 'cloudycloud@latest', 'mcp-server']);
   const file = join(g.home, 'bin/cloudycloud'); writeFileSync(file, '#!/bin/sh\n'); chmodSync(file, 0o755);
   assert.deepEqual(serverCommand(cache, g.env), [file, 'mcp-server']);
   assert.ok(isOurs({ command: 'npx', args: ['-y', 'cloudycloud', 'mcp-server'] }));
   assert.ok(!isOurs({ command: 'cloud', args: ['mcp-server'] }));
+  assert.ok(!isOurs({ command: 'npx', args: ['-y', '@acme/cloudycloud', 'mcp-server'] }));
 });
 
 test('the launcher allows the same tools, every one exists, and the instructions fit the client limit', () => {
@@ -99,4 +114,17 @@ test('the launcher allows the same tools, every one exists, and the instructions
   const names = tools.map((t) => `mcp__cloud__${t.name}`);
   for (const t of ALLOWED) assert.ok(names.includes(t), t);
   assert.ok(INSTRUCTIONS.length <= 2048, String(INSTRUCTIONS.length));
+});
+
+test('a broken entry with its own variables is never replaced, and a relative CLAUDE_CONFIG_DIR names one profile', () => {
+  const entry = { command: '/gone/bin/cloudycloud', args: ['mcp-server'], env: { A: '1' } };
+  const g = rig({ config: { mcpServers: { cloud: entry } } });
+  assert.equal(g.run('on'), 1);
+  assert.match(g.err.join(''), /own environment variables[\s\S]*Next step:/);
+  assert.deepEqual(g.servers().cloud, entry);
+  const p = rig(); p.env.CLAUDE_CONFIG_DIR = relative(process.cwd(), join(p.home, 'profile'));
+  writeFileSync(join(p.home, 'bin/claude'), `#!/bin/sh\nprintf %s "$CLAUDE_CONFIG_DIR" > "${p.home}/seen"\n`);
+  assert.equal(p.run('on'), 0, p.err.join('\n'));
+  assert.equal(readFileSync(join(p.home, 'seen'), 'utf8'), join(p.home, 'profile'));
+  assert.ok(existsSync(join(p.home, 'profile/settings.json')));
 });

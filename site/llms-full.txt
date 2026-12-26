@@ -279,7 +279,7 @@ For another MCP client, run `cloudycloud mcp-server --repo PATH` and configure t
 Pass a prompt with `-p` to run once and print the answer. Any argument other than the Cloudy Cloud commands goes to Claude Code:
 
 ```
-cloudycloud -p "use a subagent to run hostname, then report the result"
+cloudycloud -p "use a cloud agent to run hostname, then report the result"
 ```
 
 Without a terminal there is nobody to approve permission prompts, so your session cannot run commands such as `git fetch` to check a subagent's branch. Allow the commands you want with `--allowedTools`, or pick a mode with `--permission-mode` (`acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk` or `plan`):
@@ -316,7 +316,7 @@ Which agent a *worker* runs is separate from your main session: it is set by the
 These steps are the same on every main session. Ask in plain language. This prompt is the runbook's check that everything works:
 
 ```
-use a subagent to run hostname, write it to proof.txt, commit and push, and tell me the result
+use a cloud agent to run hostname, write it to proof.txt, commit and push, and tell me the result
 ```
 
 The MCP client starts the subagent and returns at once. In a terminal session on Claude Code 2.1.304 or later, the footer shows a count such as `3 MCP tasks`, and `/tasks` lists each subagent with a progress line, for example:
