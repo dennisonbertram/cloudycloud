@@ -30,7 +30,7 @@ c947e8fb3aaff93f de098fcf24dac547 7ac2c0b9200608ce f532b3654bf4cd36 efbe896aa202
 
 const recordFile = (env) => join(home(env), '.config/cloudy-cloud/skills.json');
 function readRecord(env) {
-  try { const r = JSON.parse(readFileSync(recordFile(env), 'utf8')); return { version: String(r.version ?? ''), copies: { ...r.copies } }; } catch { return { version: '', copies: {} }; }
+  try { const r = JSON.parse(readFileSync(recordFile(env), 'utf8')); return { versions: { ...r.versions }, copies: { ...r.copies } }; } catch { return { versions: {}, copies: {} }; }
 }
 function writeRecord(env, record) {
   const file = recordFile(env), temp = `${file}.${process.pid}`;
@@ -50,6 +50,9 @@ export function hashDir(dir) {
 const versionOf = (root) => JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 const fromNpm = (root) => root.split('/').includes('node_modules');
 
+// A cloudycloud folder of any version, by the launcher that stands next to its skills folder.
+const isOurRoot = (dir) => existsSync(join(dir, 'bin/cloudy-cloud'));
+
 // What stands at dest: 'missing', 'link' (ours, into a cloudycloud folder), 'copy' (as shipped), or 'yours'.
 function stateOf(dest, name, record, ours) {
   const st = lstatSync(dest, { throwIfNoEntry: false });
@@ -57,10 +60,10 @@ function stateOf(dest, name, record, ours) {
   if (st.isSymbolicLink()) {
     const target = resolve(dirname(dest), readlinkSync(dest));
     // A link that leads nowhere is ours only when we recorded making it: a disk of the user's may just be unplugged.
-    return record.copies[dest] === `link:${target}` || (target.endsWith(`/skills/${name}`) && existsSync(join(target, '../../src/skills.mjs'))) ? 'link' : 'yours';
+    return record.copies[dest] === `link:${target}` || (target.endsWith(`/skills/${name}`) && isOurRoot(join(target, '../..'))) ? 'link' : 'yours';
   }
   // The skills folder can itself be a link into a cloudycloud checkout: those are the originals.
-  if (!st.isDirectory() || existsSync(join(realpathSync(dirname(dest)), '../src/skills.mjs'))) return 'yours';
+  if (!st.isDirectory() || isOurRoot(dirname(realpathSync(dirname(dest))))) return 'yours';
   return unedited(dest, record, ours) ? 'copy' : 'yours';
 }
 function unedited(dir, record, ours) {
@@ -104,11 +107,12 @@ const busy = () => { throw new Error('another Cloudy Cloud process is changing t
 // Installs the skills in dirs, and updates the copies that are already in the other folder, so one version covers all.
 // Returns { changed: [dest], kept: [dest] }; kept are the user's own or edited ones in dirs.
 export function installSkills(dirs, env, { root = ROOT } = {}) {
-  return locked(env, () => install(dirs, env, resolve(root))) ?? busy();
+  return locked(env, () => install(dirs, [...dirs, ...allDirs(env)], env, resolve(root))) ?? busy();
 }
-function install(dirs, env, root) {
+// dirs get every skill; the rest of `all` only has its copies updated.
+function install(dirs, all, env, root) {
   const record = readRecord(env), link = !fromNpm(root), changed = [], kept = [];
-  for (const dir of new Set([...dirs, ...allDirs(env)])) for (const name of SKILLS) {
+  for (const dir of new Set(all)) for (const name of SKILLS) {
     const source = join(root, 'skills', name), dest = join(dir, name), hash = hashDir(source), state = stateOf(dest, name, record, hash);
     if (state === 'yours') { if (dirs.includes(dir)) kept.push(dest); continue; }
     if (!dirs.includes(dir) && state !== 'copy') continue; // removed by the user, or a link that updates itself
@@ -117,7 +121,7 @@ function install(dirs, env, root) {
     if (!current) changed.push(dest);
     record.copies[dest] = link ? `link:${source}` : hash;
   }
-  record.version = versionOf(root);
+  for (const dir of all) if (existsSync(dir)) record.versions[dir] = versionOf(root); // per folder: each Claude Code profile has its own
   writeRecord(env, record);
   // A link of the user's to a folder that is current by now (npx skills add makes those) is no other version.
   return { changed, kept: kept.filter((d) => { try { return hashDir(realpathSync(d)) !== hashDir(join(root, 'skills', basename(d))); } catch { return true; } }) };
@@ -128,9 +132,9 @@ function install(dirs, env, root) {
 export function refreshSkills(env = process.env, root = ROOT) {
   try {
     root = resolve(root);
-    const due = () => { const { version } = readRecord(env); return !version || isNewer(versionOf(root), version); };
-    if (!fromNpm(root) || !allDirs(env).some((d) => existsSync(d)) || !due()) return [];
-    return locked(env, () => (due() ? install([], env, root).changed : [])) ?? []; // checked again under the lock
+    const due = () => { const { versions } = readRecord(env); return allDirs(env).filter((d) => existsSync(d) && (!versions[d] || isNewer(versionOf(root), versions[d]))); };
+    if (!fromNpm(root) || !due().length) return [];
+    return locked(env, () => install([], due(), env, root).changed) ?? []; // checked again under the lock
   } catch { return []; }
 }
 

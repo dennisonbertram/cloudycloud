@@ -86,7 +86,7 @@ test('a copy is recognized by its content', () => {
 test('a skills folder that is a link into a checkout is never touched: those are the originals', () => {
   const x = rig(), checkout = join(x.home, 'checkout');
   cpSync(join(repo, 'skills'), join(checkout, 'skills'), { recursive: true });
-  mkdirSync(join(checkout, 'src')); writeFileSync(join(checkout, 'src/skills.mjs'), '');
+  mkdirSync(join(checkout, 'bin')); writeFileSync(join(checkout, 'bin/cloudy-cloud'), ''); // any version has this file
   mkdirSync(join(x.home, '.claude')); symlinkSync(join(checkout, 'skills'), x.claude);
   assert.deepEqual(removeSkills([x.claude], x.env), []);
   installSkills([x.claude], x.env, { root: x.pkg('0.11.0') });
@@ -112,6 +112,21 @@ test('turning on one agent also updates the copies of the others, and a second p
   assert.throws(() => installSkills([x.claude], x.env, { root: next }), /another Cloudy Cloud process/);
   utimesSync(lock, 1, 1); // left by a crash
   assert.equal(refreshSkills(x.env, x.pkg('0.13.0')).length, 6);
+});
+
+test('each Claude Code profile is updated on its own first start, and a link of an old checkout becomes a copy', () => {
+  const x = rig(), next = x.pkg('0.12.0'), other = { ...x.env, CLAUDE_CONFIG_DIR: join(x.home, 'work') }, old = join(x.home, 'checkout');
+  installSkills([x.claude], x.env, { root: x.pkg('0.11.0') });
+  installSkills([skillDir('claude', other)], other, { root: x.pkg('0.11.0') });
+  assert.equal(refreshSkills(x.env, next).length, 3);
+  assert.equal(refreshSkills(other, next).length, 3);
+  assert.equal(x.read(skillDir('claude', other)), 'cloud-dev 0.12.0');
+  mkdirSync(join(old, 'bin'), { recursive: true }); writeFileSync(join(old, 'bin/cloudy-cloud'), '');
+  mkdirSync(join(old, 'skills/cloud-dev'), { recursive: true }); mkdirSync(x.agents, { recursive: true });
+  symlinkSync(join(old, 'skills/cloud-dev'), join(x.agents, 'cloud-dev'));
+  installSkills([x.agents], x.env, { root: next });
+  assert.equal(x.read(x.agents), 'cloud-dev 0.12.0');
+  assert.ok(existsSync(join(old, 'skills/cloud-dev')), 'only the link was replaced');
 });
 
 // Every agent reads these: a name that matches its folder, at most 64 characters, and a description of at most 1024.
