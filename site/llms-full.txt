@@ -2404,9 +2404,13 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.10.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.10.1.
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.10.1 — 2026-12-26
+
+- Cloud agents and `cloud_exec` now start from a shallow clone (`git clone --depth 1`). Before, the machine refused the repository with “did not send all necessary objects”.
 
 ## 0.10.0 — 2026-12-25
 

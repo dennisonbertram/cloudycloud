@@ -2,7 +2,18 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+
+// In a shallow clone (git clone --depth 1) the oldest commits name parents this checkout does not have, and a machine
+// refuses a bundle with parents missing. These are the commits where the history of `sha` stops; [] in a full clone.
+async function shallowCommits(git, root, sha) {
+  const file = await readFile(resolve(root, await git(root, 'rev-parse', '--git-path', 'shallow')), 'utf8').catch(() => '');
+  if (!file.trim()) return [];
+  const cut = new Set(file.split('\n'));
+  return (await git(root, 'rev-list', '--max-parents=0', sha)).split('\n').filter((c) => cut.has(c));
+}
+// Run inside the machine's new repository, before it fetches the bundle.
+export const markShallow = (commits) => (commits.length ? ` && printf '%s\\n' ${commits.join(' ')} > .git/shallow` : '');
 
 // Prepared bundles live on disk while their callers wait for a machine. The bytes are
 // read only when setup is ready to upload them, and the last caller removes the file.
@@ -59,7 +70,9 @@ export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), max
           throw new Error(`The uncommitted/unpushed changes are too large to upload (${size} bytes, limit ${maxBytes}). Push the branch to GitHub first, then start the agent again.`);
         }
       }
-      return { dir, path, size, prereqs, hasBundle, sha, read: () => hasBundle ? readFile(path) : Promise.resolve(undefined) };
+      // With prereqs the machine fetches the real history from GitHub first, so nothing is cut off there.
+      const shallow = prereqs.length ? [] : await shallowCommits(git, root, sha);
+      return { dir, path, size, prereqs, shallow, hasBundle, sha, read: () => hasBundle ? readFile(path) : Promise.resolve(undefined) };
     } catch (e) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw e;
