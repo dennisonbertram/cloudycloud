@@ -3979,3 +3979,21 @@ test('a base missing on origin fails cleanly; a stale remote-tracking ref or FET
   assert.match(text(r), /base ghost was not found locally or on origin/);
   assert.equal(created.length, 0);
 });
+
+test('a used-up Claude account is reported as usage_limit, also when the limit is only in the event stream', async () => {
+  const said = "You've hit your weekly limit \u00b7 resets 10pm (UTC)";
+  const { start, wait } = await setup({ createSandbox: async () => {
+    const sbx = await timeoutSandbox()(), real = sbx.commands.run;
+    sbx.commands.run = async (cmd, o = {}) => {
+      if (!/(claude|bin\/cloudy-cloud) -p /.test(cmd)) return real(cmd, o);
+      const stdout = `${INIT}\n${JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: said, session_id: SID })}\n`;
+      await o.onStdout?.(stdout);
+      throw Object.assign(new Error('exit status 1'), { exitCode: 1, stdout, stderr: '' });
+    };
+    return sbx;
+  } });
+  const r = await wait([await start()]);
+  assert.match(r, /has reached its usage limit/);
+  assert.match(r, /resets 10pm \(UTC\)/);
+  assert.match(r, /Next step: Do not retry on this account/);
+});

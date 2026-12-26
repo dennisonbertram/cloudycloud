@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, chmodSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { saveEnv, slotsFor } from '../src/self-hosted-setup.mjs';
+import { doctorReport, saveEnv, slotsFor } from '../src/self-hosted-setup.mjs';
 import { loadEnv, consentHostId } from '../src/config.mjs';
 
 const script = resolve('src/self-hosted-setup.mjs');
@@ -423,4 +423,10 @@ test('saveEnv refuses a value with CR, LF or NUL, naming the key but never the v
     assert.ok(!e.message.includes('INJECTED') && !e.message.includes('x\ry') && !e.message.includes('x\0y'), e.message);
   }
   assert.equal(readFileSync(file, 'utf8'), 'CLOUDY_CLOUD_SSH_HOST=me@box\n');
+});
+
+test('doctor --json data: self-hosted failures carry their fix as the next step', () => {
+  const d = doctorReport('  ok    Sleep: fine\n  fail  Settings: no host\n        fix: cloudycloud setup --provider self-hosted\n');
+  assert.deepEqual(d.checks.map((c) => c.status), ['ok', 'fail']);
+  assert.equal(d.next_step, 'cloudycloud setup --provider self-hosted');
 });

@@ -305,7 +305,7 @@ export function jobsCommand(argv, { env = process.env, now = Date.now, alive = a
       repo = argv[++i];
       if (!REPO.test(repo ?? '')) return bad('--repo takes OWNER/NAME.');
     } else if (!id && ID.test(a)) id = a;
-    else if (/^run-/.test(a)) return { code: 2, err: `${a} is a run ID, not a job ID.\nNext step: cloudycloud resume ${a}` };
+    else if (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(a)) return { code: 2, err: `${a} is a run ID, not a job ID.\nNext step: cloudycloud resume ${a}` };
     else return bad(`Unknown argument "${a}".`);
   }
   const rows = createJobs(env).list().filter((r) => (!id || r.id === id) && (since === undefined || r.created >= since) && (!repo || r.repo?.toLowerCase() === repo.toLowerCase()));

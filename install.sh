@@ -1947,10 +1947,13 @@ main() {
     local how="It asks for each key it needs."
     [ "${provider_arg:-${saved_provider:-instabox}}" != instabox ] || how="It opens your browser to sign in to Instabox (https://instabox.sh, which runs the cloud machines) and to Claude, creates the keys, and uses your GitHub CLI sign-in (gh auth login) for GitHub."
     [ -z "$provider_arg" ] || again="$again --provider $provider_arg"
+    local check="$again --check-only"
+    [ "$more" != 1 ] || again="$again --more"
+    [ -z "$default_profile_arg" ] || again="$again --default-profile $default_profile_arg"
     cat >&2 <<EOT
 Setup signs in and saves keys, so a person has to run it in a terminal: $again
 Nothing was changed.
-Next step: to see what is missing, run: $again --check-only
+Next step: to see what is missing, run: $check
 Tell the user: run $again in your own terminal. $how
 EOT
     exit 1

@@ -170,6 +170,7 @@ export function doctorReport(text) {
     else if (m) checks.push({ status: { '[ok]': 'ok', '[x]': 'fail', '!': 'warn' }[m[1]] ?? m[1], message: m[2], ...(m[3] && { detail: m[3] }) });
     else if (hint && checks.length) (checks.at(-1).hints ??= []).push(hint[1]);
   }
+  next_step ??= checks.find((c) => c.status === 'fail' && c.hints)?.hints[0]; // the self-hosted checks each carry their own fix
   return { checks, ...(next_step && { next_step }) };
 }
 const checkSetup = () => spawnSync('/bin/bash', [fileURLToPath(new URL('../install.sh', import.meta.url)), '--check-only'], { stdio: 'inherit' }).status ?? 1;

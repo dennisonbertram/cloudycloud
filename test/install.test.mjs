@@ -92,6 +92,11 @@ test('refuses without a terminal from an npm install, naming cloudycloud setup',
   assert.doesNotMatch(r.stdout + r.stderr, /\.\/install\.sh/);
 });
 
+test('the handed-over setup command keeps the options that were asked for', () => {
+  const r = spawnSync('/bin/bash', [script, '--more', '--provider', 'boat'], { encoding: 'utf8', input: '', env: { PATH: process.env.PATH, HOME: tmp(), CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') } });
+  assert.match(r.stderr, /Tell the user: run \S.* --provider boat --more in your own terminal/);
+});
+
 test('refuses without a terminal', () => {
   const r = spawnSync('/bin/bash', [script], { encoding: 'utf8', input: '' });
   assert.equal(r.status, 1);
