@@ -1862,7 +1862,10 @@ offer_always_on() {
     [ "$EXPRESS" = 1 ] || ask "Use cloud agents in every session of $found" "You then start them as usual, with no separate command to remember." \
       "This adds one MCP server and permission for its tools to the user settings" "of each. Undo it any time with: cloudycloud off"
     # shellcheck disable=SC2086
-    if yn_yes "Turn it on?"; then node "$1/src/always-on.mjs" on $names | sed '/: cloud agents/!d;s/^/  /' || true; fi
+    if yn_yes "Turn it on?"; then
+      found=$(node "$1/src/always-on.mjs" on $names) || warn "Cloud agents are not on in every agent (see above)" "fix that, then run: cloudycloud on"
+      printf '%s\n' "$found" | sed '/: cloud agents/!d;s/^/  /'
+    fi
   fi
   a=${AGENTS%%,*}; ! agents_has claude || a=claude
   [ "$a" = free-pi ] || ! node "$1/src/always-on.mjs" state "$a" || ALWAYS_ON=1
@@ -1885,7 +1888,7 @@ offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER ROOT
     "2. Instabox: sign in with your browser and save a key" \
     "3. Claude: sign in with your browser to make a token for subagents" \
     "4. GitHub: $gh" \
-    "5. Turn on cloud agents in every session (undo: cloudycloud off) of:" "   $(node "$3/src/always-on.mjs" found)" \
+    "5. Turn on cloud agents in every session (undo: cloudycloud off) of:" "   $(PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin" node "$3/src/always-on.mjs" found)" \
     "Answer n to choose each step yourself."
   if yn_yes "Do all of this now?"; then EXPRESS=1; fi
 }

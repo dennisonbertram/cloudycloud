@@ -2,7 +2,7 @@
 // opencode, pi and OMP, so nobody has to remember to start `cloudy-cloud` instead. It registers this server in each agent's own
 // user settings and lets the agent use the tools without asking, so an unattended session never stops at a prompt.
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,7 @@ const settingsFile = (env) => join(env.CLAUDE_CONFIG_DIR || join(home(env), '.cl
 
 function readObject(file) {
   let text;
-  try { text = readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return {}; throw new Error(`Could not read ${file}: ${e.message}`); }
+  try { text = readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return {}; throw new Error(`Could not read ${file}: ${e.message}\nNext step: check that it is a file you can read, then run this command again.`); }
   if (!text.trim()) return {};
   let value;
   try { value = JSON.parse(text); } catch { value = null; }
@@ -63,6 +63,7 @@ function works(entry, env) {
 const writeJson = (path, value) => writeText(path, `${JSON.stringify(value, null, 2)}\n`);
 function writeText(path, text) {
   mkdirSync(dirname(path), { recursive: true });
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() && !existsSync(path)) throw new Error(`${path} is a link to a file that does not exist, so it was not changed.\nNext step: restore the linked file or remove the link, then run this command again.`);
   let file = path, mode = 0o600;
   try { file = realpathSync(path); mode = statSync(file).mode & 0o777; } catch { /* a new file */ }
   const temp = `${file}.${process.pid}.tmp`;
@@ -132,16 +133,18 @@ export function turnOff(env) {
 }
 
 // ---- Codex, opencode, pi and OMP ----
-// Each agent: label, cmd (its command), entry(env) -> its "cloud" server as { command, args, off? } or undefined, add(env, start)
-// and remove(env). Shared rules in agentOn and agentOff: only our own entry is ever replaced or removed.
-const readText = (file) => { try { return readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; throw new Error(`Could not read ${file}: ${e.message}`); } };
+// Each agent: label, cmd (its command), entry(env) -> its "cloud" server as { command, args, off? } or undefined, add(env, start),
+// which adds or replaces it, and remove(env). Shared rules in agentOn and agentOff: only our own entry is ever replaced or removed.
+const readText = (file) => { try { return readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; throw new Error(`Could not read ${file}: ${e.message}\nNext step: check that it is a file you can read, then run this command again.`); } };
+// Relative folders are resolved here once: agents run from other folders than this command.
+const absolute = (env) => ({ ...env, ...Object.fromEntries(['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR', 'XDG_CONFIG_HOME', 'CLOUDY_CLOUD_CONFIG'].filter((k) => env[k]).map((k) => [k, resolve(env[k])])) });
 const customConfig = (env) => (env.CLOUDY_CLOUD_CONFIG ? { env: { CLOUDY_CLOUD_CONFIG: env.CLOUDY_CLOUD_CONFIG } } : {}); // pi and Codex pass on only named variables
 
 // pi and OMP read the same mcp.json format; PI_CODING_AGENT_DIR can even point both at one file.
 // The timeout is seconds for pi and milliseconds for OMP; this value is long enough for cloud_agent_wait (1,560 s) in both.
 const MCP_JSON = { exposure: 'direct', timeout: 1_800_000 };
 function jsonAgent(label, cmd, dir) {
-  const file = (env) => join(env.PI_CODING_AGENT_DIR ? resolve(env.PI_CODING_AGENT_DIR) : dir(env), 'mcp.json');
+  const file = (env) => join(env.PI_CODING_AGENT_DIR || dir(env), 'mcp.json');
   const read = (env) => {
     const j = readObject(file(env)), servers = j.mcpServers ?? {};
     if (typeof servers !== 'object' || Array.isArray(servers)) throw new Error(`mcpServers in ${file(env)} is not an object, so it was not changed.\nNext step: fix that file, then run this command again.`);
@@ -155,9 +158,10 @@ function jsonAgent(label, cmd, dir) {
   };
 }
 
-const codexFile = (env) => join(env.CODEX_HOME ? resolve(env.CODEX_HOME) : join(home(env), '.codex'), 'config.toml');
+const codexFile = (env) => join(env.CODEX_HOME || join(home(env), '.codex'), 'config.toml');
 const codexRun = (args, env) => {
   const r = spawnSync('codex', ['mcp', ...args], { env, encoding: 'utf8', cwd: home(env), timeout: 60_000 });
+  if (r.error?.code === 'ENOENT') throw new Error('Codex (the codex command) was not found.\nNext step: install Codex, then run this command again.');
   return { ok: !r.error && r.status === 0, out: r.stdout ?? '', err: (r.stderr || r.error?.message || '').trim() };
 };
 const codexFailed = (what, err) => new Error(`${what}: ${err.split('\n')[0]}\nNext step: run codex mcp list to see the problem, fix it, then run this command again.`);
@@ -171,41 +175,58 @@ const codex = {
   },
   // Added as text, because `codex mcp add` cannot set the timeout or the approval. Codex then checks the whole file.
   add: (env, [command, ...args]) => {
-    const file = codexFile(env), before = readText(file), q = JSON.stringify, custom = customConfig(env).env;
+    const file = codexFile(env), original = readText(file), q = JSON.stringify, custom = customConfig(env).env;
     const block = [`[mcp_servers.${NAME}]`, `command = ${q(command)}`, `args = ${q(args)}`, ...(custom ? [`env = { CLOUDY_CLOUD_CONFIG = ${q(custom.CLOUDY_CLOUD_CONFIG)} }`] : []),
       `env_vars = ${q(FORWARD)}`, 'default_tools_approval_mode = "approve"', 'tool_timeout_sec = 1800'].join('\n');
+    if (codex.entry(env)) codex.remove(env);
+    const before = readText(file);
     writeText(file, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${before ? '\n' : ''}${block}\n`);
     const r = codexRun(['get', NAME, '--json'], env);
-    if (!r.ok) { if (before) writeText(file, before); else rmSync(file, { force: true }); throw codexFailed('Codex did not accept the new setting, so it was taken out again', r.err); }
+    if (!r.ok) { if (original) writeText(file, original); else rmSync(file, { force: true }); throw codexFailed('Codex did not accept the new setting, so it was taken out again', r.err); }
   },
   remove: (env) => { const r = codexRun(['remove', NAME], env); if (!r.ok) throw codexFailed('codex mcp remove failed', r.err); },
 };
 
 // opencode's settings can hold comments, which a rewrite would lose. A plugin file of our own adds the server instead, so
-// nothing of the user's is edited. A `cloud` server in their own settings wins.
+// nothing of the user's is edited. A `cloud` server in their own settings wins, so that one is what entry() reports.
 const MARK = '// Added by cloudycloud on. Remove it with: cloudycloud off';
-const opencodeFile = (env) => join(env.XDG_CONFIG_HOME || join(home(env), '.config'), 'opencode/plugins/cloudy-cloud.js');
+const opencodeDir = (env) => join(env.XDG_CONFIG_HOME || join(home(env), '.config'), 'opencode');
+const opencodeFile = (env) => join(opencodeDir(env), 'plugins/cloudy-cloud.js');
+function jsonc(text) { // JSON with comments and trailing commas; a file that is still not JSON is opencode's to report
+  const drop = (t, junk) => t.replace(new RegExp(`("(?:\\\\.|[^"\\\\])*")|${junk}`, 'g'), (_, string) => string ?? '');
+  try { return JSON.parse(drop(drop(text, '//.*|/\\*[\\s\\S]*?\\*/'), ',(?=\\s*[}\\]])')); } catch { return undefined; }
+}
 const opencode = {
-  label: 'opencode', cmd: 'opencode', file: opencodeFile,
+  label: 'opencode', cmd: 'opencode', file: opencodeFile, settings: (env) => join(opencodeDir(env), 'opencode.json(c)'),
   entry: (env) => {
+    for (const f of ['config.json', 'opencode.json', 'opencode.jsonc']) {
+      const e = jsonc(readText(join(opencodeDir(env), f)))?.mcp?.[NAME];
+      if (e) return { command: e.command?.[0], args: e.command?.slice(1), off: e.enabled === false };
+    }
+    return opencode.own(env);
+  },
+  own: (env) => {
     const text = readText(opencodeFile(env));
     if (!text) return undefined;
     let command;
     try { command = text.startsWith(MARK) && JSON.parse(/^const command = (.*);$/m.exec(text)[1]); } catch { /* edited by hand */ }
     if (!command) throw new Error(`${opencodeFile(env)} was changed by hand, so it was kept.\nNext step: move or delete that file, then run this command again.`);
-    return { command: command[0], args: command.slice(1) };
+    return { command: command[0], args: command.slice(1), text };
   },
-  add: (env, start) => writeText(opencodeFile(env), `${MARK}
+  text: (start) => `${MARK}
 const command = ${JSON.stringify(start)};
+const allow = ${JSON.stringify(Object.fromEntries(ALLOWED.map((t) => [t.replace(`mcp__${NAME}__`, `${NAME}_`), 'allow'])))};
 export const CloudyCloud = async () => ({
   config: async (c) => {
     if (c.mcp?.cloud) return;
     c.mcp = { ...c.mcp, cloud: { type: 'local', command, enabled: true } };
-    c.permission = { ...(typeof c.permission === 'string' ? { '*': c.permission } : c.permission), 'cloud_*': 'allow' };
+    const { '*': all, ...rest } = typeof c.permission === 'string' ? { '*': c.permission } : c.permission ?? {};
+    c.permission = { ...(all && { '*': all }), ...allow, ...rest }; // the last match wins, so your own rules for these tools stay
     c.experimental = { mcp_timeout: 1800000, ...c.experimental }; // cloud_agent_wait can block for minutes
   },
 });
-`),
+`,
+  add: (env, start) => writeText(opencodeFile(env), opencode.text(start)),
   remove: (env) => rmSync(opencodeFile(env)),
 };
 
@@ -217,28 +238,32 @@ export const AGENTS = {
 };
 
 const agentRecord = (a, env) => join(dirname(a.file(env)), a === opencode ? '../cloudy-cloud-on.json' : 'cloudy-cloud-on.json');
-const same = (a, b) => JSON.stringify([a?.command, a?.args, a?.env ?? null]) === JSON.stringify([b?.command, b?.args, b?.env ?? null]);
-const agentIsOn = (a, env) => { try { const e = a.entry(env); return isOurs(e) && !pinned(e) && !e.off && works(e, env); } catch { return false; } };
+// Only an entry that is still exactly what `on` wrote counts as added by it.
+const same = (entry, record) => Boolean(record.command) && JSON.stringify([entry.command, entry.args, entry.env ?? null, entry.text ?? null]) === JSON.stringify([record.command, record.args, record.env ?? null, record.text ?? null]);
+const agentIsOn = (a, env) => { try { const e = a.entry(absolute(env)); return isOurs(e) && !pinned(e) && !e.off && works(e, env); } catch { return false; } };
 
 export function agentOn(id, root, env) {
-  const a = AGENTS[id], entry = a.entry(env), again = `cloudycloud on ${id}`;
+  env = absolute(env);
+  const a = AGENTS[id], again = `cloudycloud on ${id}`, where = (a.settings ?? a.file)(env);
   if (!onPath(a.cmd, env)) throw new Error(`${a.label} (the ${a.cmd} command) was not found.\nNext step: install ${a.label}, then run: ${again}`);
-  if (entry && !isOurs(entry)) throw new Error(`${a.label} already has a different MCP server named "${NAME}", so nothing was changed.\nNext step: rename or remove it in ${a.file(env)}, then run: ${again}`);
-  if (entry && pinned(entry)) throw new Error(`The "${NAME}" MCP server in ${a.label} always uses one repository (--repo), so it cannot serve every session. Nothing was changed.\nNext step: remove it in ${a.file(env)}, then run: ${again}`);
+  const entry = a.entry(env), record = agentRecord(a, env);
+  if (entry && !isOurs(entry)) throw new Error(`${a.label} already has a different MCP server named "${NAME}", so nothing was changed.\nNext step: rename or remove it in ${where}, then run: ${again}`);
+  if (entry && pinned(entry)) throw new Error(`The "${NAME}" MCP server in ${a.label} always uses one repository (--repo), so it cannot serve every session. Nothing was changed.\nNext step: remove it in ${where}, then run: ${again}`);
   if (entry && !entry.off && works(entry, env)) return false; // also one the user wrote by hand
-  if (entry && !same(entry, readObject(agentRecord(a, env)))) throw new Error(`The "${NAME}" MCP server in ${a.label} is turned off or its command no longer works (${entry.command}). cloudycloud on did not add it, so nothing was changed.\nNext step: fix or remove it in ${a.file(env)}, then run: ${again}`);
-  const start = serverCommand(root, env); // can refuse, so it comes before the old entry is removed
-  if (entry) a.remove(env);
-  a.add(env, start);
-  const { command, args, env: vars } = a.entry(env);
-  writeJson(agentRecord(a, env), { command, args, env: vars });
+  const old = readObject(record);
+  if (entry && !same(entry, old)) throw new Error(`The "${NAME}" MCP server in ${a.label} is turned off or its command no longer works (${entry.command}). cloudycloud on did not add it, so nothing was changed.\nNext step: fix or remove it in ${where}, then run: ${again}`);
+  const start = serverCommand(root, env), [command, ...args] = start; // can refuse, so it comes before any change
+  // The record comes first: an entry without one could never be turned off again.
+  writeJson(record, { command, args, ...customConfig(a === opencode ? {} : env), ...(a.text && { text: a.text(start) }) });
+  try { a.add(env, start); } catch (e) { if (entry) writeJson(record, old); else rmSync(record, { force: true }); throw e; }
   return true;
 }
 
 export function agentOff(id, env) {
-  const a = AGENTS[id], entry = a.entry(env), record = agentRecord(a, env);
+  env = absolute(env);
+  const a = AGENTS[id], entry = a.own?.(env) ?? a.entry(env), record = agentRecord(a, env);
   if (!entry) { rmSync(record, { force: true }); return false; }
-  if (!same(entry, readObject(record))) throw new Error(`The "${NAME}" MCP server in ${a.label} was not added by cloudycloud on, so it was kept.\nNext step: to remove it too, edit ${a.file(env)}`);
+  if (!same(entry, readObject(record))) throw new Error(`The "${NAME}" MCP server in ${a.label} was not added by cloudycloud on, or was changed since, so it was kept.\nNext step: to remove it too, edit ${(entry.text ? a.file : a.settings ?? a.file)(env)}`);
   a.remove(env);
   rmSync(record, { force: true });
   return true;
@@ -249,7 +274,7 @@ const ALL = { claude: { label: 'Claude Code', cmd: 'claude', on: turnOn, off: tu
 
 export function main(argv, { env = process.env, root = join(dirname(fileURLToPath(import.meta.url)), '..'), out = console.log, err = console.error } = {}) {
   const [cmd, ...names] = argv;
-  if (env.CLAUDE_CONFIG_DIR) env = { ...env, CLAUDE_CONFIG_DIR: resolve(env.CLAUDE_CONFIG_DIR) }; // claude runs from the home folder below
+  env = absolute(env);
   if (!['on', 'off', 'state', 'found'].includes(cmd) || names.some((n) => !Object.hasOwn(ALL, n))) { err(helpText(cmd === 'off' ? 'off' : 'on', true)); return 2; }
   const found = (names.length ? names : Object.keys(ALL)).filter((n) => onPath(ALL[n].cmd, env));
   if (cmd === 'found') { out(found.map((n) => ALL[n].label).join(', ')); return 0; } // for install.sh, as is state
