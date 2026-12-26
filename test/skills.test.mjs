@@ -122,8 +122,15 @@ test('each Claude Code profile is updated on its own first start, and a link of 
   assert.equal(refreshSkills(other, next).length, 3);
   assert.equal(x.read(skillDir('claude', other)), 'cloud-dev 0.12.0');
   mkdirSync(join(old, 'bin'), { recursive: true }); writeFileSync(join(old, 'bin/cloudy-cloud'), '');
-  mkdirSync(join(old, 'skills/cloud-dev'), { recursive: true }); mkdirSync(x.agents, { recursive: true });
+  cpSync(join(repo, 'skills/cloud-dev'), join(old, 'skills/cloud-dev'), { recursive: true }); mkdirSync(x.agents, { recursive: true });
   symlinkSync(join(old, 'skills/cloud-dev'), join(x.agents, 'cloud-dev'));
+  writeFileSync(join(old, 'skills/cloud-dev/extra.md'), 'mine');
+  installSkills([x.agents], x.env, { root: next });
+  assert.ok(lstatSync(join(x.agents, 'cloud-dev')).isSymbolicLink(), 'an edited checkout stays in use');
+  rmSync(join(old, 'skills/cloud-dev/extra.md'));
+  // Stand in for the list of shipped hashes, which knows real releases only.
+  const file = join(x.home, '.config/cloudy-cloud/skills.json'), record = JSON.parse(readFileSync(file, 'utf8'));
+  record.copies.old = hashDir(join(old, 'skills/cloud-dev')); writeFileSync(file, JSON.stringify(record));
   installSkills([x.agents], x.env, { root: next });
   assert.equal(x.read(x.agents), 'cloud-dev 0.12.0');
   assert.ok(existsSync(join(old, 'skills/cloud-dev')), 'only the link was replaced');

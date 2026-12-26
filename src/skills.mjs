@@ -60,7 +60,7 @@ function stateOf(dest, name, record, ours) {
   if (st.isSymbolicLink()) {
     const target = resolve(dirname(dest), readlinkSync(dest));
     // A link that leads nowhere is ours only when we recorded making it: a disk of the user's may just be unplugged.
-    return record.copies[dest] === `link:${target}` || (target.endsWith(`/skills/${name}`) && isOurRoot(join(target, '../..'))) ? 'link' : 'yours';
+    return record.copies[dest] === `link:${target}` || (target.endsWith(`/skills/${name}`) && isOurRoot(join(target, '../..')) && unedited(target, record, ours)) ? 'link' : 'yours';
   }
   // The skills folder can itself be a link into a cloudycloud checkout: those are the originals.
   if (!st.isDirectory() || isOurRoot(dirname(realpathSync(dirname(dest))))) return 'yours';
@@ -121,7 +121,7 @@ function install(dirs, all, env, root) {
     if (!current) changed.push(dest);
     record.copies[dest] = link ? `link:${source}` : hash;
   }
-  for (const dir of all) if (existsSync(dir)) record.versions[dir] = versionOf(root); // per folder: each Claude Code profile has its own
+  for (const dir of all) if (existsSync(dir)) record.versions[realpathSync(dir)] = versionOf(root); // per folder: each Claude Code profile has its own
   writeRecord(env, record);
   // A link of the user's to a folder that is current by now (npx skills add makes those) is no other version.
   return { changed, kept: kept.filter((d) => { try { return hashDir(realpathSync(d)) !== hashDir(join(root, 'skills', basename(d))); } catch { return true; } }) };
@@ -132,7 +132,7 @@ function install(dirs, all, env, root) {
 export function refreshSkills(env = process.env, root = ROOT) {
   try {
     root = resolve(root);
-    const due = () => { const { versions } = readRecord(env); return allDirs(env).filter((d) => existsSync(d) && (!versions[d] || isNewer(versionOf(root), versions[d]))); };
+    const due = () => { const { versions } = readRecord(env); return allDirs(env).filter((d) => existsSync(d) && (!versions[realpathSync(d)] || isNewer(versionOf(root), versions[realpathSync(d)]))); };
     if (!fromNpm(root) || !due().length) return [];
     return locked(env, () => install([], due(), env, root).changed) ?? []; // checked again under the lock
   } catch { return []; }
