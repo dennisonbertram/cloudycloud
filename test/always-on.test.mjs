@@ -204,6 +204,17 @@ test('on covers every installed agent, again changes nothing, and off gives each
   assert.ok(!g.has('.config/opencode/plugins/cloudy-cloud.js'));
 });
 
+test('on installs the skills in the shared folder, and off removes them with the last agent that uses it', () => {
+  const g = agentRig({ cmds: ['pi', 'omp'] }), skill = '.agents/skills/cloud-dev/SKILL.md';
+  assert.equal(g.run('on'), 0, g.err.join('\n'));
+  assert.ok(g.has(skill));
+  assert.match(g.out.join('\n'), /Skills installed in ~\/\.agents\/skills/);
+  assert.equal(g.run('off', 'pi'), 0);
+  assert.ok(g.has(skill), 'OMP still uses it');
+  assert.equal(g.run('off', 'omp'), 0);
+  assert.ok(!g.has(skill));
+});
+
 test('a named agent is the only one changed, and one that is not installed says how to go on', () => {
   const g = agentRig({ cmds: ['pi', 'omp'] });
   assert.equal(g.run('on', 'pi'), 0);

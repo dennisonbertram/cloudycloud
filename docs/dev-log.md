@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-26 — 0.11.0: skills for every agent, kept current
+
+- `src/skills.mjs` installs the bundled skills in the two folders the five agents read, records a hash of each copy, and updates unedited copies when a newer version's MCP server first starts. Copies from before the record are recognized by a fixed list of shipped hashes.
+
 ## 2026-12-26 — 0.10.1: shallow clones
 
 - Testing the published 0.10.0 in tmux with Claude Code and Codex, both in `git clone --depth 1` checkouts, every cloud agent failed at setup: a bundle made in a shallow clone names parents it does not hold. The machine's new repository now gets the same `.git/shallow` boundary before it fetches the bundle (`shallowCommits` and `markShallow` in `src/snapshot.mjs`).

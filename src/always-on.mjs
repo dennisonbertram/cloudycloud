@@ -10,6 +10,7 @@ import { helpText } from './cli-help.mjs';
 import { FORWARD } from './host-codex.mjs';
 import { missingSetup, onPath } from './host-pi.mjs';
 import { defaultWorkerNote, loadEnv } from './config.mjs';
+import { installSkills, removeSkills, short, skillDir } from './skills.mjs';
 
 const NAME = 'cloud';
 // The launcher (bin/cloudy-cloud) allows the same list; test/always-on.test.mjs compares them.
@@ -279,6 +280,8 @@ export function agentOff(id, env) {
 // ---- the commands ----
 const ALL = { claude: { label: 'Claude Code', cmd: 'claude', on: turnOn, off: turnOff, isOn }, ...Object.fromEntries(Object.entries(AGENTS).map(([id, a]) => [id, { label: a.label, cmd: a.cmd, on: (root, env) => agentOn(id, root, env), off: (env) => agentOff(id, env), isOn: (env) => agentIsOn(a, env) }])) };
 
+const real = (p) => { try { return realpathSync(p); } catch { return p; } }; // ~/.claude/skills can be a link to ~/.agents/skills
+
 // Which installed agents have cloud agents on: { claude: true, codex: false }
 export const onStates = (env = process.env) => Object.fromEntries(Object.keys(ALL).filter((n) => onPath(ALL[n].cmd, env)).map((n) => [n, ALL[n].isOn(absolute(env))]));
 
@@ -297,13 +300,27 @@ export function main(argv, { env = process.env, root = join(dirname(fileURLToPat
   const ids = names.length ? [...new Set(names)] : found;
   if (!ids.length) { err(`cloudycloud ${cmd}: no coding agent was found (${Object.values(ALL).map((a) => a.cmd).join(', ')}).\nNext step: install Claude Code from https://code.claude.com or another of these, then run: cloudycloud ${cmd}`); return 1; }
   let failed = 0;
+  const done = [];
   for (const id of ids) {
     const { label } = ALL[id];
     try {
       const changed = cmd === 'on' ? ALL[id].on(root, env) : ALL[id].off(env);
       out(`${label}: cloud agents ${changed ? 'are now' : 'were already'} ${cmd}`);
+      done.push(id);
     } catch (e) { failed += 1; err(`${label}: ${e.message}`); }
   }
+  try { // the skills that teach each agent to use the tools; several agents share one folder
+    const dirs = done.map((id) => skillDir(id, env));
+    if (cmd === 'on' && dirs.length) {
+      const { changed, kept } = installSkills(dirs, env, { root });
+      if (changed.length) out(`Skills installed in ${[...new Set(changed.map((c) => short(dirname(c), env)))].join(' and ')}`);
+      for (const k of kept) out(`Kept your own version of the skill ${short(k, env)}`);
+    } else if (dirs.length) {
+      const inUse = Object.keys(ALL).filter((n) => ALL[n].isOn(env) || (!onPath(ALL[n].cmd, env) && AGENTS[n] && existsSync(agentRecord(AGENTS[n], env)))).map((n) => skillDir(n, env));
+      const removed = removeSkills(dirs.filter((d) => !inUse.some((u) => real(u) === real(d))), env, { root });
+      if (removed.length) out(`Skills removed from ${[...new Set(removed.map((r) => short(dirname(r), env)))].join(' and ')}`);
+    }
+  } catch (e) { failed += 1; err(`The skills could not be ${cmd === 'on' ? 'installed' : 'removed'}: ${e.message}\nNext step: check that you can write to that folder, then run: cloudycloud ${cmd}`); }
   if (cmd === 'on' && failed < ids.length) {
     let missing = '';
     try { const saved = loadEnv(env); missing = missingSetup(saved) || (/^No Claude token/.test(defaultWorkerNote(saved)) ? defaultWorkerNote(saved) : ''); } catch { /* cloudycloud doctor reports a broken settings file */ }

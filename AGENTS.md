@@ -24,6 +24,9 @@ For an npm release, check all of these first and report any that fail:
 - The checkout to publish from is on `main` at the merged release commit, with no
   uncommitted changes, and `npm ci` has run there.
 - `npm pack --dry-run` shows the expected version and files.
+- The skills are current: every version update also updates `skills/`. Read all three `SKILL.md` files
+  against what changed since the last release, and change them in the same pull request. Installed
+  copies then follow by themselves (`src/skills.mjs`).
 - If the account uses two-factor authentication, say that `npm publish --otp=CODE` may be
   needed.
 

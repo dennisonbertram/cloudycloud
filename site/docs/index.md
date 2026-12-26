@@ -37,7 +37,7 @@ npx skills add dennisonbertram/cloudycloud
 
 Then ask Claude to "set up Cloudy Cloud". Claude checks your tools and asks you to run `npx -y cloudycloud setup` yourself, because setup asks for secret keys that Claude should not see.
 
-This route is for Claude Code: `npx skills add` installs the skill for Claude Code, and setup copies (npm install) or links (git clone) the `cloud-fleet`, `cloudy-cloud-setup` and `cloud-dev` skills into `~/.claude/skills/`, which only Claude Code reads. Nothing installs them for Codex, opencode, pi, OMP or free-pi, and whether those agents can use them has not been checked. If your main session is one of them, run `npx -y cloudycloud setup` yourself in a terminal (above). The session still gets the cloud tools and Cloudy Cloud's built-in instructions for them.
+This route is for Claude Code: `npx skills add` installs the skill for Claude Code, and setup installs the `cloud-dev`, `cloud-fleet` and `cloudy-cloud-setup` skills into `~/.claude/skills` for Claude Code and `~/.agents/skills` for Codex, opencode, pi and OMP. They update themselves after an npm update. If your main session is one of them, run `npx -y cloudycloud setup` yourself in a terminal (above). The session still gets the cloud tools and Cloudy Cloud's built-in instructions for them.
 
 ### From source
 
@@ -47,7 +47,7 @@ cd cloudycloud
 ./install.sh
 ```
 
-Run it in a terminal. It asks for keys, so it does not work from a pipe. It checks your tools, offers to install `cloudycloud` onto your PATH (`npm install -g cloudycloud` for the npx route, `npm link` from source). If an older `cloudy-cloud` command is already installed, setup says so and offers to replace it; if npm still fails, setup prints the fix commands and carries on, and you can use `npx cloudycloud` instead, copies the Cloudy Cloud skills into `~/.claude/skills/`, and then uses the saved agent list or the agents it finds on your PATH (a fresh install picks `claude` alone when it is found; it asks which agents you run only when it finds none, and `--more` asks anyway). It asks only for the keys those agents need. Nothing shows as you paste, and only the last four characters are printed back.
+Run it in a terminal. It asks for keys, so it does not work from a pipe. It checks your tools, offers to install `cloudycloud` onto your PATH (`npm install -g cloudycloud` for the npx route, `npm link` from source). If an older `cloudy-cloud` command is already installed, setup says so and offers to replace it; if npm still fails, setup prints the fix commands and carries on, and you can use `npx cloudycloud` instead, installs the Cloudy Cloud skills for the agents it finds, and then uses the saved agent list or the agents it finds on your PATH (a fresh install picks `claude` alone when it is found; it asks which agents you run only when it finds none, and `--more` asks anyway). It asks only for the keys those agents need. Nothing shows as you paste, and only the last four characters are printed back.
 
 | Key | Where to get it |
 |---|---|

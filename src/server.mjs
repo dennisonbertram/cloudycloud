@@ -12,6 +12,7 @@ import { startReaper, providerKey } from './reaper.mjs';
 import { createEventLog } from './events.mjs';
 import { createJobs } from './jobs.mjs';
 import { canonicalRepoPath, SocketTransport, bridgeNamedSessionStdio, serveNamedSession } from './session-transport.mjs';
+import { refreshSkills } from './skills.mjs';
 import { parseServerArgs } from './session-args.mjs';
 
 async function createDeps({ owner, env, provider, providers }) {
@@ -80,6 +81,8 @@ async function runNamedOwner(options) {
 let options;
 try { options = parseServerArgs(process.argv.slice(2)); } catch (e) { console.error(`cloudycloud mcp-server: ${e.message}\nNext step: cloudycloud mcp-server --help`); process.exit(2); }
 if (options.repo) { options.repo = canonicalRepoPath(options.repo); chdir(options.repo); }
+
+setImmediate(refreshSkills); // after an update, the installed skills follow, whatever kind of session this is
 
 if (options.owner) {
   await runNamedOwner(options);
