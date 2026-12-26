@@ -94,7 +94,8 @@ export function turnOn(root, env) {
     if (entry && Object.keys(entry.env ?? {}).length) throw new Error(`The "${NAME}" MCP server in Claude Code has its own environment variables, but its command no longer works (${entry.command}), so nothing was changed.\nNext step: save those variables, run claude mcp remove ${NAME} -s user, then run: cloudycloud on`);
     if (entry) claude(['mcp', 'remove', NAME, '-s', 'user'], env);
     claude(['mcp', 'add', '--scope', 'user', NAME, '--', ...serverCommand(root, env)], env);
-    record.registered = true;
+    const { command, args } = registered(env) ?? {};
+    record.registered = { command, args };
     writeJson(recordFile(env), record);
   }
   // Permission comes last, so a failed registration leaves none behind.
@@ -114,9 +115,11 @@ export function turnOff(env) {
   const record = { registered: false, allow: [], ...readObject(recordFile(env)) };
   const kept = allow.filter((t) => !record.allow.includes(t));
   if (kept.length < allow.length) writeAllow(env, settings, kept);
-  if (entry && record.registered) claude(['mcp', 'remove', NAME, '-s', 'user'], env);
+  // The user may have put their own entry in place of ours since.
+  const added = entry && !Object.keys(entry.env ?? {}).length && JSON.stringify({ command: entry.command, args: entry.args }) === JSON.stringify(record.registered);
+  if (added) claude(['mcp', 'remove', NAME, '-s', 'user'], env);
   rmSync(recordFile(env), { force: true });
-  if (entry && !record.registered) throw new Error(`The "${NAME}" MCP server was in Claude Code before cloudycloud on, so it was kept.\nNext step: to remove it too, run: claude mcp remove ${NAME} -s user`);
+  if (entry && !added) throw new Error(`The "${NAME}" MCP server in Claude Code was not added by cloudycloud on, so it was kept.\nNext step: to remove it too, run: claude mcp remove ${NAME} -s user`);
   return Boolean(entry);
 }
 

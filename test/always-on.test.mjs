@@ -128,3 +128,12 @@ test('a broken entry with its own variables is never replaced, and a relative CL
   assert.equal(readFileSync(join(p.home, 'seen'), 'utf8'), join(p.home, 'profile'));
   assert.ok(existsSync(join(p.home, 'profile/settings.json')));
 });
+
+test('off keeps an entry the user put in place of ours', () => {
+  const g = rig(); assert.equal(g.run('on'), 0);
+  const mine = { command: join(root, 'bin/cloudy-cloud'), args: ['mcp-server'], env: { A: '1' } };
+  writeFileSync(join(g.home, '.claude.json'), JSON.stringify({ mcpServers: { cloud: mine } }));
+  assert.equal(g.run('off'), 1);
+  assert.deepEqual(g.servers().cloud, mine);
+  assert.deepEqual(g.read().permissions.allow, []);
+});

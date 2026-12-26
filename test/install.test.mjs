@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, statSync, chmodSync, existsSync, symlinkSync, readlinkSync, mkdirSync, lstatSync, rmSync, renameSync, realpathSync } from 'node:fs';
+import { ALLOWED } from '../src/always-on.mjs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -331,21 +332,28 @@ const pty = (spec) => {
 
 // A plain run asks no provider or agent question: Instabox is the default and claude is found on PATH.
 const AGENTS = ['Which agents do you run', 'claude\n']; // asked only when no agent is found
+const storesClaude = (cl) => `case "$*" in *"secrets set CLAUDE_CODE_OAUTH_TOKEN"*) : > "${cl}/claude-secret" ;; esac`;
 function rig({ saved = '', claudeExtra = {}, githubState = 'yes', alwaysOn = true } = {}) {
   const cl = claudeStub(claudeExtra);
   const cfgDir = tmp(); const cfg = join(cfgDir, 'env');
   if (saved) writeFileSync(cfg, saved, { mode: 0o600 });
   const claudeSecret = '{"name":"CLAUDE_CODE_OAUTH_TOKEN","hosts":["api.anthropic.com"]}';
-  const secrets = githubState === 'yes' ? `[{"name":"GH_TOKEN","hosts":["github.com","api.github.com"]},${claudeSecret}]` : `[${claudeSecret}]`;
-  writeFileSync(join(cl, 'curl'), `#!/bin/sh\ncat >/dev/null\ncase "$*" in\n *"-w"*) printf 200 ;;\n *secrets*) echo '${secrets}' ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
+  const gh = githubState === 'yes' ? '{"name":"GH_TOKEN","hosts":["github.com","api.github.com"]}' : '';
+  // The org lists the Claude token once a \`secrets set\` stored it (or when the config says it was stored earlier).
+  if (/PROXY_SECRETS=.*CLAUDE_CODE_OAUTH_TOKEN/.test(saved)) writeFileSync(join(cl, 'claude-secret'), '');
+  writeFileSync(join(cl, 'curl'), `#!/bin/sh\ncat >/dev/null\ncase "$*" in\n *"-w"*) printf 200 ;;\n *secrets*) if [ -f "${cl}/claude-secret" ]; then echo '[${gh}${gh && ','}${claudeSecret}]'; else echo '[${gh}]'; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
   writeFileSync(join(cl, 'npm'), '#!/bin/sh\n[ "$1" = prefix ] && echo /nowhere\nexit 0\n');
-  writeFileSync(join(cl, 'npx'), '#!/bin/sh\nexit 0\n');
+  writeFileSync(join(cl, 'npx'), `#!/bin/sh\n${storesClaude(cl)}\nexit 0\n`);
   writeFileSync(join(cl, 'codex'), '#!/bin/sh\nexit 0\n'); // codex is always on PATH here, so --more offers the OpenAI key
   writeFileSync(join(cl, 'docker'), '#!/bin/sh\nexit 0\n'); // docker is always on PATH here, so coordinators are offered
   for (const n of ['curl', 'npm', 'npx', 'codex', 'docker']) chmodSync(join(cl, n), 0o755);
   symlinkSync(resolve('bin/cloudy-cloud'), join(cl, 'cloudy-cloud'));
   const tdir = tmp();
-  if (alwaysOn) writeFileSync(join(tdir, '.claude.json'), JSON.stringify({ mcpServers: { cloud: { command: 'cloudycloud', args: ['mcp-server'] } } })); // already on, so setup does not ask
+  if (alwaysOn) { // already on, so setup does not ask
+    writeFileSync(join(tdir, '.claude.json'), JSON.stringify({ mcpServers: { cloud: { command: resolve('bin/cloudy-cloud'), args: ['mcp-server'] } } }));
+    mkdirSync(join(tdir, '.claude'), { recursive: true });
+    writeFileSync(join(tdir, '.claude/settings.json'), JSON.stringify({ permissions: { allow: ALLOWED } }));
+  }
   writeFileSync(join(cl, 'gh'), '#!/bin/sh\nexit 1\n'); chmodSync(join(cl, 'gh'), 0o755); // not signed in
   for (const n of ['open', 'xdg-open']) { writeFileSync(join(cl, n), '#!/bin/sh\nexit 0\n'); chmodSync(join(cl, n), 0o755); } // never a real browser
   const env = { PATH: `${cl}:${process.env.PATH}`, HOME: tdir, TMPDIR: tdir, CLOUDY_CLOUD_CONFIG: cfg, TERM: 'xterm', NO_COLOR: '1' };
@@ -1952,7 +1960,7 @@ test('pty: setup_e2b saves a pasted key with hidden input and never echoes it', 
 // ---- fewer steps: browser sign-in for the key, gh for the token, always on ----
 test('pty: setup creates the Instabox key after a sign-in, without showing it, and turns on every Claude Code session', () => {
   const g = rig({ alwaysOn: false });
-  writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\necho "$@" >> "${g.cl}/npx-argv"\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; esac\nexit 0\n`);
+  writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\n${storesClaude(g.cl)}\necho "$@" >> "${g.cl}/npx-argv"\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; esac\nexit 0\n`);
   const r = g.run([STEPWISE, ['Sign in and create the key\\?', '\n'], ['Enter, or paste', TOKEN + '\n'], ...tail, ['Turn it on\\?', '\n']]);
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /Created and saved an Instabox key/);
@@ -2002,8 +2010,8 @@ test('pty: the gh sign-in is stored as GH_TOKEN on stdin only, and only after a 
 test('pty: a first setup needs one Enter; the rest is browser sign-ins', () => {
   const g = rig({ alwaysOn: false, githubState: 'no', claudeExtra: { 'setup-out': `${TOKEN}\n` } });
   writeFileSync(join(g.cl, 'gh'), '#!/bin/sh\necho gho_from_gh_cli\n');
-  writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; *"secrets set GH_TOKEN"*) cat > "${g.cl}/gh-secret" ;; *"secrets set"*) cat >/dev/null ;; esac\nexit 0\n`);
-  writeFileSync(join(g.cl, 'curl'), `#!/bin/sh\ncat >/dev/null\nc='{"name":"CLAUDE_CODE_OAUTH_TOKEN","hosts":["api.anthropic.com"]}'\ncase "$*" in\n *"-w"*) printf 200 ;;\n *secrets*) if [ -f "${g.cl}/gh-secret" ]; then echo "[$c,{\\"name\\":\\"GH_TOKEN\\",\\"hosts\\":[\\"github.com\\",\\"api.github.com\\"]}]"; else echo "[$c]"; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
+  writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\n${storesClaude(g.cl)}\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; *"secrets set GH_TOKEN"*) cat > "${g.cl}/gh-secret" ;; *"secrets set"*) cat >/dev/null ;; esac\nexit 0\n`);
+  writeFileSync(join(g.cl, 'curl'), `#!/bin/sh\ncat >/dev/null\nc='{"name":"CLAUDE_CODE_OAUTH_TOKEN","hosts":["api.anthropic.com"]}'\ncase "$*" in\n *"-w"*) printf 200 ;;\n *secrets*) if [ ! -f "${g.cl}/claude-secret" ]; then echo "[]"; elif [ -f "${g.cl}/gh-secret" ]; then echo "[$c,{\\"name\\":\\"GH_TOKEN\\",\\"hosts\\":[\\"github.com\\",\\"api.github.com\\"]}]"; else echo "[$c]"; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
   const r = g.run([['Do all of this now\\?', '\n']]);
   assert.equal(r.code, 0, r.text);
   assert.match(r.text, /every repo you can/); // the plan says what the gh sign-in reaches before the yes
@@ -2024,6 +2032,24 @@ test('the one-yes setup is offered only when nothing is saved, so it never appro
   const g = rig();
   const plan = (saved, env = {}) => { writeFileSync(g.cfg, saved); return fn('MORE=0; yn_yes() { return 0; }; offer_express "" ""; echo "EXPRESS=$EXPRESS"', [], { ...g.env, ...env }).stdout; };
   assert.match(plan(''), /Setup will do this now[\s\S]*EXPRESS=1/);
-  for (const line of ['CLAUDE_CODE_OAUTH_TOKEN=x', 'ANTHROPIC_API_KEY=x', `INSTABOX_API_KEY=${KEY}`, 'CLOUDY_CLOUD_AGENTS=codex']) assert.match(plan(`${line}\n`), /^EXPRESS=0$/m, line);
+  for (const line of ['CLAUDE_CODE_OAUTH_TOKEN=x', 'ANTHROPIC_API_KEY=x', 'PARTICLE_API_KEY=x', 'OPENROUTER_API_KEY=x', `INSTABOX_API_KEY=${KEY}`, 'CLOUDY_CLOUD_AGENTS=codex']) assert.match(plan(`${line}\n`), /^EXPRESS=0$/m, line);
   assert.match(plan('', { INSTABOX_API_KEY: KEY }), /^EXPRESS=0$/m);
+});
+
+test('secrets already in the Instabox workspace are used or kept unless you say replace, also after the one yes', () => {
+  const g = rig({ alwaysOn: false }); // GH_TOKEN is there
+  writeFileSync(join(g.cl, 'claude-secret'), '');
+  writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\necho "$@" >> "${g.cl}/npx-argv"\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; esac\nexit 0\n`);
+  const r = g.run([['Do all of this now\\?', '\n'], ['Replace it with a new sign-in\\?', '\n'], ['Replace it\\?', '\n']]);
+  assert.equal(r.code, 0, r.text);
+  assert.doesNotMatch(readFileSync(join(g.cl, 'npx-argv'), 'utf8'), /secrets set/);
+  assert.match(readFileSync(g.cfg, 'utf8'), /^CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN$/m);
+  const narrow = fn(`EXPRESS=1; secrets_list() { echo '[{"name":"GH_TOKEN","hosts":["github.com"]}]'; }; yn() { echo "ASKED $1"; return 1; }; setup_github_gh() { echo STORED; }; setup_github`);
+  assert.match(narrow.stdout, /ASKED Replace it\?/); assert.doesNotMatch(narrow.stdout, /STORED/);
+});
+
+test('nothing is stored when the workspace of the key cannot be found', () => {
+  const r = fn('ibx_signin() { :; }; api_get() { return 28; }; ibx_npx() { echo RAN; }; echo v | set_gh_token; echo "gh=$?"; store_secret CLAUDE_CODE_OAUTH_TOKEN v; echo "claude=$?"');
+  assert.match(r.stdout, /gh=1[\s\S]*claude=1/); assert.doesNotMatch(r.stdout, /RAN/);
+  assert.match(r.stderr, /nothing was stored/);
 });

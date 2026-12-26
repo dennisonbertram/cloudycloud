@@ -371,7 +371,8 @@ store_secret() {
   for h in $(secret_hosts "$name") ; do args+=(--host "$h"); done
   [ "${#args[@]}" -gt 0 ] || return 1
   ibx_signin || return 1
-  h=$(ibx_org); [ -z "$h" ] || args+=(--org "$h")
+  h=$(ibx_org); [ -n "$h" ] || { no_org; return 1; }
+  args+=(--org "$h")
   printf '%s' "$2" | ibx_npx secrets set "$name" "${args[@]}" >/dev/null || return 1
   # The runtime reads secrets in the org of INSTABOX_API_KEY. Keep the env line unless that org shows the secret.
   secret_visible "$name" || { warn "$name is not visible to your Instabox API key (your login may use another org or workspace), so it is not treated as stored" "check with: npx --yes instabox@latest whoami" >&2; return 1; }
@@ -385,6 +386,13 @@ secret_visible() {
     const [name,...hosts]=process.argv.slice(1);let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
     const a=Array.isArray(j)?j:(j.items||j.data||j.secrets||[]);
     process.exit(a.some(x=>x&&x.name===name&&hosts.every(h=>(x.hosts||[]).includes(h)))?0:1)}catch{process.exit(1)}})' "$1" $(secret_hosts "$1")
+}
+
+# secret_named NAME: that org has a secret called NAME, whatever its hosts.
+secret_named() {
+  secrets_list | node -e '
+    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
+    process.exit((Array.isArray(j)?j:(j.items||j.data||j.secrets||[])).some(x=>x&&x.name===process.argv[1])?0:1)}catch{process.exit(1)}})' "$1"
 }
 
 # keep_key NAME VALUE: on Instabox, stores the key as a secret; if that fails (or on your own machine), saves it in the config instead.
@@ -1404,6 +1412,17 @@ setup_claude() {
   elif [ -n "$(get_saved ANTHROPIC_API_KEY)" ] || { [ "${PROVIDER:-}" = instabox ] && is_proxied ANTHROPIC_API_KEY; }; then
     warn "Subagents use a saved ANTHROPIC_API_KEY" "billed per use"
     yn "Replace it with a setup-token?" || return 0
+  elif [ "${PROVIDER:-}" = instabox ] && secret_named CLAUDE_CODE_OAUTH_TOKEN; then
+    ok "Your Instabox workspace already has a Claude token"
+    hint "Everyone in the workspace shares it, so a new one replaces it for all of them."
+    if ! yn "Replace it with a new sign-in?"; then
+      if secret_visible CLAUDE_CODE_OAUTH_TOKEN; then
+        saved=$(get_saved CLOUDY_CLOUD_PROXY_SECRETS)
+        write_env CLOUDY_CLOUD_PROXY_SECRETS "${saved:+$saved,}CLAUDE_CODE_OAUTH_TOKEN" || { bad "Could not write $(cfg)." >&2; exit 1; }
+        STATUS_CLAUDE="OK (stored in Instabox)"
+      else warn "That token is not allowed to reach api.anthropic.com, so subagents cannot use it" "run $(rerun_cmd) again to replace it"; fi
+      return 0
+    fi
   fi
   while [ "$tries" -lt 3 ]; do
     drain_tty
@@ -1494,6 +1513,8 @@ setup_coordinators() {
 offer_coordinators() { case $PROVIDER in self-hosted|boat) return 0 ;; esac; setup_coordinators "$1"; }
 
 # Prints the JSON list of the org's secrets (nothing if the org lookup fails).
+# Never store a secret without knowing the org: the sign-in's default may be a shared one.
+no_org() { warn "Could not find the Instabox workspace of your API key, so nothing was stored there" "check your connection, then run $(rerun_cmd) again" >&2; }
 # ibx_org: the org an Instabox key belongs to. Secrets are written there and read there, whatever org your sign-in defaults to.
 ibx_org() { # optional $1: the key to use (default: the saved one)
   local key id path
@@ -1588,14 +1609,15 @@ gh_signed_in() { command -v gh >/dev/null && gh_token >/dev/null; }
 # set_gh_token: GH_TOKEN for the key's org; the value comes from stdin or, on a terminal, from the CLI's hidden prompt.
 set_gh_token() {
   local org a=(--host github.com --host api.github.com)
-  org=$(ibx_org </dev/null); [ -z "$org" ] || a+=(--org "$org")
+  org=$(ibx_org </dev/null); [ -n "$org" ] || { no_org; return 1; }
+  a+=(--org "$org")
   ibx_npx secrets set GH_TOKEN "${a[@]}"
 }
 # GitHub fills in the token page from this link; only the repos are left to choose.
 GH_NEW="https://github.com/settings/personal-access-tokens/new"
 GH_FORM="$GH_NEW?name=cloudy-cloud&expires_in=366&contents=write&pull_requests=write&workflows=write&actions=read&statuses=read"
 open_url() { # opens a page when there is a browser; the caller has printed the address
-  if [ "$(uname)" = Darwin ]; then open "$1"; else xdg-open "$1"; fi >/dev/null 2>&1 </dev/null || true
+  if [ "$(uname)" = Darwin ]; then open "$1"; else xdg-open "$1" & fi >/dev/null 2>&1 </dev/null || true # xdg-open can last as long as the browser
 }
 # setup_github_gh: offers the GitHub CLI's own sign-in as GH_TOKEN. Succeeds only when Instabox confirms the secret.
 setup_github_gh() {
@@ -1621,6 +1643,10 @@ setup_github() {
     GH_RESULT="OK (GH_TOKEN stored in Instabox)"
     ok "GitHub token stored in Instabox" "as GH_TOKEN"
     yn "Replace it?" || return 0
+  fi
+  if [ "$state" = no ] && secret_named GH_TOKEN; then
+    warn "Your Instabox workspace has a GH_TOKEN that is not allowed to reach both github.com and api.github.com"
+    yn "Replace it?" || { GH_RESULT="not confirmed"; hint "Kept it. Subagents may not be able to push."; return 0; }
   fi
   if setup_github_gh; then return; fi
   ask "GitHub token" "Subagents push their branches with it. Instabox stores it;" "subagent machines only see a placeholder." \
@@ -1814,7 +1840,7 @@ offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER
   [ "$MORE" = 0 ] && command -v claude >/dev/null || return 0
   case ${1:-instabox},${2:-instabox} in instabox,instabox) ;; *) return 0 ;; esac
   [ -z "${INSTABOX_API_KEY:-}$(get_saved CLOUDY_CLOUD_AGENTS)" ] || return 0
-  for n in INSTABOX_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do [ -z "$(get_saved $n)" ] || return 0; done
+  for n in INSTABOX_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY PARTICLE_API_KEY OPENROUTER_API_KEY; do [ -z "$(get_saved $n)" ] || return 0; done
   # Fills npm's download cache while you read, so the first Instabox call does not wait for it.
   ibx_npx --version >/dev/null 2>&1 </dev/null & PREFETCH_PID=$!
   local gh="create a token on a page that opens filled in, then paste it here"
