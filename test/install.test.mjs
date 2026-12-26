@@ -345,7 +345,9 @@ function rig({ saved = '', claudeExtra = {}, githubState = 'yes', alwaysOn = tru
   writeFileSync(join(cl, 'curl'), `#!/bin/sh\ncat >/dev/null\ncase "$*" in\n *"-w"*) printf 200 ;;\n *secrets*) if [ -f "${cl}/claude-secret" ]; then echo '[${gh}${gh && ','}${claudeSecret}]'; else echo '[${gh}]'; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
   writeFileSync(join(cl, 'npm'), '#!/bin/sh\n[ "$1" = prefix ] && echo /nowhere\nexit 0\n');
   writeFileSync(join(cl, 'npx'), `#!/bin/sh\n${storesClaude(cl)}\nexit 0\n`);
-  writeFileSync(join(cl, 'codex'), '#!/bin/sh\nexit 0\n'); // codex is always on PATH here, so --more offers the OpenAI key
+  // codex is always on PATH here, so --more offers the OpenAI key. It knows a cloud server once its settings file has one.
+  const codexCloud = JSON.stringify({ enabled: true, transport: { command: resolve('bin/cloudy-cloud'), args: ['mcp-server'] } });
+  writeFileSync(join(cl, 'codex'), `#!/bin/sh\n[ "$1 $2" = "mcp get" ] || exit 0\ngrep -q '^.mcp_servers.cloud.$' "$HOME/.codex/config.toml" 2>/dev/null && { echo '${codexCloud}'; exit 0; }\necho "Error: No MCP server named 'cloud' found." >&2\nexit 1\n`);
   writeFileSync(join(cl, 'docker'), '#!/bin/sh\nexit 0\n'); // docker is always on PATH here, so coordinators are offered
   for (const n of ['curl', 'npm', 'npx', 'codex', 'docker']) chmodSync(join(cl, n), 0o755);
   symlinkSync(resolve('bin/cloudy-cloud'), join(cl, 'cloudy-cloud'));
@@ -354,6 +356,8 @@ function rig({ saved = '', claudeExtra = {}, githubState = 'yes', alwaysOn = tru
     writeFileSync(join(tdir, '.claude.json'), JSON.stringify({ mcpServers: { cloud: { command: resolve('bin/cloudy-cloud'), args: ['mcp-server'] } } }));
     mkdirSync(join(tdir, '.claude'), { recursive: true });
     writeFileSync(join(tdir, '.claude/settings.json'), JSON.stringify({ permissions: { allow: ALLOWED } }));
+    mkdirSync(join(tdir, '.codex'));
+    writeFileSync(join(tdir, '.codex/config.toml'), '[mcp_servers.cloud]\n');
   }
   writeFileSync(join(cl, 'gh'), '#!/bin/sh\nexit 1\n'); chmodSync(join(cl, 'gh'), 0o755); // not signed in
   for (const n of ['open', 'xdg-open']) { writeFileSync(join(cl, n), '#!/bin/sh\nexit 0\n'); chmodSync(join(cl, n), 0o755); } // never a real browser

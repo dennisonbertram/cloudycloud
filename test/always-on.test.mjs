@@ -94,7 +94,7 @@ test('a linked settings file stays a link', () => {
 test('without Claude Code, on says how to install it', () => {
   const g = rig(); g.env.PATH = '/nonexistent';
   assert.equal(g.run('on'), 1);
-  assert.match(g.err.join(''), /Next step: install it/);
+  assert.match(g.err.join(''), /Next step: install Claude Code/);
   assert.ok(!existsSync(g.file)); // a failed registration leaves no permission behind
 });
 
@@ -262,6 +262,10 @@ test('the opencode plugin adds the server and permission, and leaves a cloud ser
   const strict = { permission: { 'cloud_*': 'deny' } };
   await config(strict);
   assert.equal(Object.keys(strict.permission).at(-1), 'cloud_*', 'the last match wins, so the denial of the user stays');
+  const late = { permission: { bash: 'allow', 'cloud_*': 'allow', cloud_cloud_exec: 'deny', '*': 'deny' } };
+  await config(late);
+  assert.deepEqual(Object.keys(late.permission).slice(-4), ['bash', 'cloud_*', 'cloud_cloud_exec', '*'], 'rules of the user keep their order');
+  assert.equal(late.permission.cloud_cloud_exec, 'deny');
   assert.ok(c.experimental.mcp_timeout >= 1_560_000);
   const own = { mcp: { cloud: { command: ['mine'] } } };
   await config(own);
@@ -290,6 +294,11 @@ test('a change that cannot be finished leaves everything as it was', () => {
   assert.match(g.err.join(''), /taken out again[\s\S]*Next step:/);
   assert.equal(g.get(FILES.codex), toml);
   assert.ok(!g.has('.codex/cloudy-cloud-on.json'));
+  const inline = 'mcp_servers = { mine = { command = "x" } }\n';
+  g.put(FILES.codex, inline);
+  assert.equal(g.run('on', 'codex'), 1);
+  assert.match(g.err.at(-1), /on one line[\s\S]*Next step:/);
+  assert.equal(g.get(FILES.codex), inline);
   mkdirSync(join(g.home, '.pi/agent/cloudy-cloud-on.json'), { recursive: true }); // the record cannot be written
   assert.equal(g.run('on', 'pi'), 1);
   assert.ok(!g.has(FILES.pi));

@@ -64,6 +64,13 @@ export function registerFreePi(file, name, entry) {
 function main(agent, args) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   if (!['pi', 'omp', 'free-pi'].includes(agent)) { console.error('usage: cloudy-cloud pi|omp|free-pi [args]'); return 2; }
+  const start = ({ cmd, args: a }) => {
+    const r = spawnSync(cmd, a, { stdio: 'inherit', env: { ...process.env, CLOUDY_CLOUD_BIN: join(root, 'bin/cloudy-cloud') } });
+    if (r.error) { console.error(`Could not start ${cmd}: ${r.error.message}`); return 1; }
+    return r.status ?? 1;
+  };
+  // Help and version start no session, so they need no setup and change no settings.
+  if (args.length === 1 && ['-h', '--help', '-v', '--version'].includes(args[0])) return start(hostPlan(agent, { root, env: process.env, args }).run);
   const env = loadEnv();
   const missing = missingSetup(env);
   if (missing) { console.error(`cloudy-cloud is not set up yet: no ${missing} in ${process.env.CLOUDY_CLOUD_CONFIG || '~/.config/cloudy-cloud/env'}\n  Next step: run cloudy-cloud setup`); return 1; }
@@ -77,9 +84,7 @@ function main(agent, args) {
     const r = registerFreePi(freePiFile(), plan.register.name, plan.register.entry);
     if (r.error) { console.error(r.error); return 1; }
   }
-  const r = spawnSync(plan.run.cmd, plan.run.args, { stdio: 'inherit', env: { ...process.env, CLOUDY_CLOUD_BIN: join(root, 'bin/cloudy-cloud') } });
-  if (r.error) { console.error(`Could not start ${plan.run.cmd}: ${r.error.message}`); return 1; }
-  return r.status ?? 1;
+  return start(plan.run);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv[2], process.argv.slice(3)));

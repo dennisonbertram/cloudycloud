@@ -170,7 +170,9 @@ const codex = {
   entry: (env) => {
     const r = codexRun(['get', NAME, '--json'], env);
     if (!r.ok) { if (/No MCP server named/i.test(r.err)) return undefined; throw codexFailed('Codex could not read its settings', r.err); }
-    const { transport: t = {}, enabled } = JSON.parse(r.out);
+    let j;
+    try { j = JSON.parse(r.out); } catch { throw codexFailed('Codex gave an answer that could not be read', r.out || 'no output'); }
+    const { transport: t = {}, enabled } = j;
     return { command: t.command, args: t.args, env: t.env ?? undefined, off: enabled === false };
   },
   // Added as text, because `codex mcp add` cannot set the timeout or the approval. Codex then checks the whole file.
@@ -178,6 +180,7 @@ const codex = {
     const file = codexFile(env), original = readText(file), q = JSON.stringify, custom = customConfig(env).env;
     const block = [`[mcp_servers.${NAME}]`, `command = ${q(command)}`, `args = ${q(args)}`, ...(custom ? [`env = { CLOUDY_CLOUD_CONFIG = ${q(custom.CLOUDY_CLOUD_CONFIG)} }`] : []),
       `env_vars = ${q(FORWARD)}`, 'default_tools_approval_mode = "approve"', 'tool_timeout_sec = 1800'].join('\n');
+    if (/^\s*mcp_servers\s*=/m.test(original)) throw new Error(`${file} lists its MCP servers on one line (mcp_servers = { ... }), and nothing can be added to that form. Nothing was changed.\nNext step: write each server as its own [mcp_servers.NAME] section, then run: cloudycloud on codex`);
     if (codex.entry(env)) codex.remove(env);
     const before = readText(file);
     writeText(file, `${before}${before && !before.endsWith('\n') ? '\n' : ''}${before ? '\n' : ''}${block}\n`);
@@ -220,8 +223,11 @@ export const CloudyCloud = async () => ({
   config: async (c) => {
     if (c.mcp?.cloud) return;
     c.mcp = { ...c.mcp, cloud: { type: 'local', command, enabled: true } };
-    const { '*': all, ...rest } = typeof c.permission === 'string' ? { '*': c.permission } : c.permission ?? {};
-    c.permission = { ...(all && { '*': all }), ...allow, ...rest }; // the last match wins, so your own rules for these tools stay
+    // The last match wins. Your rules keep their order and come after ours, except a general '*' that you put first.
+    const yours = Object.entries(typeof c.permission === 'string' ? { '*': c.permission } : c.permission ?? {});
+    const first = yours[0]?.[0] === '*' ? yours.splice(0, 1) : [];
+    const ours = Object.entries(allow).filter(([tool]) => !yours.some(([name]) => name === tool));
+    c.permission = Object.fromEntries([...first, ...ours, ...yours]);
     c.experimental = { mcp_timeout: 1800000, ...c.experimental }; // cloud_agent_wait can block for minutes
   },
 });
