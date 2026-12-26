@@ -206,8 +206,10 @@ const handlers = {
     const cleanValue = (value) => typeof value === 'string' ? scrub(value) : Array.isArray(value) ? value.map(cleanValue) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanValue(item)])) : value;
     let repo;
     try {
-      const boundRoot = await realpath(deps.cwd ?? process.cwd());
-      const requested = await realpath(resolve(boundRoot, args.repo ?? '.'));
+      const cwd = await realpath(deps.cwd ?? process.cwd());
+      // A session started in a subfolder is bound to the repository around it, as for cloud_agent.
+      const boundRoot = await localExec('git', ['-C', cwd, 'rev-parse', '--show-toplevel']).then((r) => realpath(r.stdout.replace(/\r?\n$/, '')), () => cwd);
+      const requested = await realpath(resolve(cwd, args.repo ?? '.'));
       const withinBound = (path) => {
         const rel = relative(boundRoot, path);
         return rel === '' || (rel !== '..' && !rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) && !isAbsolute(rel));

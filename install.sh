@@ -1420,6 +1420,7 @@ setup_claude() {
         saved=$(get_saved CLOUDY_CLOUD_PROXY_SECRETS)
         write_env CLOUDY_CLOUD_PROXY_SECRETS "${saved:+$saved,}CLAUDE_CODE_OAUTH_TOKEN" || { bad "Could not write $(cfg)." >&2; exit 1; }
         STATUS_CLAUDE="OK (stored in Instabox)"
+        hint "Setup cannot read it to test it. If subagents report a rejected sign-in, run $(rerun_cmd) and replace it."
       else warn "That token is not allowed to reach api.anthropic.com, so subagents cannot use it" "run $(rerun_cmd) again to replace it"; fi
       return 0
     fi
@@ -1629,6 +1630,10 @@ setup_github_gh() {
   gh_token | tr -d '\r\n' | set_gh_token >/dev/null || { warn "Could not store the gh sign-in, so create a token instead"; return 1; }
   [ "$(gh_secret_state)" = yes ] || { warn "GH_TOKEN is not visible to your Instabox API key, so create a token instead" "check the account with: npx --yes instabox@latest whoami"; return 1; }
   GH_RESULT="OK (GH_TOKEN stored in Instabox)"; ok "GitHub access is stored" "from your gh sign-in"
+  case $(env -u GH_TOKEN -u GITHUB_TOKEN gh api -i user 2>/dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:') in
+    ''|*workflow*) ;;
+    *) warn "Subagents cannot push changes to .github/workflows with this sign-in" "to allow it, run gh auth refresh -h github.com -s workflow, then $(rerun_cmd) and replace the token" ;;
+  esac
 }
 setup_github() {
   local state
@@ -1831,7 +1836,8 @@ offer_always_on() {
   [ "$EXPRESS" = 1 ] || ask "Use cloud agents in every Claude Code session" "Plain claude then has them, with no separate command to remember." \
     "This adds one MCP server and permission for its tools to your Claude Code" "settings. Undo it any time with: cloudycloud off"
   yn_yes "Turn it on?" || return 0
-  if node "$1/src/always-on.mjs" on >/dev/null; then ALWAYS_ON=1; ok "Cloud agents are on in every Claude Code session"; fi
+  # npm's global folder may not be on PATH yet; the full path of the command is what gets registered.
+  if PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin" node "$1/src/always-on.mjs" on >/dev/null; then ALWAYS_ON=1; ok "Cloud agents are on in every Claude Code session"; fi
 }
 # offer_express: a first setup with the defaults needs one yes. Anything already chosen or saved keeps the step-by-step flow.
 PREFETCH_PID=""

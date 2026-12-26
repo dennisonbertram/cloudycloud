@@ -32,19 +32,22 @@ export const isOurs = (entry) => {
   const words = [entry?.command, ...(Array.isArray(entry?.args) ? entry.args : [])].map(String);
   return words.includes('mcp-server') && words.some((w) => /^cloudy-?cloud(@.*)?$/.test(isAbsolute(w) ? basename(w) : w)); // @someone/cloudycloud is not ours
 };
+// A server started with --repo sends every session's work to that one repository.
+const pinned = (entry) => (entry.args ?? []).some((a) => /^--repo(=|$)/.test(a));
 // On means it works: our entry, a command that exists, and permission for every tool. Anything less, and setup offers it again.
-export const isOn = (env) => { try { const e = registered(env), a = readObject(settingsFile(env)).permissions?.allow; return isOurs(e) && works(e, env) && ALLOWED.every((t) => a?.includes(t)); } catch { return false; } };
+export const isOn = (env) => { try { const e = registered(env), a = readObject(settingsFile(env)).permissions?.allow; return isOurs(e) && !pinned(e) && works(e, env) && ALLOWED.every((t) => a?.includes(t)); } catch { return false; } };
 // What `on` added to this Claude Code profile, so `off` removes that and nothing the user had before.
 const recordFile = (env) => join(dirname(settingsFile(env)), 'cloudy-cloud-on.json');
 
-// The command Claude Code runs. npx's cache is temporary, so from there use the installed command, else npx itself.
+// The command Claude Code runs. npx's cache is temporary, so from there use the installed command.
 export function serverCommand(root, env) {
   if (!root.split('/').includes('_npx')) return [join(root, 'bin/cloudy-cloud'), 'mcp-server'];
   for (const dir of (env.PATH || '').split(delimiter).filter((d) => d.startsWith('/') && !d.includes('/node_modules/'))) {
     const file = join(dir, 'cloudycloud');
     try { accessSync(file, constants.X_OK); if (!realpathSync(file).includes('/_npx/')) return [file, 'mcp-server']; } catch { /* not here */ }
   }
-  return ['npx', '-y', 'cloudycloud@latest', 'mcp-server']; // @latest: never an older copy inside the current repository
+  // Never npx here: Claude Code starts the server inside a repository, whose .npmrc could then choose what npx downloads and runs.
+  throw new Error('The cloudycloud command is not installed, and Claude Code needs it to start cloud agents.\nNext step: run npm install -g cloudycloud, then run: cloudycloud on');
 }
 
 // False for a command that is gone (a removed checkout, an uninstalled package) or sits in npx's temporary cache.
@@ -87,6 +90,7 @@ function claude(args, env) {
 export function turnOn(root, env) {
   const entry = registered(env);
   if (entry && !isOurs(entry)) throw new Error(`Claude Code already has a different MCP server named "${NAME}", so nothing was changed.\nNext step: rename or remove it (claude mcp remove ${NAME} -s user), then run: cloudycloud on`);
+  if (entry && pinned(entry)) throw new Error(`The "${NAME}" MCP server in Claude Code always uses one repository (--repo), so it cannot serve every session. Nothing was changed.\nNext step: run claude mcp remove ${NAME} -s user, then run: cloudycloud on`);
   const { settings, allow } = readSettings(env); // can refuse a broken file before anything changes
   const record = { registered: false, allow: [], ...readObject(recordFile(env)) };
   const add = !entry || !works(entry, env); // a working entry the user wrote by hand is kept

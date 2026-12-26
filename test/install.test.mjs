@@ -2053,3 +2053,11 @@ test('nothing is stored when the workspace of the key cannot be found', () => {
   assert.match(r.stdout, /gh=1[\s\S]*claude=1/); assert.doesNotMatch(r.stdout, /RAN/);
   assert.match(r.stderr, /nothing was stored/);
 });
+
+test('a gh sign-in without the workflow scope is stored with a warning that says how to add it', () => {
+  for (const [scopes, warned] of [['gist, repo', true], ['repo, workflow', false]]) {
+    const r = fn(`EXPRESS=1; ibx_signin() { :; }; set_gh_token() { cat >/dev/null; }; gh_secret_state() { echo yes; }; gh() { :; }; env() { case "$*" in *"api -i user"*) printf 'HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: ${scopes}\\r\\n' ;; *) echo tok ;; esac; }; setup_github_gh`);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(/gh auth refresh -h github\.com -s workflow/.test(r.stdout + r.stderr), warned, scopes);
+  }
+});

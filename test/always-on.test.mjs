@@ -98,9 +98,9 @@ test('without Claude Code, on says how to install it', () => {
   assert.ok(!existsSync(g.file)); // a failed registration leaves no permission behind
 });
 
-test("from npx's temporary cache the installed command is registered, else npx itself", () => {
+test("from npx's temporary cache only the installed command is registered", () => {
   const g = rig(), cache = '/x/_npx/ab/node_modules/cloudycloud';
-  assert.deepEqual(serverCommand(cache, g.env), ['npx', '-y', 'cloudycloud@latest', 'mcp-server']);
+  assert.throws(() => serverCommand(cache, g.env), /Next step: run npm install -g cloudycloud/); // never npx: a repository's .npmrc could redirect it
   const file = join(g.home, 'bin/cloudycloud'); writeFileSync(file, '#!/bin/sh\n'); chmodSync(file, 0o755);
   assert.deepEqual(serverCommand(cache, g.env), [file, 'mcp-server']);
   assert.ok(isOurs({ command: 'npx', args: ['-y', 'cloudycloud', 'mcp-server'] }));
@@ -136,4 +136,14 @@ test('off keeps an entry the user put in place of ours', () => {
   assert.equal(g.run('off'), 1);
   assert.deepEqual(g.servers().cloud, mine);
   assert.deepEqual(g.read().permissions.allow, []);
+});
+
+test('an entry tied to one repository is not used for every session', () => {
+  const entry = { command: join(root, 'bin/cloudy-cloud'), args: ['mcp-server', '--repo', '/x'] };
+  const g = rig({ config: { mcpServers: { cloud: entry } } });
+  assert.equal(g.run('state'), 1);
+  assert.equal(g.run('on'), 1);
+  assert.match(g.err.join(''), /always uses one repository[\s\S]*Next step:/);
+  assert.deepEqual(g.servers().cloud, entry);
+  assert.ok(!existsSync(g.file));
 });
