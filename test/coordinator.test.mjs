@@ -2290,7 +2290,7 @@ test('coordinator usage errors keep the origin message for scripts and show the 
   await main(['start', '--json'], { env: {}, out: (s) => out.push(s) }).then(() => { throw new Error('no fail'); }, () => {});
   const o = JSON.parse(out[0]).error;
   assert.equal(o.code, 'unknown');
-  assert.equal(o.whatHappened, 'Something failed: NAME must use lowercase letters, digits and hyphens (1 to 40 characters).\nRun: cloudycloud coordinator start --help');
+  assert.equal(o.whatHappened, 'NAME must use lowercase letters, digits and hyphens (1 to 40 characters).\nRun: cloudycloud coordinator start --help');
 });
 
 // ---- r3: every refusal ships a Next (visual cluster 5 + flow 6) ----

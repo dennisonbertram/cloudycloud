@@ -144,7 +144,7 @@ test('run help documents required repo and does not migrate legacy config', asyn
   assert.match(result.stdout, /Repository with a github\.com origin/);
   assert.equal(result.stderr, '');
   const topLevel = await exec(resolve(root, 'bin/cloudy-cloud'), ['--help'], { env: f.env });
-  assert.match(topLevel.stdout, /run \[--repo PATH\]/);
+  assert.match(topLevel.stdout, /run \[--json\] -- PROMPT/);
   await assert.rejects(access(join(f.home, '.config', 'cloudy-cloud')));
   assert.equal(await readFile(join(legacy, 'env'), 'utf8'), original);
 });

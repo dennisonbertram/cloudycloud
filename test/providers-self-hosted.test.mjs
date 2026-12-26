@@ -209,7 +209,7 @@ test('golden: exact docker commands for create, run, write, list and delete; no 
   await s.commands.run("echo hi; echo \"$FOO\" $GH_TOKEN | wc -c", { cwd: '/home/worker/app', timeoutMs: 5000 });
   await s.files.write('/home/worker/dir/a.txt', 'hello');
   await provider.list({ owner: 'o1' });
-  const snap = await provider.snapshot(s, { name: 'coord-1', description: 'cloudycloud coordinator image' });
+  const snap = await provider.snapshot(s, { name: 'coord-1', description: 'cloudy-cloud coordinator image' });
   await provider.getSnapshot(snap.id);
   const c = await mk(provider, { image: snap.id, name: 'coord' });
   await provider.listSnapshots();

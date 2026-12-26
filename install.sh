@@ -737,7 +737,7 @@ check_setup_provider() {
   echo
   if [ "$fails" = 0 ]; then ok "Check passed: nothing needs fixing"
   else
-    [ "$provider" != instabox ] || hint "Commands (cloudycloud exec) need only the Instabox key. Agents need every item."
+    [ "$provider" != instabox ] || hint "cloudycloud exec needs only the Instabox key. Agents need every item."
     bad "Check failed: fix the items above" "$([ -n "$setupfix" ] && printf 'run %s%s%s' "$(rerun_cmd)" "${more:+ --more}" "$prov")"
   fi
   [ -z "$coord_hint" ] || [ "$fails" != 0 ] || hint "Run: $(rerun_cmd) --more"

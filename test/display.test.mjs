@@ -42,7 +42,7 @@ test('parseArgs reads the flags and rejects bad ones', () => {
 test('--help prints usage with where the id comes from and exits 0; the expiry is local time with a zone, not ISO', async () => {
   const s = setup();
   assert.equal(await run(['--help'], s.d), 0);
-  assert.match(s.out.join('\n'), /Usage: cloudycloud display[\s\S]*cloud_agent_list/);
+  assert.match(s.out.join('\n'), /Usage: cloudycloud display[\s\S]*`cloudycloud ls`/);
   assert.deepEqual(s.err, []);
   const t = setup();
   assert.equal(await run(['7c1e90ab'], t.d), 0);

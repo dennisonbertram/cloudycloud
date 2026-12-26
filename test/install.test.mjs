@@ -117,7 +117,7 @@ test('--check-only rejects old Node and passes with everything present', () => {
   const r2 = spawnSync('/bin/bash', [script, '--check-only'], { encoding: 'utf8', env: { PATH: good } });
   assert.equal(r2.status, 1, r2.stdout); // tools pass; no keys are saved, so the verdict fails
   assert.match(r2.stdout, /Check failed/);
-  assert.doesNotMatch(r2.stdout, /\[1\/4\]/); // a step that finds nothing wrong is skipped
+  assert.match(r2.stdout, /\[1\/4\] Tools\n {2}\[ok\]/); // the first step shows too
 });
 
 test('CLOUDY_CLOUD_CONFIG is honoured and the default is under HOME', () => {
@@ -968,12 +968,12 @@ test('the step line drops "n of 4" where the bar shows the step, and keeps [n/4]
   assert.match(r.stdout, /\[3\/4\] Plain/);
 });
 
-test('check-only skips a step that prints nothing, and says to run setup once, at the end', () => {
+test('check-only shows every step, and says to run setup once, at the end', () => {
   const s = npxStub({ secrets: '[]' });
   const r = spawnSync('/bin/bash', [script, '--check-only'], { encoding: 'utf8', env: { PATH: `${s.path}`, HOME: tmp(), CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') } });
   assert.equal(r.status, 1, r.stdout);
-  assert.doesNotMatch(r.stdout, /\[1\/4\]/); // every tool is present, so the Tools step prints nothing
-  const runs = r.stdout.split('\n').filter((l) => /cloudycloud setup|cloudycloud setup|install\.sh/i.test(l));
+  assert.match(r.stdout, /\[1\/4\] Tools\n {2}\[ok\]/);
+  const runs = r.stdout.split('\n').filter((l) => /cloudycloud setup|install\.sh/i.test(l));
   assert.equal(runs.length, 1, r.stdout); // the rerun command is printed once, case-insensitively
   assert.match(runs[0], /Check failed/);
 });
@@ -1518,7 +1518,7 @@ test('plain setup with microsandbox saved does not walk the Instabox flow and ch
     const run = spawnSync('/bin/bash', [script, ...args], { encoding: 'utf8', env: { PATH: `${msbStub().dir}:${process.env.PATH}`, HOME: tmp(), CLOUDY_CLOUD_CONFIG: cfg, NO_COLOR: '1' } });
     assert.equal(run.status, 0, run.stdout + run.stderr);
     assert.match(run.stdout, /The provider is microsandbox/);
-    assert.match(run.stdout, /Run on this computer with microsandbox/);
+    assert.match(run.stdout, /#run-on-this-computer-with-microsandbox/);
     assert.match(run.stdout, /--check-only/);
     assert.doesNotMatch(run.stdout + run.stderr, /Instabox|Paste it|Where should cloud agents run|run it in a terminal/);
     assert.equal(readFileSync(cfg, 'utf8'), 'CLOUDY_CLOUD_PROVIDER=microsandbox\nGH_TOKEN=ghp_x\n'); // provider untouched
