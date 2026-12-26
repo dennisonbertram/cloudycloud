@@ -572,7 +572,7 @@ test("Claude Code's own subcommands still reach claude; any other bare word is r
     assert.equal(r.started, true, `${word}: ${r.stderr}`);
     assert.match(r.argv, new RegExp(`^${word}$`, 'm'));
   }
-  const r = run({ config: full, cwd: repo('https://github.com/test/repo.git'), args: ['ls'] });
+  const r = run({ config: full, cwd: repo('https://github.com/test/repo.git'), args: ['cat'] });
   assert.equal(r.status, 2);
   assert.equal(r.started, false);
 });
