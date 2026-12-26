@@ -451,7 +451,7 @@ test('pty: pressing Enter gets the token from claude setup-token, with no copyin
   const g = rig({ saved: `INSTABOX_API_KEY=${KEY}\n`, claudeExtra: { 'setup-out': `Open the browser...\n${ESC}[2K\nYour token:\n${TOKEN}\nStore it safely\n` } });
   const r = g.run([['Replace it\\? \\[y/N\\]', 'n\n'], ['Enter, or paste', '\n'], ...tail]);
   assert.equal(r.code, 0, r.text);
-  assert.doesNotMatch(r.text, /Checking the token/); // Claude issued it a moment ago
+  assert.ok(!existsSync(join(g.cl, 'seen'))); // no test request: Claude issued it a moment ago
   assert.match(r.text, /Saved the Claude token/);
   assert.match(readFileSync(g.cfg, 'utf8'), /CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n/);
   assert.deepEqual(readdirSync(g.tdir).filter((f) => !f.startsWith('.')), []);
@@ -2009,13 +2009,19 @@ test('pty: the gh sign-in is stored as GH_TOKEN on stdin only, and only after a 
 });
 
 test('pty: a first setup needs one Enter; the rest is browser sign-ins', () => {
+ for (const direct of [true, false]) { // the CLI npx downloaded, or npx itself when that download failed
   const g = rig({ alwaysOn: false, githubState: 'no', claudeExtra: { 'setup-out': `${TOKEN}\n` } });
   writeFileSync(join(g.cl, 'gh'), '#!/bin/sh\necho gho_from_gh_cli\n');
   writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\n${storesClaude(g.cl)}\ncase "$*" in *"keys create"*) echo '{"secret":"${KEY}"}' ;; *"secrets set GH_TOKEN"*) cat > "${g.cl}/gh-secret" ;; *"secrets set"*) cat >/dev/null ;; esac\nexit 0\n`);
+  const cli = readFileSync(join(g.cl, 'npx'), 'utf8').replace('#!/bin/sh\n', '');
+  writeFileSync(join(g.cl, 'instabox'), `#!/bin/sh\necho "$@" >> "${g.cl}/direct"\n${cli}`); chmodSync(join(g.cl, 'instabox'), 0o755);
+  writeFileSync(join(g.cl, 'npx'), `#!/bin/sh\ncase "$*" in *--package*) echo "${g.cl}/instabox"; exit ${direct ? 0 : 1} ;; esac\n${cli}`);
   writeFileSync(join(g.cl, 'curl'), `#!/bin/sh\ncat >/dev/null\nc='{"name":"CLAUDE_CODE_OAUTH_TOKEN","hosts":["api.anthropic.com"]}'\ncase "$*" in\n *"-w"*) printf 200 ;;\n *v1/me*) echo x >> "${g.cl}/org-lookups"; echo '{"org":{"id":"o1"}}' ;;\n *secrets*) if [ ! -f "${g.cl}/claude-secret" ]; then echo "[]"; elif [ -f "${g.cl}/gh-secret" ]; then echo "[$c,{\\"name\\":\\"GH_TOKEN\\",\\"hosts\\":[\\"github.com\\",\\"api.github.com\\"]}]"; else echo "[$c]"; fi ;;\n *) echo '[{"id":"o1","personal":true}]' ;;\nesac\n`);
   const r = g.run([['Do all of this now\\?', '\n']]);
   assert.equal(r.code, 0, r.text);
   assert.equal(readFileSync(join(g.cl, 'org-lookups'), 'utf8'), 'x\n'); // each lookup is a wait
+  assert.equal(existsSync(join(g.cl, 'direct')), direct);
+  assert.deepEqual(readdirSync(g.tdir).filter((f) => f.startsWith('tmp.')), []);
   assert.match(r.text, /every repo you can/); // the plan says what the gh sign-in reaches before the yes
   assert.equal((r.text.match(/\[(Y\/n|y\/N)\]/g) ?? []).length, 1, r.text);
   assert.equal(readFileSync(join(g.cl, 'gh-secret'), 'utf8'), 'gho_from_gh_cli');
@@ -2023,6 +2029,7 @@ test('pty: a first setup needs one Enter; the rest is browser sign-ins', () => {
   assert.ok(existsSync(join(g.tdir, '.claude/settings.json')));
   assert.match(r.text, /Setup complete\./);
   for (const secret of [KEY, TOKEN, 'gho_from_gh_cli']) assert.ok(!r.text.includes(secret));
+ }
 });
 
 test('the GitHub token link asks for exactly the documented permissions', () => {

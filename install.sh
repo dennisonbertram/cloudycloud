@@ -351,12 +351,15 @@ is_proxied() { case ",$(get_saved CLOUDY_CLOUD_PROXY_SECRETS)," in *",$1,"*) ret
 # caller exported, so run from the temp directory, not the repository, and pass nothing else of the environment.
 IBX_BIN="" # the program npx downloaded, once known: starting it directly takes half the time
 ibx_npx() {
+  if [ -x "$IBX_BIN" ]; then ibx_env "$IBX_BIN" "$@"; else ibx_env npx --yes instabox@latest "$@"; fi
+}
+ibx_env() { # ibx_env COMMAND ARGS: runs it with that environment
   local e=(PATH="$PATH" HOME="$HOME") v
   for v in TERM LANG LC_ALL USER TMPDIR HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy NODE_EXTRA_CA_CERTS; do
     [ -n "${!v:-}" ] && e+=("$v=${!v}")
   done
   ( cd "${TMPDIR:-/tmp}" 2>/dev/null || cd /tmp || return
-    if [ -x "$IBX_BIN" ]; then env -i "${e[@]}" "$IBX_BIN" "$@"; else env -i "${e[@]}" npx --yes instabox@latest "$@"; fi )
+    env -i "${e[@]}" "$@" )
 }
 
 # ibx_signin: signs in to the Instabox CLI if needed, and checks only once per run.
@@ -1057,10 +1060,11 @@ claude_check() {
   else echo "fail ${reason:-claude exited with code $rc}"; fi
 }
 
-CAPTURE_FILE=""; CAPTURE_TTY=""
+CAPTURE_FILE=""; CAPTURE_TTY=""; PREFETCH_PID=""; PREFETCH_FILE=""
 cleanup_capture() {
   [ -z "$CAPTURE_FILE" ] || rm -f "$CAPTURE_FILE"
   CAPTURE_FILE=""
+  [ -z "$PREFETCH_FILE" ] || rm -f "$PREFETCH_FILE"
   if [ -n "$CAPTURE_TTY" ]; then stty $CAPTURE_TTY </dev/tty 2>/dev/null || true; CAPTURE_TTY=""; fi
 }
 
@@ -1156,8 +1160,8 @@ setup_instabox() {
   fi
   [ "$EXPRESS" = 1 ] || ask "Instabox account" "Your cloud machines run there. Setup can sign you in with your browser" "and create the API key, or you can paste a key you already have."
   if [ -n "$PREFETCH_PID" ]; then
-    wait "$PREFETCH_PID" 2>/dev/null; PREFETCH_PID=""
-    IBX_BIN=$(cat "$PREFETCH_FILE" 2>/dev/null); rm -f "$PREFETCH_FILE"
+    if wait "$PREFETCH_PID" 2>/dev/null; then IBX_BIN=$(cat "$PREFETCH_FILE" 2>/dev/null); fi # else npx again
+    PREFETCH_PID=""; rm -f "$PREFETCH_FILE"; PREFETCH_FILE=""
   fi
   if yn_yes "Sign in and create the key?"; then
     hint "Sign in to Instabox if your browser opens; your cloud machines run there."
@@ -1851,7 +1855,6 @@ offer_always_on() {
   if PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin" node "$1/src/always-on.mjs" on >/dev/null; then ALWAYS_ON=1; ok "Cloud agents are on in every Claude Code session"; fi
 }
 # offer_express: a first setup with the defaults needs one yes. Anything already chosen or saved keeps the step-by-step flow.
-PREFETCH_PID=""; PREFETCH_FILE=""
 offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER
   local n
   [ "$MORE" = 0 ] && command -v claude >/dev/null || return 0
@@ -1860,7 +1863,7 @@ offer_express() { # offer_express PROVIDER_ARG SAVED_PROVIDER
   for n in INSTABOX_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY PARTICLE_API_KEY OPENROUTER_API_KEY; do [ -z "$(get_saved $n)" ] || return 0; done
   # Downloads the Instabox CLI while you read, and notes where it is.
   if PREFETCH_FILE=$(mktemp); then
-    ( cd "${TMPDIR:-/tmp}" && env -i PATH="$PATH" HOME="$HOME" npx --yes --package instabox@latest -- sh -c 'command -v instabox' ) >"$PREFETCH_FILE" 2>/dev/null </dev/null & PREFETCH_PID=$!
+    ibx_env npx --yes --package instabox@latest -- sh -c 'command -v instabox' >"$PREFETCH_FILE" 2>/dev/null </dev/null & PREFETCH_PID=$!
   fi
   local gh="create a token on a page that opens filled in, then paste it here"
   ! gh_signed_in || gh="use your gh sign-in, so subagents can reach every repo you can"
