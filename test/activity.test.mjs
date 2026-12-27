@@ -488,7 +488,7 @@ test('worker steps keep only the allowlisted summary: Bash is the program name, 
 test('sessionIdFrom finds the session of the pane\'s process tree, newest first, and gives nothing when the pane is unknown', () => {
   const A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
   const out = (pane) => [`PANE ${pane}`, '100 1', '200 100', '300 200', '400 1', 'SESSIONS',
-    JSON.stringify({ pid: 200, sessionId: A, startedAt: 1 }), JSON.stringify({ pid: 300, sessionId: B, startedAt: 2 }), // both inside the pane's tree: the newer wins
+    JSON.stringify({ pid: 300, sessionId: B, startedAt: 2 }), JSON.stringify({ pid: 200, sessionId: A, startedAt: 1 }), // both inside the pane's tree: the newer wins
     JSON.stringify({ pid: 400, sessionId: C, startedAt: 9 }), // another process tree, never chosen however new
     JSON.stringify({ pid: 300, sessionId: 'not-a-uuid', startedAt: 99 }), 'garbage{'].join('\n');
   assert.equal(sessionIdFrom(out(100)), B);

@@ -419,16 +419,20 @@ test('a damaged or misfiled checkpoint refuses recovery without starting a worke
   const f = fixture();
   mkdirSync(f.env.CLOUDY_CLOUD_RECOVERY, { recursive: true });
   const file = join(f.env.CLOUDY_CLOUD_RECOVERY, `${f.record.id}.json`);
-  writeFileSync(file, '{"version":1,');
-  await assert.rejects(readCheckpoint(f.env, f.record.id), /damaged; refusing to recover/);
-  writeFileSync(file, JSON.stringify({ ...f.record, id: 'cafef00d', branch: 'cloudy-cloud/cafef00d' }));
-  await assert.rejects(readCheckpoint(f.env, f.record.id), /id does not match its file/);
   let starts = 0;
-  const result = await recoverFromCheckpoint({ agent_id: f.record.id, provider: 'alternate', message: 'go on' }, {
+  const recover = () => recoverFromCheckpoint({ agent_id: f.record.id, provider: 'alternate', message: 'go on' }, {
     env: f.env, cwd: f.dir,
     providers: [{ name: 'old-provider' }, { name: 'alternate' }],
     startRecovery: async () => { starts++; return { content: [] }; },
   });
+  writeFileSync(file, '{"version":1,');
+  await assert.rejects(readCheckpoint(f.env, f.record.id), /damaged; refusing to recover/);
+  const damaged = await recover();
+  assert.equal(damaged.isError, true);
+  assert.match(damaged.content[0].text, /damaged; refusing to recover/);
+  writeFileSync(file, JSON.stringify({ ...f.record, id: 'cafef00d', branch: 'cloudy-cloud/cafef00d' }));
+  await assert.rejects(readCheckpoint(f.env, f.record.id), /id does not match its file/);
+  const result = await recover();
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /id does not match its file/);
   assert.equal(starts, 0);

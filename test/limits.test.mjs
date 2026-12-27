@@ -285,6 +285,7 @@ test('expire during a create that then fails starts no new wait', async () => {
 test('maxMachines accepts whole numbers of 1 or more and rejects 0, negatives, decimals and words with the next step', () => {
   assert.deepEqual(maxMachines({}), {});
   assert.deepEqual(maxMachines({ CLOUDY_CLOUD_MAX_MACHINES: '  ' }), {});
+  assert.deepEqual(maxMachines({ CLOUDY_CLOUD_MAX_MACHINES: '1' }), { max: 1 });
   assert.deepEqual(maxMachines({ CLOUDY_CLOUD_MAX_MACHINES: ' 5 ' }), { max: 5 });
   for (const bad of ['0', '-3', '2.5', 'five', '1e3']) {
     const r = maxMachines({ CLOUDY_CLOUD_MAX_MACHINES: bad });

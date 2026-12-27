@@ -140,10 +140,11 @@ test('the install.sh entry reports installed, up to date, and kept-your-own with
   const x = rig(), root = x.pkg('0.11.0'), lines = [], out = (l) => lines.push(l);
   assert.equal(main(['claude'], { env: x.env, root, out }), 0);
   assert.deepEqual(lines.splice(0), ['Skills installed in ~/.claude/skills']);
-  main(['claude'], { env: x.env, root, out });
+  assert.equal(main(['claude'], { env: x.env, root, out }), 0);
   assert.deepEqual(lines.splice(0), ['Skills are up to date in ~/.claude/skills']);
   writeFileSync(join(x.claude, 'cloud-fleet/SKILL.md'), 'mine');
-  main(['claude'], { env: x.env, root: x.pkg('0.12.0'), out });
+  assert.equal(main(['claude'], { env: x.env, root: x.pkg('0.12.0'), out }), 0);
+  assert.equal(readFileSync(join(x.claude, 'cloud-fleet/SKILL.md'), 'utf8'), 'mine');
   assert.equal(lines.length, 2);
   assert.match(lines[1], /^Kept your own version of ~\/\.claude\/skills\/cloud-fleet\. /);
 });
