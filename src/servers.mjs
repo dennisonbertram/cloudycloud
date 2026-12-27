@@ -113,7 +113,7 @@ export function createServers(env = process.env, deps = {}) {
       `  Type            ${t.type}: ${t.cores} cores, ${t.memoryGb} GB, room for ${slotsFor(t)} agents, in ${where}`,
       `  Billed to       ${account}`,
       `  Price           ${perHour(t.price.hourly, c)} per hour, smallest charge ${least}${/^1 /.test(least) ? '' : 's'}`,
-      ...t.price.extras.map((x) => `  ${x.name.padEnd(15)} ${perHour(x.hourly, c)} per hour`),
+      ...t.price.extras.map((x) => `  ${x.name.padEnd(15)} ${x.hourly === null ? 'billed on top, not in the total' : `${perHour(x.hourly, c)} per hour`}`),
       ...(t.price.once !== 0 ? [`  Once            ${money(t.price.once, c)}`] : []),
       `  Planned total   ${money(total, c)} for ${hours} hour${hours > 1 ? 's' : ''}`,
       `  Given back      ${clock(back(), d.now())}, by this computer`,

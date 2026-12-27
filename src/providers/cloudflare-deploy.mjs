@@ -36,8 +36,8 @@ export async function deploy(env, { spawn = nodeSpawn, fetchFn = fetch, now = ()
   if (!token) throw fail('no_key', 'No Cloudflare API token was given. Nothing was deployed.', `run ${AGAIN} and paste a token`);
   if (!/^[0-9a-f]{32}$/.test(account ?? '')) throw fail('invalid_request', 'The Cloudflare account ID is missing or is not 32 hex characters. Nothing was deployed.', `copy the account ID from the Cloudflare dashboard, then run ${AGAIN}`);
 
-  const key = env.CLOUDFLARE_SANDBOX_API_KEY || randomBytes(32).toString('hex');
-  const scrub = (s) => [token, key].reduce((t, v) => t.split(v).join('<redacted>'), String(s));
+  const key = randomBytes(32).toString('hex'); // new on every deploy, so deploying again shuts out a key that leaked
+  const scrub = (s) => [token, key, env.CLOUDFLARE_SANDBOX_API_KEY].filter(Boolean).reduce((t, v) => t.split(v).join('<redacted>'), String(s));
   const name = `cloudycloud-sandbox-${installId(env).slice(0, 8)}`;
   const dir = await mkdtemp(join(tmpdir(), 'cc-cf-deploy-')); // mode 700
   try {

@@ -9,6 +9,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'n
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DEFAULT_PROVIDER_KEY, proxySecrets } from './config.mjs';
+import { PROVIDERS } from './providers/facts.mjs';
 import { COORDINATOR_KEY_SECRET, profileKeyNames } from './profiles.mjs';
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -54,13 +55,14 @@ const sentByCloudyCloud = (env) => new Set([...OWN_KEYS, ...profileKeyNames(env)
 // Names a bridged variable may never take: the machine's shell and tooling read them, so a dotenv file could
 // change how Claude and its launcher run. PATH picks executables; XDG_* changes where git, npm and friends
 // load configuration (XDG_CONFIG_HOME can point git's global config — credential helpers included — at repo
-// content); INSTABOX_*, VERCEL_SANDBOX_*, CLOUDFLARE_SANDBOX_* and MODAL_* repoint where sandboxes run; npm_config_*/NPM_CONFIG_* and NODE_* reach every node
+// content); INSTABOX_*, VERCEL_SANDBOX_*, CLOUDFLARE_SANDBOX_*, MODAL_* and every setting of a provider (facts.mjs) repoint where sandboxes run; npm_config_*/NPM_CONFIG_* and NODE_* reach every node
 // or npm process; PYTHON*/RUBY*/PERL5* and JAVA_TOOL_OPTIONS/_JAVA_OPTIONS preload code; the proxy variables
 // redirect HTTPS traffic (any case); CURL_*/SSL_CERT_*/REQUESTS_CA_BUNDLE weaken TLS checks; EDITOR/VISUAL/
 // PAGER/BROWSER and PROMPT_COMMAND run commands; TERM* changes terminal behaviour; TMPDIR relocates temp
 // files. LANG and the LC_* family stay allowed: they only localise output.
 // The built-in names above are checked first, so they keep their "sent by cloudy-cloud already" reason.
 const DENIED_EXACT = new Set(['PATH', 'HOME', 'USER', 'SHELL', 'IFS', 'ENV', 'BASH_ENV', 'CDPATH', 'PS1', 'PS2', 'PS4', 'PROMPT_COMMAND', 'NODE_OPTIONS', 'NODE_PATH',
+  ...Object.values(PROVIDERS).flatMap((p) => [p.keyName, ...(p.altKeys ?? []), ...(p.settings ?? []), ...(p.ask ?? []).map((a) => a.key)]).filter(Boolean),
   'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'REQUESTS_CA_BUNDLE', 'EDITOR', 'VISUAL', 'PAGER', 'BROWSER', 'TMPDIR']);
 const DENIED_PREFIX = ['TMUX', 'LD_', 'DYLD_', 'NODE_', 'GIT_', 'SSH_', 'CLOUDY_CLOUD_', 'CLAUDE_', 'ANTHROPIC_',
   'XDG_', 'INSTABOX_', 'npm_config_', 'NPM_CONFIG_', 'PYTHON', 'RUBY', 'PERL5', 'CURL_', 'SSL_CERT_', 'TERM', 'VERCEL_SANDBOX_', 'CLOUDFLARE_SANDBOX_', 'MODAL_'];

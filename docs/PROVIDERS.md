@@ -42,6 +42,8 @@ Coordinators run on Instabox only. On the others, start cloud agents from your o
 
 Cloudy Cloud rents a bare-metal server, installs microsandbox on it, and runs each agent in its own microVM there. No sandbox service is involved. The server is reached only over SSH, with a key made for it. Your GitHub and model keys go to that server, which adds them to requests that leave a microVM; the agent's microVM never holds them. The vendor's own key stays on your computer.
 
+The identity of the server is saved at the first sign-in, and a different computer at that address is refused after that.
+
 | Name | What it asks for | Smallest charge |
 | --- | --- | --- |
 | `vultr` | An API key. If your account limits API access by address, allow this computer's | 1 hour |

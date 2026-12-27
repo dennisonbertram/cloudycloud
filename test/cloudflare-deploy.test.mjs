@@ -70,11 +70,11 @@ test('deploy: pinned wrangler, token only in the environment, secret only on std
   assert.equal(asked[0].init.headers.Authorization, `Bearer ${r.key}`);
 });
 
-test('deploy: a saved Worker key is kept', async () => {
+test('deploy: every deploy makes a new Worker key, so an old one stops working', async () => {
   const { spawn, calls } = fakeSpawn();
   const r = await run(env({ CLOUDFLARE_SANDBOX_API_KEY: 'kept-key-123456' }), { spawn });
-  assert.equal(r.key, 'kept-key-123456');
-  assert.equal(calls[1].stdin, 'kept-key-123456');
+  assert.match(r.key, /^[0-9a-f]{64}$/);
+  assert.equal(calls[1].stdin, r.key);
 });
 
 test('deploy: old Node, a missing token or account spawn nothing', async () => {

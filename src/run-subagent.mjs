@@ -42,7 +42,7 @@ const run = promisify(execFile);
 const SAFE = /^[A-Za-z0-9._:-]+$/;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const AGENT_ID = /^[0-9a-f]{8}$/;
-export const SECRETS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'];
+export const SECRETS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'CLOUDFLARE_API_TOKEN'];
 
 // Seconds a worker machine lives: CLOUDY_CLOUD_WORKER_HOURS, default 6, at most the provider's TTL cap (hours).
 export const workerSeconds = (env, maxTtlSeconds = 86_400) => {
@@ -111,8 +111,8 @@ export const withLatestCheckpoint = (turnResult, autofixResult) => ({
 // `literals`: exact token values the user consented to put on the machines (see agentMcp); filled when an agent starts.
 // Exact secret values to remove from any text: the known key names, provider keys, MCP tokens, plus consented literals.
 const MCP_TOKEN = /^MCP_[A-Z0-9_]+_TOKEN$/;
-// A key made of several parts (Modal, OVHcloud) is joined with colons, so each part is hidden too.
-export const secretValues = (env, keyName, literals = []) => [...[...SECRETS, keyName, ...Object.keys(env).filter((k) => PROVIDER_KEY.test(k) || MCP_TOKEN.test(k))].map((k) => env[k]).filter(Boolean).flatMap((v) => [v, ...String(v).split(':').filter((part) => part !== v && part.length >= 8)]), ...literals].filter((v) => typeof v === 'string' && v.length >= 4); // a shorter value would over-redact
+// A value can hold several secrets (Modal, OVHcloud, the list of hosts), so each part is hidden too.
+export const secretValues = (env, keyName, literals = []) => [...[...SECRETS, keyName, ...Object.keys(env).filter((k) => PROVIDER_KEY.test(k) || MCP_TOKEN.test(k))].map((k) => env[k]).filter(Boolean).flatMap((v) => [v, ...String(v).split(/[:|,]/).filter((part) => part !== v && part.length >= 8)]), ...literals].filter((v) => typeof v === 'string' && v.length >= 4); // a shorter value would over-redact
 function helpers(env, literals, keyName, tool) {
   const scrub = (s) => secretValues(env, keyName, literals).reduce((t, v) => t.split(v).join('[redacted]'), String(s ?? ''));
   const cleanValue = (value) => typeof value === 'string' ? scrub(value) : Array.isArray(value) ? value.map(cleanValue) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanValue(item)])) : value;
