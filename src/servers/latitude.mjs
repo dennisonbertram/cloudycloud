@@ -215,7 +215,7 @@ export function createDriver(env = {}, { fetchFn, sleep, signal } = {}) {
       if (!p.team?.id) throw fail('transient', `Latitude.sh did not say which team the key belongs to. ${NEXT.transient}`);
       await api('GET', '/servers?page[size]=1');
       await api('GET', '/ssh_keys?page[size]=1');
-      return { account: `team ${p.team.name} (${p.team.id})` };
+      return { account: `team ${p.team.id}` }; // the name can change
     },
     types,
     order,
