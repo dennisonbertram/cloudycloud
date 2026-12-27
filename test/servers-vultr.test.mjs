@@ -187,16 +187,47 @@ test('vultr: a failed key delete still destroys the server, and is reported', as
   assert.deepEqual(await driver.leftovers({ id, marker: marker() }), [{ kind: 'ssh_key', id: key, price: null }]);
 });
 
-test('vultr: after the server is gone, only old marker keys that no server uses are removed', async () => {
+test('vultr: a key left behind by a server that is gone is removed, whatever its age, and no other key', async () => {
+  const { fake } = setup();
+  fake.addKey(marker(1));
+  fake.addKey(marker(2), '2026-12-27T10:00:00+00:00'); // another computer on the same account
+  fake.addKey('laptop', '2026-12-27T10:00:00+00:00');
+  const fresh = createDriver(fake.env, { fetchFn: fake.fetchFn, sleep: async () => {}, now: () => NOW });
+  await fresh.release('bm-gone');
+  assert.deepEqual(names(fake), [marker(1), marker(2), 'laptop'].sort());
+  assert.equal((await fresh.leftovers({ id: 'bm-gone', marker: marker(1) })).length, 1);
+  await fresh.release('bm-gone');
+  assert.deepEqual(names(fake), [marker(2), 'laptop'].sort());
+  await fresh.leftovers({ id: 'bm-gone', marker: 'laptop' });
+  await fresh.release('bm-gone');
+  assert.deepEqual(names(fake), [marker(2), 'laptop'].sort());
+});
+
+test('vultr: a missing or odd id is an error, never "gone"', async () => {
   const { driver, fake } = setup();
-  const old = '2026-12-27T10:00:00+00:00';
-  fake.add({ label: 'renamed', tags: [marker(2)] });
-  fake.addKey(marker(1), old);
-  fake.addKey(marker(2), old);
-  fake.addKey(marker(3), '2026-12-27T11:30:00+00:00');
-  fake.addKey('laptop', old);
-  await driver.release('none');
-  assert.deepEqual(names(fake), [marker(2), marker(3), 'laptop'].sort());
+  for (const id of [undefined, null, '', '..', 'a/b']) {
+    assert.equal((await thrown(driver.get(id))).code, 'bad_request');
+    assert.equal((await thrown(driver.release(id))).code, 'bad_request');
+  }
+  assert.equal(fake.sent.length, 0);
+});
+
+test('vultr: a list whose next page is unknown or repeats is an error, not a short list or a hang', { timeout: 5000 }, async () => {
+  for (const links of [{}, { next: 'c2FtZQ==' }]) {
+    let n = 0;
+    const fetchFn = async () => { if (++n > 50) await new Promise(() => {}); return new Response(JSON.stringify({ bare_metals: [], meta: { links } })); };
+    const e = await thrown(createDriver({ VULTR_API_KEY: KEY }, { fetchFn, sleep: async () => {} }).list());
+    assert.equal(e.code, 'transient');
+  }
+});
+
+test('vultr: a refused return says that the server may bill, not to look at types', async () => {
+  const { driver, fake } = setup();
+  const { id } = await order(driver);
+  fake.fail(`DELETE /v2/bare-metals/${id}`, { status: 400, body: { error: 'server is locked' } });
+  const e = await thrown(driver.release(id));
+  assert.match(e.message, /server is locked.*may still bill\. Next step: .*console\.vultr\.com/);
+  assert.doesNotMatch(e.message, /servers types/);
 });
 
 test('vultr: the root password is in no answer and no error', async () => {
