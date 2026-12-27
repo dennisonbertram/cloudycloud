@@ -75,8 +75,9 @@ export function createDriver(env, { fetchFn = fetch, now = Date.now, sleep = (ms
   }
 
   const account = () => api('GET', '/me');
+  // Read each time: a price that changed since it was shown must be seen before the order.
   async function prices(subsidiary) {
-    catalog ??= await open('GET', `/order/catalog/public/cloud?ovhSubsidiary=${enc(subsidiary)}`);
+    catalog = await open('GET', `/order/catalog/public/cloud?ovhSubsidiary=${enc(subsidiary)}`);
     return new Map(catalog.addons.map((a) => [a.planCode, a]));
   }
 
@@ -156,7 +157,8 @@ export function createDriver(env, { fetchFn = fetch, now = Date.now, sleep = (ms
       const me = await account();
       const p = await project();
       await api('GET', `/cloud/project/${enc(p.project_id)}/sshkey`);
-      return { account: `${me.nichandle}, project ${p.projectName ?? p.description ?? p.project_id}` };
+      // Compared later: the handle is unique, and the chosen or renamed project must not change it.
+      return { account: `OVHcloud account ${me.nichandle}` };
     },
 
     async types() {

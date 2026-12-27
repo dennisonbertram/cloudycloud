@@ -103,9 +103,10 @@ export function createDriver(env = {}, { fetchFn, sleep, signal } = {}) {
       const { account } = (await req('GET', '/v2/account')) ?? {};
       await req('GET', `${SERVERS}?per_page=1`);
       await req('GET', `${KEYS}?per_page=1`);
-      const name = account?.name || account?.email;
-      if (!name) throw fail('transient', `Vultr sent no account name. Next step: ${AGAIN}`);
-      return { account: name };
+      // Two accounts can have the same name; the email is unique.
+      const { name, email } = account ?? {};
+      if (!email) throw fail('transient', `Vultr sent no account email. Next step: ${AGAIN}`);
+      return { account: name ? `${name} <${email}>` : email };
     },
 
     async types() {

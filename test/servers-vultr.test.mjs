@@ -126,6 +126,15 @@ test('vultr: check names the account by email when it has no name', async () => 
   assert.deepEqual(await setup().driver.check(), { account: 'me@example.com' });
 });
 
+test('vultr: two accounts with the same name are told apart', async () => {
+  const account = async (email) => {
+    const { fake } = setup();
+    const fetchFn = async (url, init) => (String(url).endsWith('/v2/account') ? new Response(JSON.stringify({ account: { name: 'Ann', email } })) : fake.fetchFn(url, init));
+    return (await createDriver(fake.env, { fetchFn }).check()).account;
+  };
+  assert.deepEqual([await account('a@example.com'), await account('b@example.com')], ['Ann <a@example.com>', 'Ann <b@example.com>']);
+});
+
 test('vultr: the order body, and no SSH key is left after a refusal', async () => {
   const { driver, fake } = setup();
   await order(driver);

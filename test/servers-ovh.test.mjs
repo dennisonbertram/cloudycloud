@@ -99,7 +99,7 @@ const writes = (fake) => fake.state.calls.filter((c) => !c.startsWith('GET'));
 
 test('ovh: check only reads; a key that is not three parts sends nothing', async () => {
   const { fake, driver } = setup();
-  assert.deepEqual(await driver.check(), { account: 'xx11111-ovh, project agents' });
+  assert.deepEqual(await driver.check(), { account: 'OVHcloud account xx11111-ovh' });
   assert.deepEqual(writes(fake), []);
   const bad = setup({ OVH_API_KEY: 'one:two' });
   await assert.rejects(bad.driver.check(), { code: 'no_key', message: /Next step: cloudycloud providers add ovh/ });
@@ -234,4 +234,14 @@ test('ovh: a wrong application secret asks for a new key', async () => {
   const { fake, driver } = setup();
   fake.fail('order', { status: 400, body: { errorCode: 'INVALID_SIGNATURE', message: 'Invalid signature' } });
   await assert.rejects(order(driver), { code: 'no_key', ordered: false, message: /Next step: cloudycloud providers add ovh/ });
+});
+
+test('ovh: a price that changed is seen on the next look', async () => {
+  const { fake } = setup();
+  let price = 50000000;
+  const driver = createDriver(fake.env, { sleep: async () => {}, now: () => NOW, fetchFn: async (url, init) => (String(url).includes('/catalog/')
+    ? new Response(JSON.stringify({ locale: { currencyCode: 'EUR' }, addons: [addon('bm-s1.consumption', price, hw(4, 32))] })) : fake.fetchFn(url, init)) });
+  assert.equal((await driver.types())[0].price.hourly, 0.5);
+  price = 70000000;
+  assert.equal((await driver.types())[0].price.hourly, 0.7);
 });

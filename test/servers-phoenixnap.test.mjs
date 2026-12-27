@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createDriver } from '../src/servers/phoenixnap.mjs';
 import { driverSuite } from './driver-contract.mjs';
 
@@ -61,7 +62,7 @@ function fake() {
       if (!s) res = answer(403, { message: 'This resource cannot be accessed.' });
       else if (!one[2]) res = answer(200, s);
       else {
-        assert.deepEqual(body, { deleteIpBlocks: true });
+        s.deleteIpBlocks = body.deleteIpBlocks;
         s.status = 'deleting';
         res = answer(202, 'The server has been deprovisioned.');
       }
@@ -89,7 +90,7 @@ function fake() {
         if (s.status === 'creating') s.status = 'powered-on';
         else if (s.status === 'deleting') {
           servers.delete(s.id);
-          for (const b of blocks.values()) if (b.assignedResourceId === s.id) { if (state.keepBlocks) unassign(b); else blocks.delete(b.id); }
+          for (const b of blocks.values()) if (b.assignedResourceId === s.id) { if (state.keepBlocks || !s.deleteIpBlocks) unassign(b); else blocks.delete(b.id); }
         }
       }
     },
@@ -103,7 +104,7 @@ const order = (d, marker = MARK) => d.order({ marker, type: 's0.d1.small', regio
 const sent = (f, method) => f.calls.filter((c) => c.method === method);
 
 test('phoenixnap: check names the client, and a missing or rejected value is no_key', async () => {
-  assert.deepEqual(await setup().d.check(), { account: 'phoenixNAP API client clientid' });
+  assert.deepEqual(await setup().d.check(), { account: 'phoenixNAP API client clientid (' + createHash('sha256').update(env.PHOENIXNAP_CLIENT_ID).digest('hex').slice(0, 12) + ')' });
   for (const e of [{ PHOENIXNAP_CLIENT_ID: 'x' }, { PHOENIXNAP_API_KEY: 'x' }, { ...env, PHOENIXNAP_API_KEY: 'wrong' }]) {
     await assert.rejects(setup(e).d.check(), { code: 'no_key', message: /Next step: cloudycloud providers add phoenixnap$/ });
   }
@@ -169,30 +170,63 @@ test('phoenixnap: an IP block that outlives the server is named with its price, 
   assert.equal(f.blocks.size, 0);
 });
 
-test('phoenixnap: a mark that fails does not lose the order or keep the server', async () => {
+test('phoenixnap: a block whose mark failed is still reported and deleted', async () => {
   const { d, f } = setup();
   f.fail('patch', { status: 500, body: {} });
   const { id } = await order(d);
   assert.equal(f.orders(), 1);
   f.settle();
-  await assert.rejects(d.release(id), { code: 'transient' });
-  assert.equal(f.servers.get(id).status, 'deleting');
-  // Nothing is left to mark once the block is gone, so there is nothing to report.
-  f.blocks.delete('blk1');
+  f.keepBlocks = true;
   await d.release(id);
-  // A block that is already free in the same call is deleted although it never got the mark.
-  const other = await order(d);
+  assert.equal(f.servers.get('srv1').status, 'deleting');
   f.settle();
-  f.blocks.get('blk2').status = 'unassigned';
-  await d.release(other.id);
-  assert.ok(!f.blocks.has('blk2'));
+  assert.deepEqual((await d.leftovers({ id, marker: MARK })).map((x) => x.id), ['blk1']);
+  await d.release(id);
+  assert.equal(f.blocks.size, 0);
+});
+
+const attach = (f, description) => {
+  f.blocks.set('mine', { id: 'mine', cidrBlockSize: '/29', status: 'assigned', assignedResourceId: 'srv1', description });
+  f.servers.get('srv1').networkConfiguration.ipBlocksConfiguration.ipBlocks.push({ id: 'mine' });
+};
+
+test('phoenixnap: a block that the user attached later is neither renamed nor deleted', async () => {
+  const { d, f } = setup();
+  const { id } = await order(d);
+  f.settle();
+  attach(f, 'my addresses');
+  await d.release(id);
+  f.settle();
+  await d.release(id);
+  assert.deepEqual([...f.blocks.values()].map((b) => [b.id, b.description]), [['mine', 'my addresses']]);
+  assert.deepEqual(await d.leftovers({ id, marker: MARK }), []);
+});
+
+test('phoenixnap: when the ordered blocks are not known, none is deleted and they stay reported', async () => {
+  const { d, f } = setup();
+  f.fail('order', { network: true, after: true });
+  await assert.rejects(order(d));
+  f.fail('order', null);
+  const { id } = await d.find(MARK);
+  f.settle();
+  attach(f, 'my addresses');
+  f.fail('patch', { status: 500, body: {} });
+  await assert.rejects(d.release(id), { code: 'transient' });
+  assert.equal(f.servers.get('srv1').status, 'powered-on');
+  f.fail('patch', null);
+  await d.release(id);
+  f.settle();
+  await assert.rejects(d.release(id), { message: /IP block blk1, mine .*Next step:/ });
+  assert.equal(f.blocks.size, 2);
+  assert.match(f.blocks.get('mine').description, /^my addresses \[cloudycloud check /);
+  assert.deepEqual((await d.leftovers({ id, marker: MARK })).map((x) => x.id), ['blk1', 'mine']);
 });
 
 test('phoenixnap: the block is marked at the order, so it is found after the server was deleted elsewhere', async () => {
   const { d, f } = setup();
   const { id } = await order(d);
-  assert.equal(f.blocks.get('blk1').description, `${MARK} ${id}`);
-  f.servers.delete(id); // in the portal, which kept the block
+  assert.equal(f.blocks.get('blk1').description, `${MARK} srv1`);
+  f.servers.delete('srv1'); // in the portal, which kept the block
   f.blocks.set('blk1', { ...f.blocks.get('blk1'), status: 'unassigned', assignedResourceId: undefined });
   assert.equal((await d.leftovers({ marker: MARK })).length, 1);
   await d.release(id);

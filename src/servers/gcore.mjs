@@ -275,6 +275,9 @@ export function createDriver(env = {}, { fetchFn, now = Date.now, sleep = nap, s
       if (!stock.length) continue;
       const preview = await known(() => request('POST', `${P(p)}/pricing/baremetal/servers`, { region_id: region.id, flavor_name: stock[0].name, interfaces: [{}] })); // changes nothing
       const extras = [{ name: 'public IPv4 address', hourly: preview?.external_ips?.hourly ?? null }];
+      // Billed per GB with no limit, so the total is unknown: only the user can agree to it.
+      const perGb = preview?.egress_traffic?.per_gb;
+      if (perGb !== 0) extras.push({ name: perGb > 0 ? `traffic out at ${preview.currency} ${perGb}/GB` : 'traffic out, per GB', hourly: null });
       if (img.price_per_hour > 0 || img.price_status === 'error') extras.push({ name: 'image', hourly: img.price_per_hour || null });
       for (const f of stock) {
         const price = prices.find((x) => x.flavor_name === f.name && x.region_id === region.id);
@@ -306,8 +309,8 @@ export function createDriver(env = {}, { fetchFn, now = Date.now, sleep = nap, s
       const p = await project();
       let me;
       try { me = await request('GET', '/iam/clients/me'); } catch (e) { if (e.code !== 'forbidden') throw e; }
-      const company = me?.companyName || me?.name;
-      return { account: company ? `${company}, project ${p.name}` : p.name };
+      // Compared later, so it names the account by its number, and not the project that the setting happens to choose.
+      return { account: me?.id ? `${me.companyName || me.name || 'Gcore'} (Gcore client ${me.id})` : `Gcore project ${p.name} (${p.id})` };
     },
     types,
     order,
@@ -319,15 +322,17 @@ export function createDriver(env = {}, { fetchFn, now = Date.now, sleep = nap, s
       const s = uuid && await serverAt(at, uuid);
       if (s) return s.status === 'deleted' ? undefined : view(s, await regions(), id);
       // A 404 is no proof: a new server may not be listed yet, while its port already bills.
-      const other = await find(marker, at);
+      // Another server with the same tag is not this one.
+      const other = (await list(at)).find((o) => o.marker === marker && (!uuid || [uuid, '-'].includes(parse(o.id).uuid ?? '-')));
       return other && { ...other, id };
     },
 
-    // Deletes the server by its tag, and only ports and keys that carry this marker. Never floating IPs.
+    // Deletes only the server that the id names, and only ports and keys that carry this marker. Never floating IPs.
     async release(id) {
       const { marker, project: at, uuid } = parse(id);
       const mine = (x) => x.tags?.cloudycloud === marker;
-      const servers = (await allServers(at)).filter(mine);
+      const servers = (await allServers(at)).filter((s) => mine(s) && (!uuid || s.id === uuid));
+      if (!uuid && servers.length > 1) throw fail('bad_request', `Gcore has ${servers.length} servers with the tag cloudycloud=${marker} (${servers.map((s) => s.id).join(', ')}), and it is not known which one was rented, so none was deleted. They still bill. Next step: delete the ones you do not need at https://portal.gcore.com, then run cloudycloud servers`);
       if (uuid && !servers.some((s) => s.id === uuid)) {
         const s = await serverAt(at, uuid);
         if (s && s.status !== 'deleted') {
@@ -350,10 +355,12 @@ export function createDriver(env = {}, { fetchFn, now = Date.now, sleep = nap, s
     },
 
     async leftovers({ id, marker = String(id).split(':')[0] }) {
-      const at = id === undefined ? undefined : parse(id).project;
+      const { project: at, uuid } = id === undefined ? {} : parse(id);
+      // A port in use by another server is that server's.
+      const elsewhere = (x) => uuid && x.attached_to?.resource_type === 'baremetal_server' && x.attached_to.resource_id !== uuid;
       if (!MARKER.test(marker)) throw fail('bad_request', 'The marker is not a Cloudy Cloud marker.');
       return [
-        ...(await allPorts(at)).filter((x) => x.tags.cloudycloud === marker).map((x) => ({ kind: 'public IPv4 address', id: x.id, price: null })),
+        ...(await allPorts(at)).filter((x) => x.tags.cloudycloud === marker && !elsewhere(x)).map((x) => ({ kind: 'public IPv4 address', id: x.id, price: null })),
         ...(await keys(marker, at)).map((x) => ({ kind: 'SSH key', id: x.id, price: 0 })),
       ];
     },

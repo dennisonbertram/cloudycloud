@@ -1,4 +1,5 @@
 // phoenixNAP Bare Metal Cloud. A server and its public IPv4 block are billed separately, so returning one means both.
+import { createHash } from 'node:crypto';
 import { client, fail, MARKER } from './http.mjs';
 
 const BASE = 'https://api.phoenixnap.com';
@@ -17,6 +18,16 @@ const markOf = (block) => {
   const [marker, id, ...rest] = String(block.description).split(' ');
   return MARKER.test(marker) && !rest.length ? { marker, id } : {};
 };
+// Added to the note of a block that may or may not have come with the order. Such a block is reported, never deleted.
+const doubtOf = (marker, id) => `[cloudycloud check ${marker} ${id}]`;
+const DOUBT = /\[cloudycloud check (cc-[0-9a-f]{8}-[0-9a-f]{8}) ([\w-]+)\]/;
+// Our id is "<server id>:<block>.<block>", with the blocks that came with the order. Without ":" they are not known.
+const parse = (id) => {
+  const m = /^([\w-]+)(?::([\w-]+(?:\.[\w-]+)*))?$/.exec(id ?? '');
+  if (!m) throw fail('bad_request', 'This is not a phoenixNAP server id.');
+  return { sid: m[1], own: m[2]?.split('.') };
+};
+const idOf = (sid, blocks) => (blocks.length ? `${sid}:${blocks.join('.')}` : sid);
 const blocksOf = (s) => (s?.networkConfiguration?.ipBlocksConfiguration?.ipBlocks ?? []).map((b) => b.id);
 
 export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep, signal } = {}) {
@@ -65,10 +76,7 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
     return got;
   };
   // An id becomes part of an address.
-  const serverPath = (id) => {
-    if (!/^[\w-]+$/.test(id ?? '')) throw fail('bad_request', 'This is not a phoenixNAP server id.');
-    return `/bmc/v1/servers/${id}`;
-  };
+  const serverPath = (id) => `/bmc/v1/servers/${parse(id).sid}`;
 
   // The server as phoenixNAP sends it, or undefined only when the full list agrees that it is gone.
   async function read(id) {
@@ -85,13 +93,17 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
   const blockPath = (id) => `/ips/v1/ip-blocks/${encodeURIComponent(id)}`;
   const mark = (block, marker, id) => api('PATCH', blockPath(block), { description: `${marker} ${id}` });
 
-  const server = (s) => ({
-    id: s.id, marker: s.hostname, type: s.type, region: s.location,
+  const server = (s, id) => ({
+    id, marker: s.hostname, type: s.type, region: s.location,
     address: s.publicIpAddresses?.find((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a)),
     state: STATES[s.status] ?? 'pending', createdAt: s.provisionedOn,
   });
 
-  const list = async () => (await listOf('/bmc/v1/servers')).filter((s) => MARKER.test(s.hostname)).map(server);
+  const list = async () => {
+    const ours = (await listOf('/bmc/v1/servers')).filter((s) => MARKER.test(s.hostname));
+    const blocks = ours.length ? await listOf('/ips/v1/ip-blocks') : [];
+    return ours.map((s) => server(s, idOf(s.id, blocks.filter((b) => markOf(b).id === s.id).map((b) => b.id))));
+  };
 
   // USD per hour by block size, for example '/31'. A price that cannot be read is unknown, not an error.
   async function ipPrices() {
@@ -112,7 +124,8 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
 
     async check() {
       await listOf('/bmc/v1/quotas');
-      return { account: `phoenixNAP API client ${clientId.slice(0, 8)}` }; // the API gives no account name
+      // The API gives no account name. The hash tells apart clients that start alike.
+      return { account: `phoenixNAP API client ${clientId.slice(0, 8)} (${createHash('sha256').update(clientId).digest('hex').slice(0, 12)})` };
     },
 
     async types() {
@@ -157,9 +170,12 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
           + 'Next step: release a server, or ask for a higher server quota at https://bmc.phoenixnap.com/portal/user-management/account-details', { ordered: false });
       }
       if (!got?.id) throw fail('transient', 'phoenixNAP accepted the order but sent no server id.');
+      // Only now is it certain which blocks came with the order: later the user may attach more.
+      let own = blocksOf(got);
+      if (!own.length) own = blocksOf(await read(got.id).catch(() => undefined));
       // Marked now, a block is still found when the server is deleted in the portal. release() marks it again.
-      for (const block of blocksOf(got)) await mark(block, marker, got.id).catch(() => {});
-      return { id: got.id };
+      for (const block of own) await mark(block, marker, got.id).catch(() => {});
+      return { id: idOf(got.id, own) };
     },
 
     async find(marker) {
@@ -167,45 +183,59 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
     },
 
     async get(id) {
-      const s = await read(id);
-      return s && server(s);
+      const s = await read(parse(id).sid);
+      return s && server(s, id);
     },
 
     list,
 
     async release(id) {
-      const s = await read(id);
+      const { sid, own } = parse(id);
+      const s = await read(sid);
       if (s && !MARKER.test(s.hostname)) throw fail('bad_request', 'This server does not carry a Cloudy Cloud marker, so it was not returned. Next step: check it at https://bmc.phoenixnap.com');
-      const own = blocksOf(s);
-      let unmarked;
+      const ours = (b) => own?.includes(b.id) || markOf(b).id === sid;
       if (s) {
-        for (const block of own) {
-          try { await mark(block, s.hostname, id); } catch (e) { unmarked = e; } // still return the server: it costs more than the block
+        const attached = blocksOf(s);
+        // The order's blocks are known from the id, so a failed read or mark does not stop the return.
+        const blocks = await listOf('/ips/v1/ip-blocks').catch((e) => { if (!own) throw e; return []; });
+        const proven = (x) => own?.includes(x) || blocks.some((b) => b.id === x && ours(b));
+        for (const x of attached) {
+          if (proven(x)) await mark(x, s.hostname, sid).catch(() => {});
+          else if (!own) {
+            // Which blocks were ordered is not known. The note is all that finds this one after the server is gone,
+            // so the server is not returned before it is written.
+            const note = String(blocks.find((b) => b.id === x)?.description ?? '');
+            if (!DOUBT.test(note)) await api('PATCH', blockPath(x), { description: `${note.slice(0, 180)} ${doubtOf(s.hostname, sid)}`.trim() });
+          }
         }
         if (s.status !== 'deleting') {
-          try { await api('POST', `${serverPath(id)}/actions/deprovision`, { deleteIpBlocks: true }); } catch (e) {
-            if (!MAYBE_GONE.includes(e.status) || await read(id)) throw e;
+          // deleteIpBlocks deletes every block of the server, also one that the user attached.
+          const deleteIpBlocks = attached.length > 0 && attached.every(proven);
+          try { await api('POST', `${serverPath(sid)}/actions/deprovision`, { deleteIpBlocks }); } catch (e) {
+            if (!MAYBE_GONE.includes(e.status) || await read(sid)) throw e;
           }
         }
       }
-      for (const b of await listOf('/ips/v1/ip-blocks')) {
-        const marked = markOf(b).id === id;
-        if (!marked && !own.includes(b.id)) continue;
-        if (b.status !== 'unassigned') {
-          if (unmarked && !marked) throw unmarked; // it could outlive the server unseen
-          continue;
-        }
+      const blocks = await listOf('/ips/v1/ip-blocks');
+      for (const b of blocks) {
+        if (!ours(b) || b.status !== 'unassigned') continue;
         try { await api('DELETE', blockPath(b.id)); } catch (e) {
           // Deprovisioning may have deleted it first, and no 404 is documented.
           if (!MAYBE_GONE.includes(e.status) || (await listOf('/ips/v1/ip-blocks')).some((x) => x.id === b.id)) throw e;
         }
       }
+      const doubtful = blocks.filter((b) => !ours(b) && DOUBT.exec(b.description)?.[2] === sid).map((b) => b.id);
+      if (!s && doubtful.length) {
+        throw fail('bad_request', `It is not known whether phoenixNAP IP block ${doubtful.join(', ')} came with this server, so it was not deleted. It may still bill. Next step: delete it at https://bmc.phoenixnap.com, or remove "[cloudycloud check ...]" from its description to keep it`);
+      }
     },
 
     async leftovers({ id, marker }) {
+      const { sid, own } = id ? parse(id) : {};
       const left = (await listOf('/ips/v1/ip-blocks')).filter((b) => {
-        const m = markOf(b);
-        return (id && (m.id === id || b.assignedResourceId === id)) || (marker && m.marker === marker);
+        const m = markOf(b), doubt = DOUBT.exec(b.description);
+        return (sid && (m.id === sid || doubt?.[2] === sid || own?.includes(b.id) || (!own && b.assignedResourceId === sid)))
+          || (marker && (m.marker === marker || doubt?.[1] === marker));
       });
       if (!left.length) return [];
       const price = await ipPrices();

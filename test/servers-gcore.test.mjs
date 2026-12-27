@@ -187,7 +187,7 @@ const writes = (fake) => fake.log.filter((r) => r.method !== 'GET').map((r) => `
 
 test('gcore: one project, or the one that the setting names', async () => {
   const one = setup();
-  assert.deepEqual(await one.driver.check(), { account: 'ACME, project default' });
+  assert.deepEqual(await one.driver.check(), { account: 'ACME (Gcore client 1)' });
   assert.deepEqual(writes(one.fake), []);
   for (const [setting, pattern] of [[undefined, /2 projects: 101 default, 205 ci\..*GCORE_CLOUD_PROJECT_ID=101/], ['7', /=7 is not a project/]]) {
     const two = setup({ GCORE_CLOUD_PROJECT_ID: setting });
@@ -198,7 +198,7 @@ test('gcore: one project, or the one that the setting names', async () => {
   }
   const chosen = setup({ GCORE_CLOUD_PROJECT_ID: '205' });
   chosen.fake.projects.push({ id: 205, name: 'ci' });
-  assert.equal((await chosen.driver.check()).account, 'ACME, project ci');
+  assert.equal((await chosen.driver.check()).account, 'ACME (Gcore client 1)', 'the chosen project does not change the account');
 });
 
 test('gcore: a server is still found and returned after the project setting changed', async () => {
@@ -219,7 +219,7 @@ test('gcore: rows per price, only what boots and is in stock, unknown price is n
   assert.equal(driver.currency, 'USD');
   assert.deepEqual(rows.map((t) => [t.type, t.regions, t.price.hourly]), [['bm1-hf-small', ['luxembourg-2'], 0.3], ['bm3-dpu', ['luxembourg-2'], 0.3], ['bm1-hf-small', ['frankfurt-1'], 0.4]]);
   assert.deepEqual([rows[0].cores, rows[0].memoryGb, rows[0].diskGb], [8, 32, 960]);
-  assert.deepEqual(rows[0].price, { hourly: 0.3, once: 0, extras: [{ name: 'public IPv4 address', hourly: 0.005 }] });
+  assert.deepEqual(rows[0].price, { hourly: 0.3, once: 0, extras: [{ name: 'public IPv4 address', hourly: 0.005 }, { name: 'traffic out, per GB', hourly: null }] });
   const route = fake.route;
   fake.route = (method, path, ...rest) => (/\/pricing\//.test(path) ? new Response('{}', { status: 500 }) : route(method, path, ...rest));
   const unpriced = await driver.types();
@@ -463,4 +463,33 @@ test('gcore: a refused input is named', async () => {
   const { fake, driver } = setup();
   fake.fail('order', { status: 400, body: { type: 'validation-error', detail: '1 input is not valid.', errors: [{ loc: ['body', 'interfaces', 0, 'port_id'], code: 'incompatible_value', detail: 'x' }] } });
   assert.match((await thrown(driver.order(ORDER))).message, /body\.interfaces\.0\.port_id: incompatible_value/);
+});
+
+test('gcore: outgoing traffic is billed per GB, so the total is unknown', async () => {
+  const { fake, driver } = setup();
+  const route = fake.route;
+  fake.route = (method, path, ...rest) => (path.endsWith('/pricing/baremetal/servers')
+    ? new Response(JSON.stringify({ currency: 'USD', external_ips: { hourly: 0.005 }, egress_traffic: { per_gb: 0.01 } })) : route(method, path, ...rest));
+  const [row] = await driver.types();
+  assert.deepEqual(row.price.extras[1], { name: 'traffic out at USD 0.01/GB', hourly: null });
+});
+
+test('gcore: a second server with the same tag is left alone', async () => {
+  const { fake, driver } = setup();
+  const { id } = await driver.order(ORDER);
+  const tags = { cloudycloud: marker() };
+  const port = fake.addPort(tags);
+  const second = { ...fake.servers[0], id: uuid(777), tags, interfaces: [{ port_id: port.id, ip_assignments: [] }] };
+  port.attached_to = { resource_id: second.id, resource_type: 'baremetal_server' };
+  fake.servers.push(second);
+
+  const e = await thrown(driver.release(`${marker()}:101:-`));
+  assert.match(e.message, /2 servers.*Next step:/);
+  assert.ok(!writes(fake).some((w) => w.startsWith('DELETE')));
+
+  await driver.release(id);
+  fake.settle();
+  assert.deepEqual(fake.servers.map((s) => s.id), [second.id]);
+  assert.equal(await driver.get(id), undefined);
+  assert.deepEqual(await driver.leftovers({ id, marker: marker() }), []);
 });

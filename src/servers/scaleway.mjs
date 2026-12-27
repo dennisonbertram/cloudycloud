@@ -215,7 +215,7 @@ export function createDriver(env, { fetchFn, sleep, signal } = {}) {
       await api('GET', `${servers('fr-par-2')}?${one}`);
       await api('GET', `${SSH_KEYS}?${one}`);
       await api('GET', `${fipsOf('fr-par-2')}?${one}`);
-      return { account: `project ${project.slice(0, 8)}` };
+      return { account: `project ${project}` };
     },
     types,
     order,
