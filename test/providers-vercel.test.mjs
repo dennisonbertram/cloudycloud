@@ -97,6 +97,7 @@ const lost = (method, path) => (c) => {
   c.pass();
   throw new TypeError('fetch failed');
 };
+const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 const clean = (e) => { for (const s of SECRETS) assert.ok(![e.message, e.stdout, e.stderr].join(' ').includes(s), `secret in: ${e.message}`); };
 const rejectsCode = (promise, code) => assert.rejects(promise, (e) => { clean(e); assert.equal(e.code, code, e.message); return true; });
 
@@ -244,6 +245,8 @@ test('vercel: API failures carry the core codes, a next step, and no key', async
     const p = mk(fakeVercel(res));
     await assert.rejects(p.list(), (e) => { clean(e); assert.equal(e.code, code); assert.match(e.message, /Next step:/); if (code === 'rate_limited') assert.equal(e.retryAfterSeconds, 60); return true; });
   }
+  // No Retry-After: the core's own default wait applies, not one second.
+  await assert.rejects(mk(fakeVercel(() => apiError(429))).list(), (e) => e.code === 'rate_limited' && e.retryAfterSeconds === undefined);
 });
 
 test('vercel: a long command survives a dropped log stream without losing or repeating output', async () => {
@@ -265,9 +268,9 @@ test('vercel: a long command survives a dropped log stream without losing or rep
 
 test('vercel: output written after the stream ended is read once the command ends', async () => {
   let t = 0, reads = 0;
-  const fake = fakeVercel((c) => {
+  const fake = fakeVercel(async (c) => {
     if (c.path.endsWith('/logs')) return ndjson(++reads === 1 ? line('stdout', 'early ') : line('stdout', 'early ') + line('stdout', 'late'));
-    if (c.path.endsWith('/cmd/cmd_1')) t += 10_000;
+    if (c.path.endsWith('/cmd/cmd_1')) { await tick(30); t += 10_000; } // the log ends first
     return undefined;
   });
   const s = await create(mk(fake, {}, { now: () => t }));
@@ -359,4 +362,123 @@ test('vercel: listProjects returns the choices, or nothing when the id has to be
   assert.deepEqual(await ask(json(200, { projects: [{ id: 'prj_1', name: 'a', other: 1 }], pagination: { next: null } })), [{ id: 'prj_1', name: 'a' }]);
   assert.equal(await ask(apiError(403)), undefined);
   await rejectsCode(ask(apiError(403, { invalidToken: true })), 'no_key');
+});
+
+// ---- found in review against the API description and the official client ----
+
+test('vercel: a cancel during the create waits for the answer and deletes the sandbox that it made', async () => {
+  const abort = new AbortController();
+  const fake = fakeVercel(async (c) => {
+    if (c.method !== 'POST') return undefined;
+    abort.abort();
+    // The request is already at Vercel: hanging up does not stop the create, which lands a little later.
+    if (c.signal.aborted) { setTimeout(() => c.pass(), 20); throw new DOMException('aborted', 'AbortError'); }
+    await tick(20);
+    return c.pass();
+  });
+  await assert.rejects(create(mk(fake), { signal: abort.signal }), { name: 'AbortError' });
+  await tick(40);
+  assert.equal(fake.boxes.size, 0);
+  // A refusal after the cancel must not lead to the second, shorter create.
+  const abort2 = new AbortController();
+  const refused = fakeVercel((c) => { if (c.method === 'POST') { abort2.abort(); return apiError(400); } });
+  await assert.rejects(create(mk(refused), { ttlSeconds: 21_600, signal: abort2.signal }), { name: 'AbortError' });
+  assert.equal(refused.seen('POST', '/v3/sandboxes').length, 1);
+});
+
+test('vercel: a sandbox whose state cannot be read is not reported as gone', async () => {
+  let broken = false;
+  const fake = fakeVercel((c) => (broken && c.path.includes('/sessions/') ? apiError(500) : undefined));
+  const p = mk(fake);
+  const s = await create(p);
+  fake.boxes.get(s.id).session.status = 'pending';
+  broken = true;
+  await rejectsCode(p.connect(s.id), 'transient');
+  broken = false;
+  fake.boxes.get(s.id).session.status = 'stopped';
+  await rejectsCode(p.connect(s.id), 'not_found');
+});
+
+test('vercel: a 404 for the project is not a deleted sandbox', async () => {
+  let wrong = false;
+  const fake = fakeVercel(() => (wrong ? apiError(404) : undefined));
+  const p = mk(fake);
+  const s = await create(p);
+  wrong = true;
+  await rejectsCode(p.delete(s.id), 'no_key');
+  await rejectsCode(p.connect(s.id), 'no_key');
+  await rejectsCode(p.list(), 'no_key');
+});
+
+test('vercel: a delete refused with 410 or 422 is not a finished delete', async () => {
+  for (const res of [() => apiError(422, { code: 'sandbox_stopping' }), () => apiError(410)]) {
+    let refusals = 9;
+    const fake = fakeVercel((c) => (c.method === 'DELETE' && refusals-- > 0 ? res() : undefined));
+    const p = mk(fake);
+    const s = await create(p);
+    await rejectsCode(p.delete(s.id), 'transient');
+    refusals = 1;
+    await p.delete(s.id);
+    assert.equal(fake.boxes.size, 0);
+  }
+});
+
+test('vercel: an empty page with a cursor does not end the list, and a repeated cursor is an error', async () => {
+  const fake = fakeVercel((c) => (c.path === '/v2/sandboxes' && !c.url.searchParams.has('cursor') ? json(200, { sandboxes: [], pagination: { count: 0, next: '0' } }) : undefined));
+  const p = mk(fake);
+  const s = await create(p);
+  assert.deepEqual((await p.list()).map((r) => r.id), [s.id]);
+  const loop = fakeVercel(() => json(200, { sandboxes: [], pagination: { count: 0, next: 'same' } }));
+  await rejectsCode(mk(loop).list(), 'transient');
+});
+
+test('vercel: routes of the system are never sent back as ports', async () => {
+  const fake = fakeVercel((c, f) => {
+    if (c.method !== 'GET' || !/\/v2\/sandboxes\/cc-[^/]+$/.test(c.path)) return undefined;
+    const box = f.boxes.get(c.path.split('/').at(-1));
+    return json(200, { sandbox: box.sandbox, session: box.session, routes: [{ port: 23456, url: 'https://sys.vercel.run', subdomain: 'sys', system: true }, ...box.routes] });
+  });
+  const p = mk(fake);
+  const s = await create(p);
+  await p.publishPort(s.id, 3000);
+  assert.deepEqual(fake.seen('PATCH', s.id).map((c) => c.body), [{ ports: [3000] }]);
+});
+
+test('vercel: a background process that holds the log open does not hold the command', { timeout: 20_000 }, async () => {
+  const fake = fakeVercel((c) => {
+    if (!c.path.endsWith('/logs')) return undefined;
+    return new Response(new ReadableStream({
+      start(ctl) {
+        c.signal?.addEventListener('abort', () => ctl.error(c.signal.reason));
+        setTimeout(() => ctl.enqueue(new TextEncoder().encode(line('stdout', 'started'))), 30); // after the exit code
+      },
+    }));
+  });
+  const s = await create(mk(fake, {}, { quietMs: 60 }));
+  assert.equal((await s.commands.run('server &')).stdout, 'started');
+});
+
+test('vercel: a closed log stream is read again, not taken for a lost sandbox', async () => {
+  let reads = 0;
+  const fake = fakeVercel((c) => {
+    if (!c.path.endsWith('/logs')) return undefined;
+    return ndjson(++reads === 1 ? line('stdout', 'a') + line('error', { code: 'sandbox_stream_closed', message: 'closed' }) : line('stdout', 'a') + line('stdout', 'b'));
+  });
+  const s = await create(mk(fake));
+  assert.equal((await s.commands.run('make')).stdout, 'ab');
+  // A sandbox that is really gone answers 410 to the next request.
+  const dead = fakeVercel((c) => (c.path.includes('/cmd/') ? apiError(410) : undefined));
+  const s2 = await create(mk(dead));
+  await rejectsCode(s2.commands.run('make'), 'not_found');
+});
+
+test('vercel: a time limit ends the wait even when Vercel never reports the end', { timeout: 20_000 }, async () => {
+  let t = 0;
+  const fake = fakeVercel((c) => {
+    if (!c.path.endsWith('/cmd/cmd_1')) return undefined;
+    t += 40_000;
+    throw new TypeError('terminated');
+  });
+  const s = await create(mk(fake, {}, { now: () => t }));
+  await assert.rejects(s.commands.run('make', { timeoutMs: 30_000 }), (e) => e.code === 'timeout' && e.stdout === 'ok\n');
 });
