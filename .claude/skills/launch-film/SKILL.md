@@ -1,6 +1,6 @@
 ---
 name: launch-film
-description: Make a Cloudy Cloud launch film or a still from one. Every film is one shot of the desk above the clouds, from sunset to morning, drawn by code: 20 seconds for a feature, 50 for the whole product. Use when asked for a launch video, film, clip, teaser or social image for a Cloudy Cloud feature.
+description: Make a Cloudy Cloud launch film or a still from one. Every film is one shot of the desk above the clouds, from sunset to morning, drawn by code, 20 seconds for a feature or 50 for the whole product. Use when asked for a launch video, film, clip, teaser or social image for a Cloudy Cloud feature.
 metadata:
   internal: true
 ---
@@ -30,14 +30,16 @@ Use this one to explain the whole product. It opens on the problem instead of th
 
 | Seconds | Picture | Words |
 |---|---|---|
-| 0-12 | Inside the laptop. One agent, then twelve. Real errors, the memory bar fills, the film itself slows and freezes | "One coding agent is great." to "Your laptop is full." |
+| 0-12 | Inside the laptop. One agent, then twelve. The errors people really get, the memory bar fills, the film itself slows and freezes | "One coding agent is great." to "Your laptop is full." |
 | 12-15 | Dark and quiet. The request is typed | The request |
 | 15-24 | The camera comes out of the screen to the desk. The windows fly out over the clouds, and night falls | "Every agent gets its own computer." |
 | 24-37 | Over the clouds. One light and one window for each agent | What the user gets, one line at a time |
 | 37-42 | The lights return to the laptop | Real branches, then the measured times |
 | 42-50 | Morning | The headline, the command, the name, the address |
 
-To change it, edit `data.js` (the run) and `words()` in `film.js`. Then, in a folder that also holds the site's four hero
+It is built for twelve agents. To change the words or the run, edit `data.js` (the run, twelve entries), `ASK` and
+`words()` in `film.js`. For another number of agents, also change the window and light positions there and the bells in
+`sound.py`. Then, in a folder that also holds the site's four hero
 pictures, `playwright-core`, the cut-out desk pictures and the sky clips as numbered frames (the owner has these, they
 are too large for git):
 
@@ -50,10 +52,11 @@ Say things in the order they happen: the request, the agents at work, the result
 ## Rules
 
 - **One shot.** The camera moves in and out, and never cuts to another place. No zooms on the beat, no shaking.
-- **One line on screen at a time,** still for at least two seconds, in the sky and clear of the laptop.
+- **One line on screen at a time,** still for at least two seconds (less only in the crowded opening of the long film), in the sky and clear of the laptop.
 - **One light is one agent.** Show the number that really ran.
 - **Real only.** The request and the branches come from a run you did for this film. Night means the agents are working:
-  do not write how long it took unless you measured it.
+  do not write how long it took unless you measured it. The laptop errors in the long film are typical ones, written for
+  it, so never call them a recording.
 - **No people, no voice-over, no logos of other companies.** Coding agents may be named in small text.
 - **Sound is quiet:** a warm held chord, one soft bell as each light comes on, air. It must also work with sound off.
 - **Two shapes from the same code:** 1920x1080 and 1080x1920.

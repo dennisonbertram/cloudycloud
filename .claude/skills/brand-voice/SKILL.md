@@ -47,7 +47,7 @@ Errors are read by an agent that cannot ask what you meant. Never write one with
 | machine, or computer in a film | VM, instance, box | "Sandbox" only when comparing or choosing providers |
 | branch | artifact, output, deliverable | It is a git branch |
 | your coding agent | the orchestrator, the host | It is theirs |
-| switch providers with one setting | failover, redundancy | Nothing moves over by itself |
+| switch providers with one setting | failover, redundancy | It tries the next provider only when a machine cannot start. It does not promise more |
 | Cloudy Cloud; `cloudycloud` for the command | CloudyCloud, Cloudy | |
 
 | Write | Instead of |
