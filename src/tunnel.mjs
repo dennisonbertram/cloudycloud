@@ -19,10 +19,10 @@ export async function makeKey(dir) {
 
 // Once the server's identity is saved, a different one is refused: the address may belong to another customer now.
 export const knows = (dir) => size(join(dir, 'known_hosts')) > 0;
-const options = ({ dir, port = 22 }) => ['-F', '/dev/null', '-T', '-i', join(dir, 'id'), '-p', String(port),
+const options = ({ dir, port = 22, knownHosts = 'known_hosts' }) => ['-F', '/dev/null', '-T', '-i', join(dir, 'id'), '-p', String(port),
   '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4',
-  '-o', `UserKnownHostsFile="${join(dir, 'known_hosts')}"`, '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UpdateHostKeys=no',
-  '-o', `StrictHostKeyChecking=${knows(dir) ? 'yes' : 'accept-new'}`];
+  '-o', `UserKnownHostsFile="${join(dir, knownHosts)}"`, '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'UpdateHostKeys=no',
+  '-o', `StrictHostKeyChecking=${size(join(dir, knownHosts)) > 0 ? 'yes' : 'accept-new'}`];
 
 const why = (name, stderr) => (/HOST IDENTIFICATION HAS CHANGED|Host key verification failed/.test(stderr)
   ? fail('host_changed', `The computer at the address of ${name} is not the server that Cloudy Cloud set up. Nothing was sent to it.\nNext step: cloudycloud servers release ${name}`)

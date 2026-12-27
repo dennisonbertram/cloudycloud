@@ -4,10 +4,15 @@
 const problem = (message, next, code = 'no_key') => Object.assign(new Error(`${message}\nNext step: ${next}`), { code });
 
 const STEPS = {
-  async vercel(env, { fetchFn = fetch, out }) {
+  async vercel(env, { fetchFn = fetch, out, line }) {
     if (env.VERCEL_SANDBOX_PROJECT_ID) return {};
     const { listProjects } = await import('./providers/vercel.mjs'), found = await listProjects(env, { fetchFn });
     if (found?.length === 1) { out(`Vercel project: ${found[0].name}`); return { VERCEL_SANDBOX_PROJECT_ID: found[0].id }; }
+    if (found?.length && line) {
+      out(`This token reaches several projects. The project only groups the sandboxes.\n${found.slice(0, 20).map((x) => `  ${x.id}  ${x.name}`).join('\n')}`);
+      const id = await line('  > Paste the project ID to use: ');
+      if (found.some((x) => x.id === id)) return { VERCEL_SANDBOX_PROJECT_ID: id };
+    }
     throw problem(`Which Vercel project to use is not known, so nothing was saved.${found?.length ? ` This token reaches: ${found.slice(0, 20).map((x) => `${x.name} (${x.id})`).join(', ')}.` : ''} The project only groups the sandboxes.`, 'run cloudycloud providers add vercel again and give the Project ID', 'bad_request');
   },
   // Deploys our Worker into the user's account. The token goes to wrangler only and is not returned, so it is never saved.
@@ -38,5 +43,5 @@ const STEPS = {
 };
 
 // Whether keys can stay off the machines is only known after the step.
-export const hasSetup = (name) => Object.hasOwn(STEPS, name);
+const hasSetup = (name) => Object.hasOwn(STEPS, name);
 export const prepare = async (name, env, deps) => (hasSetup(name) ? STEPS[name](env, deps) : {});

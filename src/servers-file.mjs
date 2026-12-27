@@ -1,6 +1,7 @@
 // The records of rented servers: servers/servers.json next to the env file. A record is written before the order is sent, so a
 // crash cannot hide a server that bills.
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { serversDir } from './hosts.mjs';
 
@@ -19,10 +20,11 @@ export function readServers(env = process.env) {
 
 // One synchronous read, change and write at a time, across programs. `change` may throw to change nothing.
 export function updateServers(env, change) {
-  const lock = `${file(env)}.lock`;
+  const lock = `${file(env)}.lock`, mine = randomBytes(8).toString('hex');
+  const held = () => { try { return readFileSync(lock, 'utf8') === mine; } catch { return false; } };
   mkdirSync(serversDir(env), { recursive: true, mode: 0o700 });
   for (let n = 0; ; n++) {
-    try { closeSync(openSync(lock, 'wx', 0o600)); break; } catch (e) {
+    try { writeFileSync(lock, mine, { flag: 'wx', mode: 0o600 }); break; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
       let age;
       try { age = Date.now() - statSync(lock).mtimeMs; } catch { continue; } // just released
@@ -32,11 +34,13 @@ export function updateServers(env, change) {
     }
   }
   try {
-    const state = readServers(env), result = change(state), tmp = `${file(env)}.tmp`;
+    const state = readServers(env), result = change(state), tmp = `${file(env)}.${mine}`;
     writeFileSync(tmp, `${JSON.stringify(state, null, 1)}\n`, { mode: 0o600 });
+    // A computer that slept in between comes back with old records, and another program may have added a server since.
+    if (!held()) { rmSync(tmp, { force: true }); return updateServers(env, change); }
     renameSync(tmp, file(env));
     return result;
-  } finally { rmSync(lock, { force: true }); }
+  } finally { if (held()) rmSync(lock, { force: true }); }
 }
 
 // When a new sandbox on this server must end (ms), or null when it takes no more.

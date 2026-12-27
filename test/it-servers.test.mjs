@@ -12,6 +12,7 @@ import { loadEnv } from '../src/config.mjs';
 import { createProvider } from '../src/providers/host.mjs';
 import { readServers } from '../src/servers-file.mjs';
 import { createServers } from '../src/servers.mjs';
+import { timerName } from '../src/return-timer.mjs';
 import { closeTunnels } from '../src/tunnel.mjs';
 
 const skip = !(process.env.GITHUB_ACTIONS && process.platform === 'linux' && existsSync('/dev/kvm')) && 'runs only in CI, on Linux with KVM';
@@ -33,7 +34,19 @@ test('rent, run a sandbox and give back, over real SSH', { skip, timeout: 900_00
   const out = (s) => t.diagnostic(s);
   const servers = createServers(env, { driver: async () => driver, providers: ['fake'], pkg: tarball, tty: true, ask: async () => true, out });
   try {
-    await servers.rent({ provider: 'fake', type: 'runner', hours: 2 });
+    // The worker image of a new version is published after the merge. Until then the first setup fails at its test sandbox,
+    // the last published image is loaded under the new version, and `resume` has to finish the setup.
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')), image = 'ghcr.io/dennisonbertram/cloudy-cloud-worker';
+    const published = (() => { try { execFileSync('docker', ['manifest', 'inspect', `${image}:${version}`], { stdio: 'ignore' }); return true; } catch { return false; } })();
+    if (published) await servers.rent({ provider: 'fake', type: 'runner', hours: 2 });
+    else {
+      await assert.rejects(servers.rent({ provider: 'fake', type: 'runner', hours: 2 }), /the test sandbox did not run[\s\S]*Next step: cloudycloud servers resume/);
+      const last = execFileSync('npm', ['view', 'cloudycloud', 'version'], { encoding: 'utf8' }).trim(), ref = `cloudy-cloud-worker:${version}`;
+      execFileSync('docker', ['pull', '-q', `${image}:${last}`]);
+      execFileSync('docker', ['tag', `${image}:${last}`, ref]);
+      sudo(`set -o pipefail; docker save ${ref} | runuser -u cloudycloud -- env -i HOME=/home/cloudycloud PATH=/home/cloudycloud/.local/bin:/usr/bin:/bin msb load`);
+      await servers.resume(readServers(env).servers[0].name);
+    }
     const [{ name, returnAt }] = readServers(env).servers;
 
     const p = createProvider(loadEnv(env));
@@ -64,7 +77,7 @@ test('rent, run a sandbox and give back, over real SSH', { skip, timeout: 900_00
     writeFileSync(known, good);
 
     // The timer that is installed now finds the time reached and runs from its own copy of the program.
-    const unit = execFileSync('systemctl', ['--user', 'cat', 'tech.cloudycloud.servers.service'], { encoding: 'utf8', env: { XDG_RUNTIME_DIR: `/run/user/${process.getuid()}`, ...process.env } });
+    const unit = execFileSync('systemctl', ['--user', 'cat', `${timerName(env)}.service`], { encoding: 'utf8', env: { XDG_RUNTIME_DIR: `/run/user/${process.getuid()}`, ...process.env } });
     assert.match(unit, /servers\/program\/src\/servers-cli\.mjs" "due"/);
     const due = JSON.parse(readFileSync(join(dir, 'servers', 'servers.json'), 'utf8'));
     assert.equal(due.servers[0].state, 'ready');

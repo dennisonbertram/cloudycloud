@@ -6,7 +6,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { helpText } from './cli-help.mjs';
 import { egressAllow, envLine, loadEnv, proxySecrets, savedEnv } from './config.mjs';
-import { hasSetup, prepare } from './provider-setup.mjs';
+import { prepare } from './provider-setup.mjs';
 import { testProvider } from './provider-test.mjs';
 import { PROVIDERS, sandboxNames, serverNames } from './providers/facts.mjs';
 import { loadProviders, providerNames } from './providers/index.mjs';
@@ -180,7 +180,8 @@ async function connect(name, replace, atFront, ctx, fits) {
   let env = loadEnv(ctx.env);
   const set = await askFor(name, env, replace, atFront, ctx);
   env = { ...env, ...set };
-  try { Object.assign(set, await ctx.prepare(name, env, { out: ctx.out, typed: { ...set } })); } catch (e) { throw failed(e.message, again(name, atFront)); }
+  const line = ctx.tty ? async (q) => { const inp = ctx.input(); try { return await inp.line(q); } finally { inp.close(); } } : undefined;
+  try { Object.assign(set, await ctx.prepare(name, env, { out: ctx.out, typed: { ...set }, line })); } catch (e) { throw failed(e.message, again(name, atFront)); }
   env = { ...env, ...set };
   for (const a of ask) if (a.once) { delete set[a.key]; delete env[a.key]; }
   let p = await ctx.load(name, env);
@@ -198,19 +199,24 @@ async function connect(name, replace, atFront, ctx, fits) {
   }
   // What came from the shell is saved too, because a background agent does not see this shell.
   for (const a of ask) if (env[a.key] && savedEnv(ctx.env)[a.key] !== env[a.key]) set[a.key] = env[a.key];
+  // A replacement that fails its test must not end what worked. A redeployed Worker has only its new key.
+  const old = savedEnv(ctx.env), undo = had && !ask.some((a) => a.once) && Object.keys(set).length ? () => writeSettings(ctx.env, Object.fromEntries(Object.keys(set).map((k) => [k, old[k] ?? null]))) : undefined;
   if (Object.keys(set).length) {
     writeSettings(ctx.env, set);
     ctx.out(`${had ? 'Replaced' : 'Saved'} the key in ${configFile(ctx.env)} on this computer.`);
   }
   p = await ctx.load(name, loadEnv(ctx.env));
-  return p;
+  return { p, undo };
 }
 
 async function liveTest(name, p, ctx, next) {
   ctx.out(`Testing ${name}: this starts one small sandbox and deletes it.`);
-  try { await ctx.liveTest(p, (step, ms) => ctx.out(`  ${step.padEnd(8)} ${(ms / 1000).toFixed(1)} s`)); } catch (e) {
+  // Ctrl+C ends the test, not the clean-up. A second one ends the program.
+  const cancel = new AbortController(), stop = () => { ctx.err('Cancelled. Deleting the sandbox.'); cancel.abort(); };
+  process.once('SIGINT', stop); process.once('SIGTERM', stop);
+  try { await ctx.liveTest(p, (step, ms) => ctx.out(`  ${step.padEnd(8)} ${(ms / 1000).toFixed(1)} s`), { signal: cancel.signal }); } catch (e) {
     throw failed(`The test failed at "${e.step ?? 'start'}": ${e.message.split('\n')[0]}${e.left ? `\nThe sandbox ${e.left} may still run and bill. To delete it: cloudycloud machines rm ${name}:${e.left}` : ''}`, `fix that, then run: ${next}`);
-  }
+  } finally { process.off('SIGINT', stop); process.off('SIGTERM', stop); }
   try { writeFileSync(testedFile(ctx.env), JSON.stringify({ ...readTested(ctx.env), [name]: new Date().toISOString() }), { mode: 0o600 }); } catch { /* only shown in the list */ }
 }
 
@@ -222,7 +228,7 @@ async function test(name, json, ctx) {
     return 0;
   }
   const steps = [], out = ctx.out;
-  await liveTest(name, await ctx.load(name, env), json ? { ...ctx, out: () => {}, liveTest: (p, on) => ctx.liveTest(p, (step, ms) => { steps.push({ step, ms }); on(step, ms); }) } : ctx, `cloudycloud providers test ${name}`);
+  await liveTest(name, await ctx.load(name, env), json ? { ...ctx, out: () => {}, liveTest: (p, on, o) => ctx.liveTest(p, (step, ms) => { steps.push({ step, ms }); on(step, ms); }, o) } : ctx, `cloudycloud providers test ${name}`);
   const listed = providerNames(env).includes(name);
   out(json ? JSON.stringify({ name, ok: true, steps }) : `${name} works.${listed ? '' : `\nIt is not in your provider list yet.\nNext step: cloudycloud providers add ${name}`}`);
   return 0;
@@ -277,15 +283,19 @@ async function change(cmd, name, atFront, ctx) {
     ctx.out(`Removed ${name}. Providers, in the order tried: ${rest.join(', ')}.\n${keyName} was not changed: what you saved stays in ${file}. To delete it, remove that line from the file.`);
   } else {
     const withKey = !!PROVIDERS[name].ask, listed = names.includes(name);
-    if (listed && !(withKey && ctx.tty)) { ctx.out(`${name} is already in your provider list (${names.join(', ')}). Nothing changed.`); return 0; }
+    // `setup --provider NAME` and a shell variable name a provider that is not saved yet.
+    const kept = listed && (!listSet(env) || (listSet(saved) && providerNames(saved).includes(name)));
+    if (listed && !(withKey && (ctx.tty || !kept))) { ctx.out(`${name} is already in your provider list (${names.join(', ')}). Nothing changed.`); return 0; }
     let added = await ctx.load(name, env);
-    const first = names.length ? await ctx.load(names[0], env) : added;
-    const fits = async (p, e) => { if (names.length && !listed && keepsKeysOff(p) !== keepsKeysOff(first)) throw failed(await mixRefusal(name, names, p, first, e, ctx), 'cloudycloud providers'); };
-    if (!hasSetup(name)) await fits(added, env);
+    const peers = names.filter((n) => n !== name), first = peers.length ? await ctx.load(peers[0], env) : added;
+    const apart = listed && keepsKeysOff(added) !== keepsKeysOff(first); // already so; a new key does not change it
+    const fits = async (p, e) => { if (peers.length && !apart && keepsKeysOff(p) !== keepsKeysOff(first)) throw failed(await mixRefusal(name, peers, p, first, e, ctx), 'cloudycloud providers'); };
+    if (name !== 'daytona') await fits(added, env); // the permissions of a Daytona key decide this, so it is only known later
     if (withKey) {
-      added = await connect(name, listed, atFront, ctx, fits);
-      await liveTest(name, added, ctx, again(name, atFront));
-      if (listed && !atFront) { ctx.out(`${name} works, and stays provider ${names.indexOf(name) + 1}.`); return 0; }
+      const { p, undo } = await connect(name, kept, atFront, ctx, fits);
+      added = p;
+      try { await liveTest(name, added, ctx, again(name, atFront)); } catch (e) { if (undo) { undo(); ctx.err('Your earlier settings are back.'); } throw e; }
+      if (kept && !atFront) { ctx.out(`${name} works, and stays provider ${names.indexOf(name) + 1}.`); return 0; }
     } else if (!hasKey(added, env)) {
       let next = `Next step: run ${setupStep(name)}\nThen run: cloudycloud providers add ${name}${atFront ? ' --first' : ''}`;
       // Without a saved list, setup makes NAME the only provider, so the follow-up puts the current one back.

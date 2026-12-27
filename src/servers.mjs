@@ -2,7 +2,7 @@
 // that it is gone, so: the record is written before the order, an order is sent once, and "returned" is only said when the
 // provider no longer lists the server or anything that was ordered with it.
 import { randomBytes } from 'node:crypto';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { installId, loadEnv, savedEnv } from './config.mjs';
@@ -44,7 +44,8 @@ const markerId = (env) => installId(env).replace(/[^0-9a-f]/gi, '').toLowerCase(
 export function createServers(env = process.env, deps = {}) {
   const d = { now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), out: (s) => console.log(s), driver: loadDriver, providers: serverProviders, ssh: sshRun, key: makeKey, installTimer, removeTimer, provider: createProvider, call, pkg: `cloudycloud@${VERSION}`, ask: async () => false, tty: false, signal: undefined, keys, ...deps };
   const settings = () => loadEnv(env);
-  const driverOf = (name) => d.driver(name, settings(), { signal: d.signal, sleep: d.sleep, now: d.now });
+  // The saved key wins over one in the shell: the timer that gives the server back only has the saved one.
+  const driverOf = (name) => d.driver(name, { ...settings(), ...savedEnv(env) }, { signal: d.signal, sleep: d.sleep, now: d.now });
   const dirOf = (name) => join(serversDir(env), name);
   const get = (name) => readServers(env).servers.find((s) => s.name === name);
   const need = (name) => { const s = get(name); if (!s) throw fail('No rented server on this computer has that name.', 'cloudycloud ls'); return s; };
@@ -100,8 +101,11 @@ export function createServers(env = process.env, deps = {}) {
     const underMax = () => { if (maxCost !== undefined && (total === null || total > maxCost)) throw fail(`Nothing was ordered. The planned total is ${money(total, c)}, more than --max-cost ${maxCost}.`, `cloudycloud servers types ${provider}`); };
     underMax();
     if (!d.tty) withinLimit(readServers(env), total, c);
-    const unsure = readServers(env).servers.find((s) => s.provider === provider && ['ordering', 'order_unknown'].includes(s.state));
-    if (unsure) throw fail(`Nothing was ordered. It is not known yet whether the earlier order ${unsure.name} went through.`, `cloudycloud servers resume ${unsure.name}`);
+    const noneUnsure = (st) => {
+      const unsure = st.servers.find((s) => s.provider === provider && ['ordering', 'order_unknown'].includes(s.state));
+      if (unsure) throw fail(`Nothing was ordered. It is not known yet whether the earlier order ${unsure.name} went through.`, `cloudycloud servers resume ${unsure.name}`);
+    };
+    noneUnsure(readServers(env));
 
     const back = () => new Date(d.now() + hours * HOUR - EARLY_MS).toISOString();
     const least = driver.minimumMinutes >= 60 ? `${driver.minimumMinutes / 60} hour` : `${driver.minimumMinutes} minute`;
@@ -116,23 +120,26 @@ export function createServers(env = process.env, deps = {}) {
       `If this computer is asleep, off or offline then, the server keeps billing ${perHour(hourlyTotal(t.price), c)} per hour until Cloudy Cloud next runs here.`].join('\n'));
     if (d.tty && !await d.ask('Rent it? [y/N] ')) throw fail('Nothing was ordered.');
 
-    const seen = total; // the answer may have taken a while
+    const seen = total, price = JSON.stringify(t.price); // the answer may have taken a while
     ({ t, total } = await look(where));
-    if (total !== seen) {
-      if (d.tty) throw fail(`Nothing was ordered. The price just changed from ${money(seen, c)} to ${money(total, c)}.`, 'run the same command again');
+    if (JSON.stringify(t.price) !== price) {
+      if (d.tty) throw fail(`Nothing was ordered. The price just changed${total === seen ? '' : ` from ${money(seen, c)} to ${money(total, c)}`}.`, 'run the same command again');
       underMax();
       if (total === null) throw fail('Nothing was ordered. A part of the price is no longer known.', `cloudycloud servers types ${provider}`);
     }
 
     const id = randomBytes(4).toString('hex'), name = `${provider}-${id.slice(0, 4)}`, marker = `cc-${markerId(env)}-${id}`;
     const orderedAt = new Date(d.now()).toISOString();
+    let record;
     updateServers(env, (st) => {
-      if (!d.tty) withinLimit(st, total, c); // again: another agent may have rented meanwhile
+      noneUnsure(st); // both again: another agent may have rented meanwhile
+      if (!d.tty) withinLimit(st, total, c);
       if (st.servers.some((s) => s.name === name)) throw fail('Nothing was ordered. The new name is already in use.', 'run the same command again');
-      st.servers.push({ name, provider, marker, type, region: where, account, slots: slotsFor(t), state: 'ordering', orderedAt, returnAt: back(), price: t.price, currency: c, planned: total });
+      record = { name, provider, marker, type, region: where, account, slots: slotsFor(t), state: 'ordering', orderedAt, returnAt: back(), price: t.price, currency: c, planned: total };
+      st.servers.push(record);
       st.spent = [...st.spent.filter((x) => d.now() - Date.parse(x.at) < MONTH), { at: orderedAt, name, planned: total ?? 0, currency: c, ...(!d.tty && { agent: true }) }];
     });
-    const undo = () => { updateServers(env, (st) => { st.servers = st.servers.filter((s) => s.name !== name); st.spent = st.spent.filter((x) => x.name !== name); }); rmSync(dirOf(name), { recursive: true, force: true }); };
+    const undo = () => { updateServers(env, (st) => { st.servers = st.servers.filter((s) => s.name !== name); st.spent = st.spent.filter((x) => x.name !== name || x.at !== orderedAt); }); rmSync(dirOf(name), { recursive: true, force: true }); };
     let sshPublicKey;
     try { sshPublicKey = await d.key(dirOf(name)); } catch (e) { undo(); throw fail(`Nothing was ordered. An SSH key could not be made: ${e.message}`, 'install OpenSSH, then run the same command again'); }
     // After the record, because a timer that finds no record removes itself.
@@ -140,13 +147,17 @@ export function createServers(env = process.env, deps = {}) {
       const alone = d.tty && await d.ask(`${e.message}\nRent it anyway, and give it back yourself with: cloudycloud servers release ${name}? [y/N] `);
       if (!alone) { undo(); throw fail(`Nothing was ordered. ${e.message}`, d.tty ? undefined : 'the user rents the server in a terminal and gives it back by hand', { human: true }); }
     }
+    // This program may have been asleep since the question. Then the price is old, and the record may be gone.
+    if (d.now() - Date.parse(orderedAt) > 10 * MIN || !get(name)) { undo(); await lastOneOut(); throw fail('Nothing was ordered. This took too long after the price was shown.', 'run the same command again'); }
+    // Whatever happened to the record while the order was sent, a server that may bill has one.
+    const keep = (fields) => updateServers(env, (st) => { const s = st.servers.find((x) => x.name === name); if (s) Object.assign(s, fields, s.state === 'returning' && { state: s.state }); else st.servers.push({ ...record, ...fields }); });
     let ordered;
     try { ordered = await driver.order({ marker, type, region: where, sshPublicKey, returnAt: back() }); } catch (e) {
       if (e.ordered === false) { undo(); await lastOneOut(); throw fail(`Nothing was ordered. ${e.message}`, /Next step:/.test(e.message) ? undefined : `cloudycloud servers types ${provider}`); }
-      patch(name, { state: 'order_unknown' }, ['ordering']);
+      keep({ state: 'order_unknown' });
     }
     if (ordered) {
-      patch(name, { id: ordered.id, state: 'setting_up' }, ['ordering']);
+      keep({ id: ordered.id, state: 'setting_up' });
       d.out(`Ordered ${name}. It bills from now.`);
     }
     return setUp(name);
@@ -199,7 +210,7 @@ export function createServers(env = process.env, deps = {}) {
       t = d.now();
       await register(name, target, code);
       patch(name, { state: 'ready' }, alive);
-      await d.installTimer(env).catch(() => {}); // another program that returned the last server may have removed it
+      await d.installTimer(env).catch((e) => d.out(`${e.message}\nGive ${name} back yourself: cloudycloud servers release ${name}`)); // another program that returned the last server may have removed it
       d.out(`  test sandbox       ${since(t)}`);
       d.out(`Ready: ${name} runs up to ${s.slots} agents at once and is given back ${clock(s.returnAt, d.now())}.`);
       await useHosts({ env, out: d.out });
@@ -218,14 +229,16 @@ export function createServers(env = process.env, deps = {}) {
     const script = readFileSync(new URL('./servers/bootstrap.sh', import.meta.url), 'utf8');
     // A running server may not take connections yet. Until the first sign-in works, the identity it shows is not kept: an
     // installer can answer at the same address first.
-    const known = knows(target.dir);
+    // Each program checks into its own file, so one that fails cannot remove what another one confirmed.
+    const known = knows(target.dir), first = known ? target : { ...target, knownHosts: `known_hosts.${process.pid}` };
     let error;
     const ready = await until(SSH_MS, 10_000, async () => {
-      try { const r = await d.ssh(target, 'true', { name, timeoutMs: 30_000, signal: d.signal }); if (r.code === 0) return true; error = new Error(r.stderr); } catch (e) { if (e.name === 'AbortError' || e.code === 'no_ssh' || (known && e.code === 'host_changed')) throw e; error = e; }
-      if (!known) rmSync(join(target.dir, 'known_hosts'), { force: true });
+      try { const r = await d.ssh(first, 'true', { name, timeoutMs: 30_000, signal: d.signal }); if (r.code === 0) return true; error = new Error(r.stderr); } catch (e) { if (e.name === 'AbortError' || e.code === 'no_ssh' || (known && e.code === 'host_changed')) throw e; error = e; }
+      if (!known) rmSync(join(target.dir, first.knownHosts), { force: true });
       return undefined;
     });
     if (!ready) throw error;
+    if (!known) { if (knows(target.dir)) rmSync(join(target.dir, first.knownHosts), { force: true }); else renameSync(join(target.dir, first.knownHosts), join(target.dir, 'known_hosts')); }
     let code, problem;
     const r = await d.ssh(target, `${target.user === 'root' ? '' : 'sudo -n '}sh -s -- ${slots} '${d.pkg}'`, { name, input: script, timeoutMs: SETUP_MS, signal: d.signal, onLine: (l) => {
       if (l.startsWith('error ')) problem = l.slice(6);
@@ -261,13 +274,15 @@ export function createServers(env = process.env, deps = {}) {
   }
 
   // Resolves true once the provider confirms that nothing bills. The record stays until then. false: the order was never found.
-  async function giveBack(name, { gone = false } = {}) {
+  async function giveBack(name, { gone = false, ifDue = false } = {}) {
     let s = updateServers(env, (st) => {
       const x = st.servers.find((y) => y.name === name);
       if (!x) throw fail('No rented server on this computer has that name.', 'cloudycloud ls');
+      if (ifDue && !isDue(x)) return undefined; // kept longer since the list was read
       dropHost({ env }, name);
       return Object.assign(x, { state: 'returning' });
     });
+    if (!s) return false;
     const driver = await driverOf(s.provider);
     if (!s.id) {
       const found = await driver.find(s.marker);
@@ -284,7 +299,9 @@ export function createServers(env = process.env, deps = {}) {
       }
       s = patch(name, { id: found.id });
     }
-    if (s.address && knows(dirOf(name))) {
+    // Only the disk of our own server is erased: the user may have renamed it at the provider to keep it.
+    const ours = s.address && knows(dirOf(name)) && (await driver.get(s.id).catch(() => undefined))?.marker === s.marker;
+    if (ours) {
       // Your code was on this disk. A server that does not answer is returned anyway, because it bills.
       const wipe = 'systemctl disable cloudycloud-host; systemctl kill --signal=KILL cloudycloud-host; systemctl stop cloudycloud-host; sleep 1; rm -rf /home/cloudycloud && sync';
       const r = await d.ssh({ user: driver.sshUser, address: s.address, dir: dirOf(name) }, `${driver.sshUser === 'root' ? '' : 'sudo -n '}sh -c '${wipe}'`, { name, timeoutMs: WIPE_MS }).catch(() => undefined);
@@ -320,7 +337,8 @@ export function createServers(env = process.env, deps = {}) {
 
   async function release(name) {
     const s = need(name);
-    if (s.state === 'ready') {
+    // Registered means that agents may run there, also when a later setup failed.
+    if (s.state !== 'returning' && parseHosts(savedEnv(env)).some((h) => h.name === name)) {
       let running, unknown;
       try { running = await agentsOn(name); } catch { unknown = true; }
       if (unknown || running.length) {
@@ -350,8 +368,8 @@ export function createServers(env = process.env, deps = {}) {
       if (!s) continue;
       d.out(`${provider} server ${s.id}, ${s.type} in ${s.region}, rented ${s.createdAt ?? 'at an unknown time'}. Its running agents cannot be seen from here, and their work is lost.`);
       if (!await d.ask('Give it back now? [y/N] ')) throw fail('Nothing was changed. The server still bills.');
-      const now = new Date(d.now()).toISOString();
-      updateServers(env, (st) => { st.servers.push({ name: marker, provider, marker, id: s.id, type: s.type, region: s.region, state: 'returning', orderedAt: s.createdAt ?? now, returnAt: now, currency, price: { hourly: null, once: null, extras: [] }, planned: null }); });
+      const now = new Date(d.now()).toISOString(), { account } = await (await driverOf(provider)).check();
+      updateServers(env, (st) => { st.servers.push({ name: marker, provider, marker, account, id: s.id, type: s.type, region: s.region, state: 'returning', orderedAt: s.createdAt ?? now, returnAt: now, currency, price: { hourly: null, once: null, extras: [] }, planned: null }); });
       await d.installTimer(env).catch(() => {}); // tries again if this return is not confirmed
       await giveBack(marker);
       d.out(`Returned ${marker}: ${provider} no longer lists it, so its billing stopped.`);
@@ -361,13 +379,14 @@ export function createServers(env = process.env, deps = {}) {
   }
 
   // Run by the timer: returns what is due and tries again what was not confirmed. One failure does not stop the others.
+  // All at once: one that takes long must not push the others into another paid hour.
+  const isDue = (s) => s.state === 'returning' || Date.parse(s.returnAt) <= d.now();
   async function due() {
     let bad = 0;
-    for (const s of readServers(env).servers) {
-      if (s.state !== 'returning' && Date.parse(s.returnAt) > d.now()) continue;
+    await Promise.all(readServers(env).servers.filter(isDue).map(async (s) => {
       const at = new Date(d.now()).toISOString();
-      try { if (await giveBack(s.name)) d.out(`${at} returned ${s.name}`); } catch (e) { bad++; d.out(`${at} ${s.name}: ${e.message}`); }
-    }
+      try { if (await giveBack(s.name, { ifDue: true })) d.out(`${at} returned ${s.name}`); } catch (e) { bad++; d.out(`${at} ${s.name}: ${e.message}`); }
+    }));
     await lastOneOut();
     return bad;
   }
@@ -375,7 +394,7 @@ export function createServers(env = process.env, deps = {}) {
   async function extend(name, hours, maxCost) {
     const s = need(name);
     if (s.state === 'returning') throw fail(`${name} is being given back.`, 'cloudycloud ls');
-    const t = (await (await driverOf(s.provider)).types()).find((x) => x.type === s.type); // absent when the type is out of stock
+    const t = (await (await driverOf(s.provider)).types()).find((x) => x.type === s.type && x.regions.includes(s.region)); // absent when the type is out of stock
     const hourly = hourlyTotal(t?.price ?? s.price), more = hourly === null ? null : hourly * hours;
     const total = more === null || s.planned === null ? null : s.planned + more, returnAt = new Date(Date.parse(s.returnAt) + hours * HOUR).toISOString();
     d.out(`${name} is given back ${clock(returnAt, d.now())} instead of ${clock(s.returnAt, d.now())}.\nPlanned total since the order: ${money(total, s.currency)}, ${money(more, s.currency)} more.\nAgents that already run there keep their old end time. New ones get the new one.`);

@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { loadEnv } from './config.mjs';
 import { eventsFile, readEvents } from './events.mjs';
-import { loadProvider } from './providers/index.mjs';
+import { sandboxNames } from './providers/facts.mjs';
+import { loadProvider, providerNames } from './providers/index.mjs';
 import { providerFor, machineKey, qualifiedMachine, assertProviderListed } from './provider-lookup.mjs';
 import { resolveMsbBin } from './providers/microsandbox.mjs';
 import { safeText } from './terminal.mjs';
@@ -300,7 +301,9 @@ export async function run(argv, deps = {}) {
     return 2;
   }
   try {
-    const provider = deps.provider ?? await loadProvider(env);
+    // `NAME:id` also reaches a provider that is not in the list, such as one whose test failed while it was being added.
+    const named = cmd === 'stop' && !all && /^([a-z0-9-]+):/.exec(pos[0])?.[1], other = named && sandboxNames().includes(named) && !providerNames(env).includes(named);
+    const provider = deps.provider ?? await loadProvider(other ? { ...env, CLOUDY_CLOUD_PROVIDERS: named } : env);
     const c = {
       env, provider, out, err, ui,
       tty: deps.tty ?? !!process.stdin.isTTY,

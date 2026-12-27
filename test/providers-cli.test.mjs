@@ -251,16 +251,50 @@ test('add modal and add ovh: the parts of one key are asked one by one and saved
   assert.equal(r.code, 1); assert.match(r.err, /application key and application secret and consumer key/); assert.equal(t.read(), boatOnly);
 });
 
+test('add: a provider that only the shell names is saved after its test', async () => {
+  const t = setup(`${BOATS}`, { CLOUDY_CLOUD_PROVIDER: 'e2b' }), r = await run(t, ['add', 'e2b'], { load: fakeLoad(), ...typed() });
+  assert.equal(r.code, 0, r.err); assert.match(t.read(), /^CLOUDY_CLOUD_PROVIDER=e2b$/m);
+});
+
+test('add: a replacement that fails its test puts the working key back', async () => {
+  const before = `${BOATS}CLOUDY_CLOUD_PROVIDERS=boat,e2b\n`, t = setup(before);
+  const r = await run(t, ['add', 'e2b'], { load: fakeLoad(), ...typed('e2b_other'), liveTest: async () => { throw new Error('no quota'); } });
+  assert.equal(r.code, 1); assert.match(r.err, /earlier settings are back/); assert.match(t.read(), new RegExp(`E2B_API_KEY=${E2B}`));
+});
+
+test('add: a new key that changes how keys are handled does not break the list', async () => {
+  const load = async (name, env) => ({ name, keyName: 'DAYTONA_API_KEY', caps: { hasProxySecrets: name === 'instabox' || env.CLOUDY_CLOUD_DAYTONA_KEYS_AT_PROXY === 'yes', hasConsentedSecrets: true }, list: async () => [] });
+  const before = `INSTABOX_API_KEY=${IBK}\nDAYTONA_API_KEY=old\nCLOUDY_CLOUD_DAYTONA_KEYS_AT_PROXY=yes\nCLOUDY_CLOUD_PROVIDERS=instabox,daytona\n`, t = setup(before);
+  const r = await run(t, ['add', 'daytona'], { load, ...typed('new'), prepare: async () => ({ CLOUDY_CLOUD_DAYTONA_KEYS_AT_PROXY: 'no' }), liveTest: async () => assert.fail('no test') });
+  assert.equal(r.code, 1); assert.equal(t.read(), before);
+});
+
+test('add: Cloudflare is refused before anything is deployed when it does not fit the list', async () => {
+  const load = async (name) => ({ name, keyName: 'K', caps: { hasProxySecrets: name === 'cloudflare', hasConsentedSecrets: true }, list: async () => [] });
+  const r = await run(setup(boatOnly), ['add', 'cloudflare'], { load, ...typed('tok', 'a'.repeat(32)), prepare: async () => assert.fail('deployed') });
+  assert.equal(r.code, 1); assert.match(r.err, /Not added/);
+});
+
+test('the live test deletes its sandbox when it is cancelled, or when the answer to the creation was lost', async () => {
+  const boxes = new Map(), cancel = new AbortController();
+  const p = { create: async ({ labels }) => { boxes.set('s1', labels); return { id: 's1', home: '/h', commands: { run: () => { cancel.abort(); return new Promise(() => {}); } }, kill: async () => {} }; }, list: async () => [...boxes].map(([id, labels]) => ({ id, labels, status: 'running' })), delete: async (id) => { boxes.delete(id); } };
+  await assert.rejects(testProvider(p, undefined, { signal: cancel.signal }), (e) => e.step === 'command' && !e.left); assert.equal(boxes.size, 0);
+  const create = p.create;
+  await assert.rejects(testProvider({ ...p, create: async (o) => { await create(o); throw new Error('lost'); } }), (e) => e.step === 'start' && !e.left); assert.equal(boxes.size, 0);
+});
+
 test('add vercel: the one project a token reaches is used, and several are named instead of guessed', async () => {
   const load = async (name) => ({ name, keyName: 'VERCEL_SANDBOX_API_KEY', caps: { hasProxySecrets: true }, list: async () => [] });
-  const go = async (projects) => {
+  const go = async (projects, pick) => {
     const t = setup('GH_TOKEN=' + GH + '\n'), fetchFn = async () => new Response(JSON.stringify({ projects, pagination: {} }), { status: 200 });
-    return { t, r: await run(t, ['add', 'vercel'], { load, ...typed('vcp_x', ''), prepare: (n, e, d) => prepare(n, e, { ...d, fetchFn }) }) };
+    return { t, r: await run(t, ['add', 'vercel'], { load, ...typed('vcp_x', '', pick), prepare: (n, e, d) => prepare(n, e, { ...d, fetchFn }) }) };
   };
   const one = await go([{ id: 'prj_1', name: 'agents' }]);
   assert.equal(one.r.code, 0, one.r.err); assert.match(one.t.read(), /^VERCEL_SANDBOX_PROJECT_ID=prj_1$/m);
   const two = await go([{ id: 'prj_1', name: 'agents' }, { id: 'prj_2', name: 'site' }]);
   assert.equal(two.r.code, 1); assert.match(two.r.err, /site \(prj_2\)/); assert.doesNotMatch(two.t.read(), /VERCEL/);
+  const picked = await go([{ id: 'prj_1', name: 'agents' }, { id: 'prj_2', name: 'site' }], 'prj_2');
+  assert.equal(picked.r.code, 0, picked.r.err); assert.match(picked.t.read(), /PROJECT_ID=prj_2/);
 });
 
 test('add cloudflare: deploys with the token, saves only what the deploy returned, and Enter keeps the Worker', async () => {

@@ -2,11 +2,11 @@
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeCode, parseHosts, serversDir } from '../src/hosts.mjs';
-import { plist, units } from '../src/return-timer.mjs';
+import { plist, timerName, units } from '../src/return-timer.mjs';
 import { main, serversText } from '../src/servers-cli.mjs';
 import { readServers, roomUntil, stillBills, updateServers } from '../src/servers-file.mjs';
 import { createServers, planned } from '../src/servers.mjs';
@@ -38,7 +38,7 @@ function world({ key = true } = {}) {
     ssh: async (target, command, o) => {
       w.ssh.push(command);
       if (w.sshFails?.(command)) throw oops('transient', 'cannot be reached');
-      if (command === 'true') { writeFileSync(join(target.dir, 'known_hosts'), 'x'); return { code: 0, stdout: '', stderr: '' }; }
+      if (command === 'true') { writeFileSync(join(target.dir, target.knownHosts ?? 'known_hosts'), 'x'); return { code: 0, stdout: '', stderr: '' }; }
       if (command.startsWith('sh -s')) { if (w.setupError) { o.onLine(`error ${w.setupError}`); return { code: 1, stdout: '', stderr: '' }; } o.onLine('step check'); o.onLine(`code ${JSON.stringify({ code: makeCode('127.0.0.1', 7717).code })}`); }
       return { code: 0, stdout: '', stderr: '' };
     },
@@ -142,6 +142,71 @@ test('an unknown order is not forgotten with the key of another account', async 
   assert.match(guided(await thrown(w.make(yes).release(w.records()[0].name))).message, /account "Bob".*may still bill/); assert.equal(w.records().length, 1);
 });
 
+test('two rentals at once cannot both pass while one order is unknown', async () => {
+  const w = world(); w.orderFails = oops('transient', '502');
+  const all = await Promise.all([1, 2].map(() => thrown(w.make(yes).rent(ask))));
+  assert.equal(w.orders, 1); assert.ok(all.some((e) => /not known yet/.test(e.message)));
+});
+
+test('an order is not sent when its record is old or gone, and one that was sent keeps a record', async () => {
+  const slow = world(), make = slow.make;
+  assert.match(guided(await thrown(make({ ...yes, installTimer: async () => { slow.now += HOUR; } }).rent(ask))).message, /took too long/);
+  assert.equal(slow.orders, 0); assert.deepEqual(slow.records(), []);
+  const lost = world(), order = lost.driver.order;
+  lost.driver.order = async (o) => { const r = await order(o); updateServers(lost.env, (s) => { s.servers = []; }); return r; };
+  await lost.make(yes).rent(ask);
+  assert.equal(lost.records()[0].id, 'srv-1');
+});
+
+test('the saved key is used, because the timer has no other', async () => {
+  const w = world(); w.env.FAKE_API_KEY = 'shell'; const seen = [];
+  await w.make({ ...yes, driver: async (_, e) => { seen.push(e.FAKE_API_KEY); return w.driver; } }).types('fake');
+  assert.deepEqual(seen, ['k']);
+});
+
+test('a price that changed is noticed even when a part of it is unknown', async () => {
+  const w = world(); w.once = null;
+  assert.match((await thrown(w.make({ tty: true, ask: async () => { w.price = 9; return true; } }).rent(ask))).message, /price just changed/); assert.equal(w.orders, 0);
+});
+
+test('a server that was renamed at its provider is not erased', async () => {
+  const w = world(); await w.make(yes).rent(ask);
+  [...w.servers.values()][0].marker = 'mine-now'; w.ssh.length = 0;
+  await thrown(w.make(yes).release(w.records()[0].name));
+  assert.ok(!w.ssh.some((c) => c.includes('rm -rf'))); assert.equal(w.servers.size, 1);
+});
+
+test('one return that takes long does not hold up the others', async () => {
+  const w = world(); await w.make(yes).rent(ask); await w.make(yes).rent(ask);
+  const release = w.driver.release, [slow] = w.servers.keys();
+  w.driver.release = async (id) => (id === slow ? new Promise(() => {}) : release(id));
+  w.now = Date.parse(w.records()[1].returnAt) + 1;
+  w.make().due(); // never ends, because of the first one
+  for (let n = 0; n < 200 && w.records().length > 1; n++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(w.records().map((r) => r.id), [slow]);
+});
+
+test('a failed later setup does not hide running agents from a release', async () => {
+  const w = world(); await w.make(yes).rent(ask); const { name } = w.records()[0];
+  updateServers(w.env, (s) => { s.servers[0].state = 'setup_failed'; });
+  w.agents = [{ id: `${name}_cc-1`, name: 'a', labels: { agent: 'busy' } }];
+  assert.match((await thrown(w.make({ tty: false }).release(name))).message, /busy/); assert.equal(w.servers.size, 1);
+});
+
+test('a program that slept while it held the lock does not write its old records over new ones', () => {
+  const w = world(); let n = 0;
+  updateServers(w.env, (st) => {
+    if (!n++) { rmSync(join(w.dir, 'servers', 'servers.json.lock')); updateServers(w.env, (s) => { s.servers.push({ name: 'paid' }); }); }
+    st.limit.USD = 7;
+  });
+  assert.equal(n, 2); assert.deepEqual(w.records(), [{ name: 'paid' }]); assert.equal(readServers(w.env).limit.USD, 7);
+});
+
+test('each settings folder has its own timer', () => {
+  const names = [{}, { CLOUDY_CLOUD_CONFIG: '/a/env' }, { CLOUDY_CLOUD_CONFIG: '/b/env' }].map(timerName);
+  assert.equal(new Set(names).size, 3); assert.equal(names[0], 'tech.cloudycloud.servers');
+});
+
 test('a certain refusal leaves no record; a lost answer is found by the marker and never ordered twice', async () => {
   const refused = world(); refused.orderFails = oops('payment_required', 'no card', { ordered: false });
   assert.match(guided(await thrown(refused.make(yes).rent(ask))).message, /Nothing was ordered/);
@@ -179,7 +244,7 @@ test('a program that dies at any step leaves a record that resume or the timer c
     const real = { ...w.driver }, over = { ...yes };
     if (point === 'order') w.driver.order = async (o) => { await real.order(o); return hang(); };
     if (point === 'get') w.driver.get = hang;
-    if (point === 'true' || point === 'sh -s') over.ssh = async (t, c) => { if (c.startsWith(point)) return hang(); writeFileSync(join(t.dir, 'known_hosts'), 'x'); return { code: 0, stderr: '' }; };
+    if (point === 'true' || point === 'sh -s') over.ssh = async (t, c) => { if (c.startsWith(point)) return hang(); writeFileSync(join(t.dir, t.knownHosts ?? 'known_hosts'), 'x'); return { code: 0, stderr: '' }; };
     if (point === 'call') over.call = hang;
     if (point === 'create') over.provider = () => ({ create: hang });
     w.make(over).rent(ask); await at;
@@ -335,7 +400,7 @@ test('command line: exit codes, and no order for wrong input', async () => {
 });
 
 test('the timer files hold paths with special characters', () => {
-  assert.match(plist(['/a & b/node', 'due'], { HOME: '/h' }, '/l'), /<string>\/a &amp; b\/node<\/string>/);
+  assert.match(plist('n', ['/a & b/node', 'due'], { HOME: '/h' }, '/l'), /<string>\/a &amp; b\/node<\/string>/);
   const u = units(['/a b/100%/$x/node', 'due'], { HOME: '/h' });
   assert.match(u.service, /ExecStart="\/a b\/100%%\/\$\$x\/node" "due"/); assert.match(u.timer, /OnUnitInactiveSec=5min/);
 });
