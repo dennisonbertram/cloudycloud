@@ -123,11 +123,17 @@ export function createProvider(env = process.env, deps = {}) {
     let sent = false;
     for (let attempt = 0; ; attempt++) {
       let error;
+      // One signal for the caller's abort and the timeout. Not AbortSignal.any: Node 20.0 to 20.2 lack it.
+      const gone = new AbortController();
+      const cancel = () => gone.abort();
+      const timer = setTimeout(cancel, timeoutMs);
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (signal?.aborted) cancel();
       try {
         const res = await limiter.run(async () => {
           const r = await fetchFn(url, {
             method, redirect: 'error', // never follow a redirect while the key is attached
-            signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+            signal: gone.signal,
             headers: { Authorization: `Bearer ${key}`, ...(body !== undefined && { 'Content-Type': 'application/json' }), ...(raw !== undefined && { 'Content-Type': 'application/octet-stream' }) },
             ...(body !== undefined && { body: JSON.stringify(body) }),
             ...(raw !== undefined && { body: raw }),
@@ -145,6 +151,9 @@ export function createProvider(env = process.env, deps = {}) {
         if (signal?.aborted) throw aborted();
         sent ||= !neverReached(e);
         error = fail('transient', `Daytona could not be reached (${scrub(e?.message ?? e).replaceAll('\n', ' ')})\nNext step: call cloud_agent again.`, sent ? undefined : { unsent: e });
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
       }
       if (read && attempt < 3 && ['rate_limited', 'transient'].includes(error.code)) {
         await sleep((error.retryAfterSeconds ?? attempt + 1) * 1000);
