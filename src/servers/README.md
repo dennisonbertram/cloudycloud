@@ -1,6 +1,6 @@
 # Server drivers
 
-A driver orders, looks up and returns whole bare-metal servers at one provider. `src/servers.mjs` owns everything else: records, prices shown to the user, the SSH setup and the return time. Each driver is `src/servers/NAME.mjs` and exports `createDriver(env, { fetchFn, now, sleep, signal })`.
+A driver orders, looks up and returns whole servers at one provider: bare metal, or virtual servers with nested virtualization (/dev/kvm). `src/servers.mjs` owns everything else: records, prices shown to the user, the SSH setup and the return time. Each driver is `src/servers/NAME.mjs` and exports `createDriver(env, { fetchFn, now, sleep, signal })`.
 
 ```js
 {
@@ -8,7 +8,7 @@ A driver orders, looks up and returns whole bare-metal servers at one provider. 
   check(),        // one or more reads -> { account }, readable, and the same text only for the same account
   types(),        // -> [{ type, regions: [], cores, memoryGb, diskGb, price: { hourly, once, extras: [{ name, hourly }] } }]
   order({ marker, type, region, sshPublicKey, returnAt }), // -> { id }
-  find(marker),   // -> server | undefined
+  find(marker, region), // -> server | undefined; `region` is the one of the order, which the settings may no longer name
   get(id),        // -> server | undefined
   list(),         // -> [server], only the ones with a Cloudy Cloud marker
   release(id),    // -> undefined; `id` is opaque and may carry more than the provider's id

@@ -81,7 +81,7 @@ const cmds = {
     ['stop', 'On the host: stop the background service'],
     ['serve', 'On the host: run the service in this terminal'],
   ], note: 'A Mac needs Apple silicon. Other computers reach a host over Tailscale.' },
-  servers: { desc: 'Rent bare-metal servers that run your cloud agents, and give them back.', usages: [['servers', '[--json]'], ['servers', 'types', '[PROVIDER]', '[--json]'], ['servers', 'rent', 'PROVIDER', '--type TYPE', '--hours N', '[--region R]', '[--max-cost AMOUNT]'], ['servers', 'extend', 'NAME', '--hours N', '[--max-cost AMOUNT]'], ['servers', 'release', 'NAME', '[--elsewhere]'], ['servers', 'resume', 'NAME'], ['servers', 'limit', '[AMOUNT CURRENCY]']], rows: [
+  servers: { desc: 'Rent servers that run your cloud agents, and give them back.', usages: [['servers', '[--json]'], ['servers', 'types', '[PROVIDER]', '[--json]'], ['servers', 'rent', 'PROVIDER', '--type TYPE', '--hours N', '[--region R]', '[--max-cost AMOUNT]'], ['servers', 'extend', 'NAME', '--hours N', '[--max-cost AMOUNT]'], ['servers', 'release', 'NAME', '[--elsewhere]'], ['servers', 'resume', 'NAME'], ['servers', 'limit', '[AMOUNT CURRENCY]']], rows: [
     ['(no command)', 'The servers you rent, what they cost and when they are given back'],
     ['types', 'What you can rent now, with live prices'],
     ['rent', 'Show the price, ask, then order a server and set it up. It bills from the order until it is given back'],

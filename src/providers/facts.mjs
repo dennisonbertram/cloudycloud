@@ -122,6 +122,34 @@ export const PROVIDERS = deepFreeze({
       { key: 'GCORE_CLOUD_PROJECT_ID', label: 'project ID', help: 'Only needed when the account has more than one project.', optional: true },
     ],
   },
+  aws: {
+    label: 'AWS', kind: 'server', keyName: 'CLOUDY_CLOUD_AWS_API_KEY', settings: ['CLOUDY_CLOUD_AWS_REGIONS'], about: 'AWS rents virtual servers by the second. Cloudy Cloud can turn one into a host for many agents. AWS bills you directly.\nOutgoing traffic is billed per GB and is not part of the hourly price.',
+    ask: [
+      { key: 'CLOUDY_CLOUD_AWS_API_KEY', label: 'access key', parts: ['access key ID', 'secret access key'], help: "Open https://console.aws.amazon.com/iam, create a policy from https://github.com/dennisonbertram/cloudycloud/blob/main/docs/PROVIDERS.md#aws, create a user with that policy, then open the user's Security credentials and create an access key.\nA new AWS account may use 5 vCPUs, and the smallest server here has 8. Ask for more at https://console.aws.amazon.com/servicequotas/home/services/ec2/quotas/L-1216C47A", secret: true },
+      { key: 'CLOUDY_CLOUD_AWS_REGIONS', label: 'regions', help: 'The regions your AWS account uses, separated by commas, such as us-east-2. Leave it empty for us-east-1.', optional: true },
+    ],
+  },
+  google: {
+    label: 'Google Cloud', kind: 'server', keyName: 'CLOUDY_CLOUD_GOOGLE_KEY_FILE', settings: ['CLOUDY_CLOUD_GOOGLE_ZONES'], about: 'Google Cloud rents virtual servers by the second. Cloudy Cloud can turn one into a host for many agents. Google bills you directly.\nOutgoing traffic is billed per GB and is not part of the hourly price.',
+    ask: [
+      { key: 'CLOUDY_CLOUD_GOOGLE_KEY_FILE', label: 'path of the key file', help: 'Open https://console.cloud.google.com and pick a project with billing. Under APIs & Services, Library, enable Compute Engine API and Cloud Billing API. Under IAM & Admin, Service Accounts, create an account with the roles Compute Instance Admin (v1) and Compute Security Admin. Open it, then Keys, Add key, JSON. If Google refuses to make the key, an administrator of your organization has to allow it (policy iam.disableServiceAccountKeyCreation). Keep the file in a private folder and give its full path.' },
+      { key: 'CLOUDY_CLOUD_GOOGLE_ZONES', label: 'zones', help: 'Separated by commas. Leave it empty for us-central1-a.', optional: true },
+    ],
+  },
+  latitude: {
+    label: 'Latitude.sh', kind: 'server', keyName: 'LATITUDE_API_KEY', settings: ['LATITUDE_PROJECT_ID'], about: 'Latitude.sh rents whole servers by the hour. Cloudy Cloud can turn one into a host for many agents. Latitude.sh bills you directly.\nOutgoing traffic over the allowance (20 TB per server, shared in a project) is billed per GB and is not part of the hourly price.',
+    ask: [
+      { key: 'LATITUDE_API_KEY', label: 'API key', help: 'Verify the account at https://www.latitude.sh/dashboard/verify and create an On Demand project. Then open Settings & Billing, API Keys, and create a key that is not read-only, as an Owner or Administrator. If you limit it by IP address, include this computer.', secret: true },
+      { key: 'LATITUDE_PROJECT_ID', label: 'project ID', help: 'Only needed when the account has more than one project.', optional: true },
+    ],
+  },
+  cherry: {
+    label: 'Cherry Servers', kind: 'server', keyName: 'CHERRY_API_KEY', settings: ['CHERRY_PROJECT_ID'], about: "Cherry Servers rents whole servers by the hour. Cloudy Cloud can turn one into a host for many agents. Cherry Servers charges your team's credit.",
+    ask: [
+      { key: 'CHERRY_API_KEY', label: 'API key', help: 'Open https://portal.cherryservers.com, verify your identity under your profile icon, Verification, and add credit under Team, Billing, Top-up. Then create a key at https://portal.cherryservers.com/settings/api-keys', secret: true },
+      { key: 'CHERRY_PROJECT_ID', label: 'project ID', help: 'Only needed when the account has more than one project.', optional: true },
+    ],
+  },
 });
 
 function deepFreeze(value) {

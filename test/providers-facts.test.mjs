@@ -24,7 +24,7 @@ test('every row is frozen, names what a missing key is, and the file imports not
   assert.ok(Object.isFrozen(PROVIDERS));
   for (const [name, p] of Object.entries(PROVIDERS)) {
     assert.ok(Object.isFrozen(p) && p.label && ['sandbox', 'own', 'server'].includes(p.kind), name);
-    if (p.kind === 'server' || (p.kind === 'sandbox' && name !== 'instabox')) assert.ok(p.about && p.ask.length && /https:\/\//.test(p.ask[0].help) && p.ask.some((a) => a.secret), `${name} says how to get its key`);
+    if (p.kind === 'server' || (p.kind === 'sandbox' && name !== 'instabox')) assert.ok(p.about && p.ask.length && /https:\/\//.test(p.ask[0].help) && p.ask.some((a) => a.secret || a.key === 'CLOUDY_CLOUD_GOOGLE_KEY_FILE'), `${name} says how to get its key`);
     for (const a of p.ask ?? []) assert.ok(a.once || [p.keyName, ...(p.settings ?? [])].includes(a.key), `${a.key} is a setting`);
     if (p.needsKey) assert.ok(p.keyName && forwardEnv().includes(p.keyName) && (p.kind === 'sandbox' || p.missing), name);
   }

@@ -157,7 +157,7 @@ cloudycloud providers              # your list, where your keys go, and what els
 | --- | --- |
 | A hosted sandbox for each agent | `instabox` (the default), `boat`, `e2b`, `vercel`, `daytona`, `blaxel`, `modal`, `cloudflare` |
 | Your own computers | `host`, `self-hosted`, `microsandbox` |
-| [Whole servers, rented by the hour](#rent-whole-servers) | `vultr`, `phoenixnap`, `scaleway`, `ovh`, `gcore` |
+| [Whole servers, rented by the hour](#rent-whole-servers) | `vultr`, `phoenixnap`, `scaleway`, `ovh`, `gcore`, `latitude`, `cherry`, `aws`, `google` |
 
 You use your own account at each service, and it bills you directly. [What each service needs](docs/PROVIDERS.md).
 
@@ -328,7 +328,7 @@ CLAUDE_CODE_OAUTH_TOKEN=<your Claude token>
 
 ### Rent whole servers
 
-Cloudy Cloud can rent a bare-metal server, set it up to run many agents, and give it back. Every agent still gets its own microVM. You pay the server's price, however many agents run on it.
+Cloudy Cloud can rent a server, set it up to run many agents, and give it back. Every agent still gets its own microVM. You pay the server's price, however many agents run on it.
 
 ```sh
 cloudycloud providers add vultr                 # saves the key; nothing is rented

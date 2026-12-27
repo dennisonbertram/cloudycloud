@@ -2409,9 +2409,13 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.12.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.13.0.
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.13.0 — 2026-12-27
+
+- **Four more places to rent servers.** `cloudycloud servers rent` now also works with AWS, Google Cloud, Latitude.sh and Cherry Servers. AWS and Google Cloud rent virtual servers by the second; the other two rent whole physical servers by the hour.
 
 ## 0.12.0 — 2026-12-27
 
