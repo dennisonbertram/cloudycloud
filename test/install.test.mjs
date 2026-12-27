@@ -222,6 +222,14 @@ echo ok
 }
 const withPath = (dir, more = {}) => ({ PATH: `${dir}:${process.env.PATH}`, ...more });
 
+test('claude_check tests the token itself, not an API key exported in the shell', () => {
+  const d = tmp();
+  writeFileSync(join(d, 'claude'), '#!/bin/sh\n[ -z "$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$ANTHROPIC_BASE_URL" ] && exit 0\necho "401 wrong credential"; exit 1\n');
+  chmodSync(join(d, 'claude'), 0o755);
+  const r = fn('claude_check "$1"; echo "$ANTHROPIC_API_KEY"', [TOKEN], withPath(d, { ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't', ANTHROPIC_BASE_URL: 'http://x' }));
+  assert.equal(r.stdout, 'ok\nk\n'); // the caller's own key stays set
+});
+
 test('claude_check: ok, rejected, no network and timeout; token only in the environment', () => {
   const d = claudeStub();
   let r = fn('claude_check "$1"', [TOKEN], withPath(d));
@@ -233,6 +241,16 @@ test('claude_check: ok, rejected, no network and timeout; token only in the envi
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(bad))), /^fail 401 invalid/);
   const net = claudeStub({ fail: 'getaddrinfo ENOTFOUND api.anthropic.com\n' });
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(net))), /^unrun /);
+  const busy = claudeStub({ fail: 'API Error: 529 overloaded_error\n' });
+  assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(busy))), /^unrun /);
+  const full = claudeStub({ fail: "You've hit your weekly limit · resets 12am (UTC)\n" });
+  assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(full))), /^limit You've hit your weekly limit/);
+  for (const [said, want] of [
+    ['API Error: 403 blocked by your organization network policy', /^fail /], ['API Error: 429 rate_limit_error', /^limit /],
+    ['API Error: 404 model not found', /^unrun /], ['connect ETIMEDOUT', /^unrun /], ['API Error: 400 invalid_request_error', /^unrun /],
+  ]) assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(claudeStub({ fail: `${said}\n` })))), want, said);
+  const split = claudeStub({ fail: `401 ${TOKEN.slice(0, 40)}\r${TOKEN.slice(40)}\n` });
+  assert.ok(!out1(fn('claude_check "$1"', [TOKEN], withPath(split))).includes(TOKEN.slice(0, 40)));
   const slow = claudeStub({ sleep: '1' });
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(slow, { CLOUDY_CLOUD_CHECK_SECONDS: '1' }))), /^unrun it took longer than 1 seconds/);
 });
@@ -462,10 +480,22 @@ test('pty: pressing Enter gets the token from claude setup-token, with no copyin
   const g = rig({ saved: `INSTABOX_API_KEY=${KEY}\n`, claudeExtra: { 'setup-out': `Open the browser...\n${ESC}[2K\nYour token:\n${TOKEN}\nStore it safely\n` } });
   const r = g.run([['Replace it\\? \\[y/N\\]', 'n\n'], ['Enter, or paste', '\n'], ...tail]);
   assert.equal(r.code, 0, r.text);
-  assert.ok(!existsSync(join(g.cl, 'seen'))); // no test request: Claude issued it a moment ago
+  assert.equal(readFileSync(join(g.cl, 'seen'), 'utf8').trim(), TOKEN); // a fresh token is tested too
   assert.match(r.text, /Saved the Claude token/);
   assert.match(readFileSync(g.cfg, 'utf8'), /CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n/);
   assert.deepEqual(readdirSync(g.tdir).filter((f) => !f.startsWith('.')), []);
+});
+
+test('pty: a fresh token that Claude rejects, or a limited one, is not saved and the saved token stays', () => {
+  const fresh = `sk-ant-oat01-${'Z'.repeat(95)}`;
+  for (const [said, extra] of [['403 organization has disabled Claude subscription access', []], ["You've hit your weekly limit", [['Save it anyway\\?', 'n\n']]]]) {
+    const g = rig({ saved: savedBoth, claudeExtra: { 'setup-out': `${fresh}\n`, fail: `${said}\n` } });
+    const r = g.run([['Replace it\\? \\[y/N\\]', 'n\n'], MOVE, ['Replace it\\? \\[y/N\\]', 'y\n'], ['Enter, or paste', '\n'], ...extra, ['Sign in again\\?', 'y\n'], ...extra, ['Sign in again\\?', 'n\n'], ...tail]);
+    assert.equal(r.code, 0, r.text);
+    assert.match(r.text, /another Claude account/);
+    assert.match(r.text, /Kept the saved token/);
+    assert.equal(readFileSync(g.cfg, 'utf8'), savedBoth);
+  }
 });
 
 // ---- how it looks ----

@@ -208,7 +208,7 @@ export function createJobs(env = process.env, { owner = null, keep = KEEP, now =
         reason: safe((error) => { const c = str(CODE)(error?.code) ? error.code : classify(error?.message); r.reason = c === 'unknown' ? 'start_failed' : c; }),
         turn: safe((result) => {
           r.outcome = result.cancelled ? 'stopped' : result.unconfirmed ? 'unknown' : result.gone ? 'lost' : result.error ? 'failed' : 'done';
-          r.reason = result.cancelled ? 'cancelled' : result.unconfirmed ? 'loss_unconfirmed' : result.gone ? 'machine_gone' : result.capped && result.error ? 'max_minutes' : result.error ? r.reason ?? (result.usageLimit ? 'usage_limit' : 'turn_failed') : null;
+          r.reason = result.cancelled ? 'cancelled' : result.unconfirmed ? 'loss_unconfirmed' : result.gone ? 'machine_gone' : result.capped && result.error ? 'max_minutes' : result.error ? r.reason ?? (result.accountRejected ? 'account_rejected' : result.usageLimit ? 'usage_limit' : 'turn_failed') : null;
           r.ended = now();
           if (SHA.test(result.checkpointSha ?? '')) r.pushed_sha = result.checkpointSha;
           // Only the outcome: a.check and result.check.command hold the command, which is never written.

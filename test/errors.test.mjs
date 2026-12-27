@@ -1,4 +1,5 @@
 import { PRICE } from '../src/machine.mjs';
+import { checkText } from '../src/check.mjs';
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -192,6 +193,11 @@ test("a used-up Claude account is named, with its reset, and the advice is not t
   assert.match(text, /Next step: Do not retry on this account[\s\S]*another key[\s\S]*Tell the user: /);
 });
 
+test('a rejected saved Claude account says to sign in with another one', () => {
+  const t = guide('account_rejected', { id: 'ab12cd34', status: 403 });
+  assert.match(t, /HTTP 403[\s\S]*Next step: [^\n]*cloudycloud setup[^\n]*another account[\s\S]*on this computer is separate/);
+});
+
 test('plan-limit guidance for another provider never gives Instabox upgrade commands', () => {
   const plan = { tier: 'box_20', startsPerMinute: 10, maxRunning: 5, maxMachines: 5 };
   for (const code of ['rate_limited', 'quota_exceeded', 'concurrency_limit']) {
@@ -200,4 +206,10 @@ test('plan-limit guidance for another provider never gives Instabox upgrade comm
     assert.match(t, /Upgrade your Boat plan/, code);
     assert.match(guide(code, { plan: { ...plan, tier: 'pro' }, provider: 'instabox' }), /instabox@latest workspace plan/, code);
   }
+});
+
+test('a rejected or limited account: the check summary does not say to message the agent again', () => {
+  const a = { id: 'ab12cd34', branch: 'b' }, check = { status: 'not_run', command: 'npm test', rounds: 1 };
+  assert.match(checkText(a, { check }), /send cloud_agent_message/);
+  for (const flag of ['accountRejected', 'usageLimit']) assert.doesNotMatch(checkText(a, { check, [flag]: true }), /Next step/);
 });

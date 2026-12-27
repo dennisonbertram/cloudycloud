@@ -226,7 +226,7 @@ git show FETCH_HEAD:proof.txt
 | `cloudycloud is not set up yet ... Run: cloudycloud setup` | A key is missing. Run `cloudycloud setup`. |
 | `Got 103 of 108 characters, so it looks cut off` | The Claude token was cut short when pasted. Press Enter at the Claude step to let the installer get the token itself, or copy the whole token again; wrapping onto two lines is fine. |
 | `Got N of 56 characters` or `starts like an Instabox key` | The Instabox key is incomplete or has a typo. The dashboard shows a key only once, so if it was lost, create a new one at https://dashboard.instabox.sh/dashboard/api-keys. |
-| `Claude rejected this token` | The token is revoked or from another login. Run `cloudycloud setup` and press Enter at the Claude step. |
+| `Claude rejected this token` | The token is revoked, from another login, or its organization does not allow Claude Code. Run `cloudycloud setup` and sign in at the Claude step, with another Claude account if needed. A token from a browser sign-in is tested too, and an account at its usage limit is saved only if you say so. |
 | `Stopped the ... step after 3 tries` | Nothing was changed. The saved key stays. Run `cloudycloud setup` to try again. |
 | `malformed API key`, or `401` from Instabox in a session | The Instabox key is wrong or revoked. Run `cloudycloud setup`, replace the key, and restart `cloudycloud`. |
 | You changed a provider key (`INSTABOX_API_KEY`, `BOAT_API_KEY`, `E2B_API_KEY`) but the session still uses the old one | The provider API key is bound at server start. Restart `cloudycloud`. (Worker and profile keys in `~/.config/cloudy-cloud/env` reload automatically before each new worker.) |
