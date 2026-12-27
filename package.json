@@ -44,5 +44,8 @@
     "@insforge/instabox-sdk": "^0.6.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "uqr": "0.1.3"
+  },
+  "optionalDependencies": {
+    "modal": "0.12.1"
   }
 }
