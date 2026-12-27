@@ -1,7 +1,7 @@
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLimiter, createStartQueue, classifyProviderError, providerDetail } from '../src/limits.mjs';
+import { createLimiter, maxMachines, createStartQueue, classifyProviderError, providerDetail } from '../src/limits.mjs';
 
 // Fake clock: sleep advances time at once.
 function clock() {
@@ -280,4 +280,15 @@ test('expire during a create that then fails starts no new wait', async () => {
   const q = createStartQueue({});
   const a = {};
   await assert.rejects(q.create(a, async () => { q.expire(a, new Error('too late')); throw Object.assign(new Error('full'), { code: 'quota_exceeded' }); }), /too late/);
+});
+
+test('maxMachines accepts whole numbers of 1 or more and rejects 0, negatives, decimals and words with the next step', () => {
+  assert.deepEqual(maxMachines({}), {});
+  assert.deepEqual(maxMachines({ CLOUDY_CLOUD_MAX_MACHINES: '  ' }), {});
+  assert.deepEqual(maxMachines({ CLOUDY_CLOUD_MAX_MACHINES: ' 5 ' }), { max: 5 });
+  for (const bad of ['0', '-3', '2.5', 'five', '1e3']) {
+    const r = maxMachines({ CLOUDY_CLOUD_MAX_MACHINES: bad });
+    assert.equal(r.max, undefined, bad);
+    assert.match(r.error, /whole number of 1 or more.*Next step: set CLOUDY_CLOUD_MAX_MACHINES/s, bad);
+  }
 });
