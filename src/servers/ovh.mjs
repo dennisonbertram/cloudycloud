@@ -38,6 +38,7 @@ export function createDriver(env, { fetchFn = fetch, now = Date.now, sleep = (ms
     codeOf(status, body) {
       const why = String(body?.message ?? '');
       if (status === 400 && /out of time/i.test(why)) { drift = undefined; return 'transient'; }
+      if (/invalid signature/i.test(why)) return 'no_key'; // a wrong application secret, with status 400
       if (status === 403) return /application key|credential/i.test(why) ? 'no_key' : 'forbidden';
       if (/quota/i.test(why)) return 'quota_exceeded';
       if (/stock/i.test(why)) return 'out_of_stock';
@@ -100,6 +101,22 @@ export function createDriver(env, { fetchFn = fetch, now = Date.now, sleep = (ms
 
   const instances = (p) => api('GET', `/cloud/project/${enc(p)}/instance`);
   const flavorsOf = (p, query = '') => api('GET', `/cloud/project/${enc(p)}/flavor${query}`);
+
+  // undefined only when the instance does not exist. OVHcloud also answers 404 for a project that the key does not reach.
+  async function read(p, instance) {
+    try {
+      const i = await api('GET', `/cloud/project/${enc(p)}/instance/${enc(instance)}`);
+      return i.status === 'DELETED' ? undefined : i;
+    } catch (e) {
+      if (e.code !== 'not_found') throw e;
+    }
+    try {
+      await api('GET', `/cloud/project/${enc(p)}`);
+    } catch (e) {
+      if (e.code !== 'not_found') throw e;
+      throw fail('forbidden', `The saved OVHcloud key does not reach project ${p}, so the server in it may still bill. Save a key of the account that rented it. ${NEXT}`);
+    }
+  }
 
   async function list() {
     const out = [];
@@ -194,22 +211,17 @@ export function createDriver(env, { fetchFn = fetch, now = Date.now, sleep = (ms
     },
 
     async get(id) {
-      const [p, instance, marker] = parse(id);
-      let i;
-      try {
-        i = await api('GET', `/cloud/project/${enc(p)}/instance/${enc(instance)}`);
-      } catch (e) {
-        if (e.code === 'not_found') return undefined;
-        throw e;
-      }
-      if (i.status === 'DELETED') return undefined;
-      return { ...server(p, i, await flavorsOf(p)), id, marker };
+      const [p, instance] = parse(id);
+      const i = await read(p, instance);
+      return i && { ...server(p, i, await flavorsOf(p)), id };
     },
 
     async release(id) {
       const [p, instance, marker] = parse(id);
       const gone = (e) => { if (e.code !== 'not_found') throw e; };
-      await api('DELETE', `/cloud/project/${enc(p)}/instance/${enc(instance)}`).catch(gone);
+      const i = await read(p, instance);
+      if (i && i.name !== marker) throw fail('bad_request', `OVHcloud instance ${instance} is no longer named ${marker}, so it was not deleted. It may still bill. Next step: delete it in the OVHcloud Control Panel, or give it the name ${marker} again`);
+      if (i && i.status !== 'DELETING') await api('DELETE', `/cloud/project/${enc(p)}/instance/${enc(instance)}`).catch(gone);
       const keys = await api('GET', `/cloud/project/${enc(p)}/sshkey`).catch(gone) ?? [];
       for (const k of keys) if (k.name === marker) await api('DELETE', `/cloud/project/${enc(p)}/sshkey/${enc(k.id)}`).catch(gone);
     },

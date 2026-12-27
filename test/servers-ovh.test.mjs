@@ -31,7 +31,9 @@ function makeFake() {
     if (path === '/me') return answer(200, { nichandle: 'xx11111-ovh', ovhSubsidiary: 'IE' });
     if (path === '/cloud/project') return answer(200, state.projects.map((p) => p.project_id));
     const [, , , P, what, a, b] = path.split('/');
-    if (!what) return answer(200, state.projects.find((p) => p.project_id === P));
+    const known = state.projects.find((p) => p.project_id === P);
+    if (!known) return answer(404, { class: 'Client::NotFound', message: `The requested object (serviceName = ${P}) does not exist` });
+    if (!what) return answer(200, known);
     if (what === 'flavor') return answer(200, state.flavors.filter((f) => !query.get('region') || f.region === query.get('region')));
     if (what === 'image') { assert.equal(query.get('osType'), null); return answer(200, state.images); }
     if (what === 'region' && b === 'instance' && method === 'POST') {
@@ -197,4 +199,39 @@ test('ovh: release removes the SSH key, also when the instance is already gone',
   await driver.release(id);
   assert.deepEqual(fake.state.keys, []);
   await assert.rejects(driver.release('a:../b:c'), { code: 'bad_request' });
+});
+
+test('ovh: a project that the key does not reach is no proof that the server is gone', async () => {
+  const { fake, driver } = setup();
+  const { id } = await order(driver);
+  const [mine, other] = fake.state.projects;
+  fake.state.projects = [other]; // the saved key now belongs to another account
+  await assert.rejects(driver.get(id), { code: 'forbidden', message: /may still bill.*Next step:/ });
+  await assert.rejects(driver.release(id), { code: 'forbidden' });
+  fake.state.projects = [mine, other];
+  assert.equal((await driver.get(id)).id, id);
+});
+
+test('ovh: an instance that no longer has our name is reported as it is and never deleted', async () => {
+  const { fake, driver } = setup();
+  const { id } = await order(driver);
+  fake.state.instances[0].name = 'web-1';
+  assert.equal((await driver.get(id)).marker, 'web-1');
+  await assert.rejects(driver.release(id), { code: 'bad_request', message: /may still bill.*Next step:/ });
+  assert.ok(!fake.state.calls.some((c) => c.startsWith('DELETE')));
+});
+
+test('ovh: a repeated release does not delete an instance that is already being deleted', async () => {
+  const { fake, driver } = setup();
+  const { id } = await order(driver);
+  await driver.release(id);
+  fake.fail('release', { status: 409, body: { message: 'Instance is being deleted' } });
+  await driver.release(id);
+  assert.equal((await driver.get(id)).state, 'releasing');
+});
+
+test('ovh: a wrong application secret asks for a new key', async () => {
+  const { fake, driver } = setup();
+  fake.fail('order', { status: 400, body: { errorCode: 'INVALID_SIGNATURE', message: 'Invalid signature' } });
+  await assert.rejects(order(driver), { code: 'no_key', ordered: false, message: /Next step: cloudycloud providers add ovh/ });
 });
