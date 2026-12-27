@@ -1987,7 +1987,9 @@ test('without a limit of their own, the user is asked at 200 agents and their nu
   assert.notEqual((await start()).isError, true, 'the agreed number is remembered');
   assert.match(x.text(await start()), /past 202/);
   x.deps.env = { ...LONG_ENV, CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION: '100' };
-  assert.match(x.text(await start({ max_agents: 5000 })), /PER_SESSION is 100/, 'a limit the user set stays');
+  assert.match(x.text(await start({ max_agents: 5000 })), /PER_SESSION is 100[\s\S]*tell the user/, 'a limit the user set stays');
+  x.deps.env.CLOUDY_CLOUD_DEPTH = '1';
+  assert.match(x.text(await start()), /The session that started you can start more/, 'nobody can answer a coordinator in the cloud');
   await killAll(x.open);
 });
 

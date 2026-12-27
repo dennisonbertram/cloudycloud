@@ -1900,11 +1900,12 @@ export async function runSubagent(args, deps) {
   if (args.max_agents !== undefined && !(Number.isSafeInteger(args.max_agents) && args.max_agents > 0)) return fail('invalid max_agents: it must be a whole number above 0.\nNext step: call cloud_agent again with the total the user agreed to, or leave max_agents out.');
   // A limit the user set stays. Without one, the total the user agreed to counts for the rest of the session.
   const setMax = Number(ctx.env.CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION) || 0;
-  const maxAgents = setMax || Math.max(count.agreed ?? MAX_AGENTS, args.max_agents ?? 0);
+  // Read again at each check: another start can bring the user's answer while this one waits. A recovery restores a job, so it does not ask.
+  const limit = () => setMax || (recovery ? Infinity : Math.max(count.agreed ?? MAX_AGENTS, args.max_agents ?? 0));
   const full = () => fail(setMax
-    ? `This session has already started ${count.started} agents, the limit (CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION is ${setMax}). Stopping agents does not lower the count. Nothing was started.\nNext step: tell the user. To allow more, they set a higher CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION and start a new session.`
-    : `This session has started ${count.started} agents. Cloudy Cloud asks before it goes past ${maxAgents}, so that a loop cannot keep starting machines unnoticed. Nothing was started.\nNext step: ask the user how many agents this session may start in total. When they agree, call cloud_agent again with max_agents set to that number. You need it once.`);
-  if (count.started >= maxAgents) return full();
+    ? `This session has already started ${count.started} agents, the limit (CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION is ${setMax}). Stopping agents does not lower the count. Nothing was started.\nNext step: ${depth > 1 ? 'finish with the agents you have, and say in your last reply that this limit was reached. The session that started you can start more.' : 'tell the user. To allow more, they set a higher CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION and start a new session.'}`
+    : `This session has started ${count.started} agents. Cloudy Cloud asks before it goes past ${limit()}, so that a loop cannot keep starting machines unnoticed. Nothing was started.\nNext step: ask the user how many agents this session may start in total. When they agree, call cloud_agent again with max_agents set to that number. You need it once.`);
+  if (count.started >= limit()) return full();
   let tool;
   if (role === 'coordinator') {
     const toolRoot = deps.toolRoot ?? TOOL_ROOT;
@@ -1977,7 +1978,7 @@ export async function runSubagent(args, deps) {
   // Awaited calls above (issue fetch, coordinator repo checks) let a parallel call win the slot; check again with no await before the increment.
   const id = recovery?.id ?? randomUUID().slice(0, 8);
   if (ctx.open.has(id)) return fail(`Agent ${id} is already open in this session.`);
-  if (count.started >= maxAgents) return full();
+  if (count.started >= limit()) return full();
   const carried = { maxMinutes: cap.minutes };
   if (!carryCap(carried, deps.recoveryPreviousAgent ?? (recovery?.recoveryRecord && { maxMinutes: recovery.recoveryRecord.maxMinutes, capFrom: recovery.recoveryRecord.capStartedAt }))) return fail(`Agent ${id} has used up its ${carried.maxMinutes}-minute cap (max_minutes), so it was not started again.\nNext step: call cloud_agent with base "${recovery.branch}" and a new max_minutes.`, true);
   // No await between this claim and the registration below: the claim is what makes a second call start nothing.
@@ -1988,9 +1989,9 @@ export async function runSubagent(args, deps) {
     if (!claim.key) return repeated(ctx, claim);
   }
   count.started++;
-  if (!setMax && maxAgents > MAX_AGENTS) count.agreed = Math.max(count.agreed ?? 0, maxAgents);
+  if (args.max_agents > MAX_AGENTS) count.agreed = Math.max(count.agreed ?? 0, args.max_agents);
   const branch = recovery?.branch ?? (issueNum ? `cloudy-cloud/issue-${issueNum}-${id}` : `cloudy-cloud/${id}`);
-  const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents, tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, fallbacks, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
+  const a = { ...(baseInfo && { base: baseInfo }), ...(recovery && { recoveryRecord: recovery.recoveryRecord, recoveryLockRelease: recovery.release, recoveryPreviousAgent: deps.recoveryPreviousAgent, turns: recovery.turnSequence ?? 1, taskIdSuffix: `-${randomUUID()}` }), role, autofix: autofixOn, kind, ...(size && { size, sizeNote }), depth, maxDepth, maxAgents: limit(), tool, id, issue: issueNum, previewPort, branch, description: description ?? '', status: 'starting', root, origin, model, agent, profile, fallbackNote, fallbacks, workspace: workspaceInfo.cwd, workspaceRel: workspaceInfo.relative, waiters: [], result: null, idleSince: Date.now(), egressPolicy: egress.list,
     serverTtl: cands[0].caps.hasServerTTL, tokenOnBox: !hasProxySecrets && hasConsentedSecrets ? (cands[0].text?.hostLabel ?? cands[0].name) : '', keysOffMachine: Boolean(hasProxySecrets), providers: cands, skipped, routeMode: route.mode };
   // The same request without its id and base, for the call that starts a copy after a loss.
   a.callArgs = Object.fromEntries(Object.entries(args).filter(([k, v]) => v !== undefined && !['request_id', 'base'].includes(k)));

@@ -157,6 +157,20 @@ test('two issue agents starting together cannot both pass the session cap', asyn
   await wait([...open.keys()]);
 });
 
+test('a total agreed to while another start waits counts for that start too', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { deps, open, wait } = await setup({ deps: { fetchIssue: async (n) => { await gate; return { title: `issue ${n}`, body: 'b' }; } } });
+  deps.count = { started: 199 };
+  const waiting = runSubagent({ description: 'd', prompt: 'hi', issue: '1' }, deps);
+  await tick(10);
+  deps.count.started = 200; deps.count.agreed = 250;
+  release();
+  const r = await waiting;
+  assert.notEqual(r.isError, true, text(r));
+  await wait([...open.keys()]);
+});
+
 test('the result error of a stopped issue agent still names its issue branch', async () => {
   const { deps, start, wait } = await setup();
   const id = await start({ issue: '12' });
