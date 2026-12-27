@@ -85,14 +85,16 @@ export function createServers(env = process.env, deps = {}) {
     if (d.tty) await d.keys({ env, out: d.out, tty: true, stdin: process.stdin, stdout: process.stdout }, { again: false });
     if (missingKeys(loadEnv(env)).length) throw fail('Nothing was ordered. Agents on a rented server need a GitHub token and a Claude token, and one is not saved on this computer.\nTell the user: run this in your terminal: cloudycloud host keys', 'cloudycloud host keys', { human: true });
 
-    const look = async () => {
-      const t = (await driver.types()).find((x) => x.type === type);
-      if (!t) throw fail(`Nothing was ordered. ${provider} has no server of type ${type} in stock.`, `cloudycloud servers types ${provider}`);
-      if (region && !t.regions.includes(region)) throw fail(`Nothing was ordered. ${type} is in stock in ${t.regions.join(', ')}, not in ${region}.`, `cloudycloud servers types ${provider}`);
+    // One type can have a row, and a price, per region. The row must be the one of the region that is ordered.
+    const look = async (at) => {
+      const rows = (await driver.types()).filter((x) => x.type === type).sort((a, b) => (hourlyTotal(a.price) ?? Infinity) - (hourlyTotal(b.price) ?? Infinity));
+      if (!rows.length) throw fail(`Nothing was ordered. ${provider} has no server of type ${type} in stock.`, `cloudycloud servers types ${provider}`);
+      const t = at ? rows.find((x) => x.regions.includes(at)) : rows[0];
+      if (!t) throw fail(`Nothing was ordered. ${type} is in stock in ${rows.flatMap((x) => x.regions).join(', ')}, not in ${at}.`, `cloudycloud servers types ${provider}`);
       return { t, total: planned(t.price, hours, driver.minimumMinutes) };
     };
     const { account } = await driver.check();
-    let { t, total } = await look();
+    let { t, total } = await look(region);
     const c = driver.currency, where = region ?? t.regions[0];
     if (!d.tty && total === null) throw fail('Nothing was ordered. A part of the price is not known, so only the user can agree to it.', `the user runs this in a terminal: cloudycloud servers rent ${provider} --type ${type} --hours ${hours}`, { human: true });
     const underMax = () => { if (maxCost !== undefined && (total === null || total > maxCost)) throw fail(`Nothing was ordered. The planned total is ${money(total, c)}, more than --max-cost ${maxCost}.`, `cloudycloud servers types ${provider}`); };
@@ -115,13 +117,12 @@ export function createServers(env = process.env, deps = {}) {
     if (d.tty && !await d.ask('Rent it? [y/N] ')) throw fail('Nothing was ordered.');
 
     const seen = total; // the answer may have taken a while
-    ({ t, total } = await look());
+    ({ t, total } = await look(where));
     if (total !== seen) {
       if (d.tty) throw fail(`Nothing was ordered. The price just changed from ${money(seen, c)} to ${money(total, c)}.`, 'run the same command again');
       underMax();
       if (total === null) throw fail('Nothing was ordered. A part of the price is no longer known.', `cloudycloud servers types ${provider}`);
     }
-    if (!t.regions.includes(where)) throw fail(`Nothing was ordered. ${type} just went out of stock in ${where}.`, `cloudycloud servers types ${provider}`);
 
     const id = randomBytes(4).toString('hex'), name = `${provider}-${id.slice(0, 4)}`, marker = `cc-${markerId(env)}-${id}`;
     const orderedAt = new Date(d.now()).toISOString();
@@ -272,7 +273,12 @@ export function createServers(env = process.env, deps = {}) {
       const found = await driver.find(s.marker);
       if (!found) {
         // A complete list without it, an hour after the order or on the user's word, means that it was never ordered.
-        if (gone || d.now() - Date.parse(s.orderedAt) > HOUR) { forget(name); return true; }
+        if (gone || d.now() - Date.parse(s.orderedAt) > HOUR) {
+          const other = await otherAccount(driver, s);
+          if (other) throw fail(`${other} It may still bill, so its record is kept.`, `cloudycloud providers add ${s.provider}`);
+          forget(name);
+          return true;
+        }
         patch(name, { state: 'order_unknown' });
         return false;
       }

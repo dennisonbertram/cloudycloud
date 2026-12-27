@@ -126,6 +126,22 @@ test('nothing is ordered when a check before the order fails', async () => {
   assert.equal(moved.orders, 0);
 });
 
+test('a type with a price per region is ordered at the price of the region that was shown', async () => {
+  const go = async (region) => {
+    const w = world(), [row] = await w.driver.types();
+    w.driver.types = async () => [{ ...row, regions: ['ams'], price: { ...row.price, hourly: 3 } }, { ...row, regions: ['fra'], price: { ...row.price, hourly: 1 } }];
+    await w.make(yes).rent({ ...ask, region }); return [w.records()[0].region, w.records()[0].planned, /USD 3 per hour/.test(w.out.join('\n'))];
+  };
+  assert.deepEqual(await go('ams'), ['ams', 12, true]); assert.deepEqual(await go(), ['fra', 4, false], 'without a region, the cheapest');
+});
+
+test('an unknown order is not forgotten with the key of another account', async () => {
+  const w = world(); w.orderFails = oops('transient', '502');
+  await thrown(w.make(yes).rent(ask));
+  w.driver.check = async () => ({ account: 'Bob' });
+  assert.match(guided(await thrown(w.make(yes).release(w.records()[0].name))).message, /account "Bob".*may still bill/); assert.equal(w.records().length, 1);
+});
+
 test('a certain refusal leaves no record; a lost answer is found by the marker and never ordered twice', async () => {
   const refused = world(); refused.orderFails = oops('payment_required', 'no card', { ordered: false });
   assert.match(guided(await thrown(refused.make(yes).rent(ask))).message, /Nothing was ordered/);
