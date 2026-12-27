@@ -93,11 +93,11 @@ const tagged = (i, resource, marker) => ({
 const REGION = /^[a-z]{2}(-[a-z]+)+-\d$/;
 
 export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, signal } = {}) {
-  const key = String(env.CLOUDY_CLOUD_AWS_KEY ?? '').trim();
+  const key = String(env.CLOUDY_CLOUD_AWS_API_KEY ?? '').trim();
   const [, accessKey, secretKey] = key.match(/^(\w+):(\S+)$/) ?? [];
   const regions = [...new Set(String(env.CLOUDY_CLOUD_AWS_REGIONS || 'us-east-1').split(/[\s,]+/).filter(Boolean))];
   const settings = () => {
-    if (!accessKey) throw fail('no_key', `CLOUDY_CLOUD_AWS_KEY is not set as ACCESS_KEY_ID:SECRET_ACCESS_KEY. Next step: ${ADD}`, { ordered: false });
+    if (!accessKey) throw fail('no_key', `CLOUDY_CLOUD_AWS_API_KEY is not set as ACCESS_KEY_ID:SECRET_ACCESS_KEY. Next step: ${ADD}`, { ordered: false });
     if (!regions.length || !regions.every((r) => REGION.test(r))) throw fail('bad_request', `CLOUDY_CLOUD_AWS_REGIONS is not a list of regions such as us-east-1,eu-west-1. Next step: ${ADD}`, { ordered: false });
   };
 
@@ -373,7 +373,7 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
   return {
     name: 'aws', currency: 'USD',
     minimumMinutes: 1, // billed by the second, at least 60 seconds: https://aws.amazon.com/ec2/pricing/on-demand/
-    sshUser: 'ubuntu', keyNames: ['CLOUDY_CLOUD_AWS_KEY'],
+    sshUser: 'ubuntu', keyNames: ['CLOUDY_CLOUD_AWS_API_KEY'],
     async check() {
       settings();
       // https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html

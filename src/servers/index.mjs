@@ -5,6 +5,10 @@ const DRIVERS = {
   scaleway: () => import('./scaleway.mjs'),
   ovh: () => import('./ovh.mjs'),
   gcore: () => import('./gcore.mjs'),
+  aws: () => import('./aws.mjs'),
+  google: () => import('./google.mjs'),
+  latitude: () => import('./latitude.mjs'),
+  cherry: () => import('./cherry.mjs'),
 };
 export const serverProviders = Object.keys(DRIVERS);
 export async function loadDriver(name, env, deps) {

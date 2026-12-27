@@ -1,6 +1,6 @@
 # Server drivers
 
-A driver orders, looks up and returns whole bare-metal servers at one provider. `src/servers.mjs` owns everything else: records, prices shown to the user, the SSH setup and the return time. Each driver is `src/servers/NAME.mjs` and exports `createDriver(env, { fetchFn, now, sleep, signal })`.
+A driver orders, looks up and returns whole servers at one provider: bare metal, or virtual servers with nested virtualization (/dev/kvm). `src/servers.mjs` owns everything else: records, prices shown to the user, the SSH setup and the return time. Each driver is `src/servers/NAME.mjs` and exports `createDriver(env, { fetchFn, now, sleep, signal })`.
 
 ```js
 {

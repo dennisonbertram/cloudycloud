@@ -125,7 +125,7 @@ function fakeAws({ regions = 'us-east-1' } = {}) {
   }
 
   return {
-    env: { CLOUDY_CLOUD_AWS_KEY: KEY, CLOUDY_CLOUD_AWS_REGIONS: regions }, secrets: [KEY, SECRET], fetchFn, sent, instances, keys, groups, volumes, nics, add, addKey, addGroup,
+    env: { CLOUDY_CLOUD_AWS_API_KEY: KEY, CLOUDY_CLOUD_AWS_REGIONS: regions }, secrets: [KEY, SECRET], fetchFn, sent, instances, keys, groups, volumes, nics, add, addKey, addGroup,
     orders: () => orders,
     addForeign: () => add(undefined),
     fill: (count) => Array.from({ length: count }, (_, i) => { add(marker(i + 100)); return marker(i + 100); }),
