@@ -31,7 +31,7 @@ const CA_FILE = '/etc/cloudflare/certs/cloudflare-containers-ca.crt'; // written
 const CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt';
 const CA_ENV = { NODE_EXTRA_CA_CERTS: CA_BUNDLE, REQUESTS_CA_BUNDLE: CA_BUNDLE, SSL_CERT_FILE: CA_BUNDLE };
 // Added to a user's allow list: what the setup script downloads from.
-const PROVISION_HOSTS = ['deb.debian.org', 'security.debian.org', 'cli.github.com', 'astral.sh', 'registry.npmjs.org', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
+const PROVISION_HOSTS = ['deb.debian.org', 'security.debian.org', 'cli.github.com', 'astral.sh', 'releases.astral.sh', 'registry.npmjs.org', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
 const REF = /\$\{([A-Z][A-Z0-9_]*)\}/g;
 const SECRETISH = /(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$/;
 const placeholder = (name) => `cloudy-cloud-placeholder-${name}`;
@@ -81,7 +81,7 @@ export function createProvider(env = process.env, deps = {}) {
     try { e = JSON.parse(text)?.error; } catch { /* not JSON */ }
     const code = typeof e?.code === 'string' ? e.code : '';
     const msg = scrub(e?.message ?? '').replaceAll('\n', ' ').slice(0, 300); // scrub before cutting
-    const redeploy = (what) => fail('no_key', `The Cloudflare Worker ${worker} ${what}. Nothing was started.\n${ADD}`);
+    const redeploy = (what) => fail('no_key', `The Cloudflare Worker ${worker} ${what}.\n${ADD}`);
     if (status === 429) return fail('rate_limited', 'Cloudflare rate-limited the request.\nNext step: wait, then run the command again.', { retryAfterSeconds: Math.max(1, Math.ceil(Number(headers?.get?.('retry-after')) || 1)) });
     if (code === 'secret_unset' || code === 'unauthorized' || status === 401) return redeploy(`refused the saved secret (HTTP ${status})`);
     if (status === 413) return fail('invalid_request', 'The file is larger than the Cloudflare Worker accepts.\nNext step: push the branch to GitHub first, then start the agent again.');
@@ -91,12 +91,13 @@ export function createProvider(env = process.env, deps = {}) {
     if (code === 'start_failed' && /limit|exceed/i.test(msg)) return fail('quota_exceeded', `Cloudflare: ${msg}\nNext step: stop sandboxes you do not need (cloudycloud ls), then try again.`);
     if (code) return fail('transient', `Cloudflare: ${msg || code}\nNext step: run the command again.`);
     if (status === 404) return redeploy('did not answer as expected (HTTP 404)');
-    return fail('transient', `Cloudflare answered HTTP ${status} before the Worker could${status === 403 ? " (its browser check, error 1010)" : ''}.\nNext step: run the command again; if it repeats, cloudycloud providers test cloudflare`, { lost: status >= 500 });
+    return fail('transient', `Cloudflare answered HTTP ${status} before the Worker could${text.includes('1010') ? ' (its browser check, error 1010)' : ''}.\nNext step: run the command again; if it repeats, cloudycloud providers test cloudflare`, { lost: status >= 500 });
   };
 
   // One attempt. `lost` means the Worker may have acted and the answer did not arrive; `unsent` that it cannot have.
   const attempt = async (method, path, { json, bytes, raw, signal, timeoutMs = 120_000 } = {}) => {
     const { key, base, worker } = config();
+    if (signal?.aborted) throw abortError();
     const timeout = AbortSignal.timeout(timeoutMs);
     let res, data;
     try {
@@ -122,12 +123,12 @@ export function createProvider(env = process.env, deps = {}) {
   // Long polls and creates skip the limiter: held for up to minutes, they would stall every other call.
   const call = (method, path, opts) => limiter.run(() => attempt(method, path, opts));
 
-  // Only for requests the Worker makes safe to repeat.
-  const repeat = async (fn, tries, when = (e) => e.lost || e.unsent || e.code === 'transient') => {
+  // Only for requests the Worker makes safe to repeat. Waits 1, 2, 4, 8, then 15 s, or what Retry-After asks (at most 30 s).
+  const repeat = async (fn, tries, when = (e) => e.lost || e.unsent || ['transient', 'rate_limited'].includes(e.code)) => {
     for (let n = 1; ; n++) {
       try { return await fn(); } catch (e) {
         if (n >= tries || !when(e)) throw e;
-        await sleep(500 * n);
+        await sleep(Math.max(Math.min(500 * 2 ** n, 15_000), Math.min((e.retryAfterSeconds ?? 0) * 1000, 30_000)));
       }
     }
   };
@@ -146,7 +147,8 @@ export function createProvider(env = process.env, deps = {}) {
       async write(p, data) {
         const bytes = Buffer.from(data);
         if (bytes.length > MAX_UPLOAD) throw fail('invalid_request', `The file is ${bytes.length} bytes, and a Cloudflare sandbox takes at most ${MAX_UPLOAD}.\nNext step: push the branch to GitHub first, then start the agent again.`);
-        await repeat(() => call('PUT', fileUrl(p), { bytes }), 2).catch((e) => { throw stopped(e); });
+        // The time limit grows with the size, so 90 MiB still arrives over a 100 kB/s uplink.
+        await repeat(() => call('PUT', fileUrl(p), { bytes, timeoutMs: 120_000 + Math.ceil(bytes.length / 100) }), 2).catch((e) => { throw stopped(e); });
         return true;
       },
       async read(p) {
@@ -166,8 +168,10 @@ export function createProvider(env = process.env, deps = {}) {
         s.text += text;
         if (text) try { s.emit?.(text); } catch { /* a bad callback must not kill the call */ }
       };
-      const kill = () => call('DELETE', `${url}/${commandId}`, { timeoutMs: 15_000 }).catch(() => {}); // best effort: the deadline still applies
+      const kill = () => repeat(() => call('DELETE', `${url}/${commandId}`, { timeoutMs: 15_000 }), 2).catch(() => {}); // best effort: the deadline still applies
       const t0 = now();
+      // The Worker ends commands itself. This ends the wait when it never reports an exit (its launcher was killed, or the disk is full).
+      const lateAt = secs ? t0 + secs * 1000 + 60_000 : (deleteAt || Infinity) + 60_000;
       let exitCode;
       try {
         // The same commandId starts at most one process, so a lost start answer is safe to send again.
@@ -175,18 +179,21 @@ export function createProvider(env = process.env, deps = {}) {
         for (;;) {
           const r = await repeat(async () => {
             const d = await attempt('GET', `${url}/${commandId}?out=${out.offset}&err=${err.offset}&waitMs=25000`, { signal, timeoutMs: 60_000 });
-            if (!Number.isInteger(d?.outNext) || !Number.isInteger(d?.errNext)) throw fail('transient', 'Cloudflare sent an unreadable command answer.\nNext step: run the command again.', { lost: true });
+            // Offsets that disagree with the bytes would lose or repeat output; "more" without bytes would loop forever.
+            const size = (b64) => Buffer.from(b64 ?? '', 'base64').length;
+            if (d?.outNext !== out.offset + size(d?.out) || d.errNext !== err.offset + size(d.err) || (d.more && !d.out && !d.err)) throw fail('transient', 'Cloudflare sent an unreadable command answer.\nNext step: run the command again.', { lost: true });
             return d;
-          }, 5);
+          }, 8); // about a minute of lost network
           const done = Number.isInteger(r.exitCode) && !r.more;
           take(out, r.out, r.outNext, done);
           take(err, r.err, r.errNext, done);
           if (done) { exitCode = r.exitCode; break; }
           if (signal?.aborted) throw abortError();
+          if (r.exitCode == null && now() > lateAt) throw secs ? fail('timeout', `timed out after ${secs} s`, { exitCode: 124 }) : fail('transient', `The command on ${id} was still open after the sandbox's deadline.\nNext step: cloudycloud ls`);
         }
       } catch (e) {
         if (e?.name === 'AbortError' || signal?.aborted) { await kill(); throw abortError(); }
-        if (e.lost) await kill(); // it may be running and nobody will read it
+        if (!e.gone) await kill(); // it may be running and nobody will read it
         throw Object.assign(stopped(e), { stdout: scrub(out.text), stderr: scrub(err.text) });
       }
       const stdout = out.text, stderr = err.text;
@@ -284,7 +291,8 @@ export function createProvider(env = process.env, deps = {}) {
       signal?.throwIfAborted?.();
 
       const rules = includeGithubToken || secrets.length ? filled(inject?.rules ?? api.secretRules({ secrets })) : [];
-      const real = Object.entries(env).filter(([k, v]) => SECRETISH.test(k) && typeof v === 'string' && v.length >= 8).map(([, v]) => v);
+      // `sensitive` has the values the rules carry, whatever their names; env may have gained keys since this provider was made.
+      const real = [...sensitive, ...Object.entries(env).filter(([k]) => SECRETISH.test(k)).map(([, v]) => v)].filter((v) => typeof v === 'string' && v.length >= 8);
       const leaky = Object.keys(envs).find((k) => real.some((v) => String(envs[k]).includes(v)));
       if (leaky) throw refuse(`${leaky} would put a real key into the Cloudflare sandbox, which holds no keys.`, 'run the job on another provider.');
 
@@ -311,7 +319,7 @@ export function createProvider(env = process.env, deps = {}) {
 
       // Asked first: a missing, old or locked Worker must not receive the keys, and nothing can exist yet.
       let health;
-      try { health = await repeat(() => call('GET', '/health', { signal }), 3); } catch (e) {
+      try { health = await repeat(() => call('GET', '/health', { signal, timeoutMs: 30_000 }), 3); } catch (e) {
         throw e.unsent ? fail('provider_unreachable', e.message, { cause: e.unsent }) : e;
       }
       if (health?.protocol !== PROTOCOL) throw fail('no_key', `The Cloudflare Worker ${worker} speaks another protocol than this cloudycloud. Nothing was started.\n${ADD}`);
@@ -324,6 +332,7 @@ export function createProvider(env = process.env, deps = {}) {
             const r = await attempt('POST', '/v1/sandboxes', { json: { id, labels: all, envs: vars, ttlSeconds: ttl, instance: INSTANCE, egress: allow, rules }, signal });
             sent = true;
             if (r?.id !== id) throw fail('transient', 'Cloudflare answered the create without the sandbox.\nNext step: run the command again.', { lost: true });
+            if (r.status !== 'running') throw fail('transient', `Cloudflare started the sandbox ${id}, but it is ${r.status}, not running.\nNext step: run the command again.`);
             return r;
           } catch (e) {
             sent ||= !e.unsent;
@@ -374,7 +383,12 @@ export function createProvider(env = process.env, deps = {}) {
     },
 
     async delete(id) {
-      try { await ownRecord(id); } catch (e) { if (e.code === 'not_found' && !e.foreign) return; throw e; }
+      try { await ownRecord(id); } catch (e) {
+        // "gone" means the container stopped, not that its record and deadline are cleaned up. Callers read not_found as deleted.
+        if (e.gone) throw fail('transient', `Cloudflare did not confirm the deletion of ${id}; it may still bill.\nNext step: cloudycloud ls`);
+        if (e.code === 'not_found' && !e.foreign) return;
+        throw e;
+      }
       await destroy(id);
     },
 

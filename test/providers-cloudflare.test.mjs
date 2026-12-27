@@ -318,3 +318,100 @@ test('cloudflare: files round trip, and an unconfirmed or missing delete is neve
   z.on('GET', CREATE, () => json(200, {}));
   await assert.rejects(p.list(), { code: 'transient' });
 });
+
+test('cloudflare: a command that never reports an exit code is killed and times out', async () => {
+  const z = fakeWorker();
+  let clock = 1_000_000;
+  const s = await create(mk(z, {}, { now: () => clock }));
+  z.result = () => ({ hang: true, out: 'partial' });
+  let polls = 0;
+  z.on('GET', POLL, () => { if (++polls > 50) throw new Error('still polling'); clock += 25_000; return undefined; });
+  const e = await caught(s.commands.run('x', { timeoutMs: 60_000 }));
+  assert.equal(e.code, 'timeout');
+  assert.equal(e.stdout, 'partial');
+  assert.equal(z.calls('DELETE', POLL).length, 1);
+
+  polls = 0;
+  clock = s.deleteAt - 60_000;
+  const late = await caught(s.commands.run('x')); // no time limit of its own: the sandbox deadline ends it
+  assert.equal(late.code, 'transient');
+  assert.ok(polls < 50);
+  assert.equal(z.calls('DELETE', POLL).length, 2);
+});
+
+test('cloudflare: any failed poll kills the command, and a rate limit is waited out', async () => {
+  const z = fakeWorker();
+  const waits = [];
+  const s = await create(mk(z, {}, { sleep: async (ms) => { waits.push(ms); } }));
+  z.result = () => ({ hang: true });
+  z.on('GET', POLL, () => error(500, 'internal'));
+  assert.equal((await caught(s.commands.run('x'))).code, 'transient');
+  assert.equal(z.calls('DELETE', POLL).length, 1);
+  assert.ok(waits.reduce((a, b) => a + b, 0) >= 45_000, 'a short network outage must not end a long command');
+
+  z.overrides.length = 0;
+  z.result = () => ({ out: 'ok' });
+  let n = 0;
+  waits.length = 0;
+  z.on('GET', POLL, () => (n++ ? undefined : new Response('slow', { status: 429, headers: { 'Retry-After': '7' } })));
+  assert.equal((await s.commands.run('x')).stdout, 'ok');
+  assert.deepEqual(waits, [7000]);
+});
+
+test('cloudflare: a rate-limited delete is repeated, so the sandbox does not keep billing', async () => {
+  const z = fakeWorker();
+  const s = await create(mk(z));
+  let n = 0;
+  z.on('DELETE', ONE, () => (n++ ? undefined : new Response('slow', { status: 429 })));
+  await s.kill();
+  assert.equal(z.store.size, 0);
+});
+
+test('cloudflare: a poll whose offsets do not match its bytes is not used', async () => {
+  const z = fakeWorker();
+  const s = await create(mk(z));
+  z.result = () => ({ out: 'hello' });
+  let n = 0;
+  z.on('GET', POLL, () => (n++ ? undefined : json(200, { out: Buffer.from('he').toString('base64'), err: '', outNext: 5, errNext: 0, more: true, exitCode: null })));
+  assert.equal((await s.commands.run('x')).stdout, 'hello');
+  z.overrides.length = 0;
+  let polls = 0;
+  z.on('GET', POLL, () => { if (++polls > 50) throw new Error('still polling'); return json(200, { out: '', err: '', outNext: 0, errNext: 0, more: true, exitCode: 0 }); });
+  assert.equal((await caught(s.commands.run('x'))).code, 'transient');
+  assert.ok(polls < 50);
+});
+
+test('cloudflare: a created sandbox that is not running is deleted and not used', async () => {
+  const z = fakeWorker();
+  z.on('POST', CREATE, (u, body) => { const r = { id: body.id, labels: body.labels, status: 'failed' }; z.store.set(body.id, r); return json(200, r); });
+  assert.equal((await caught(create(mk(z)))).code, 'transient');
+  assert.equal(z.calls('POST', START).length, 0);
+  assert.equal(z.store.size, 0);
+});
+
+test('cloudflare: "gone" is not a confirmed delete, and a refused list does not say nothing was started', async () => {
+  const z = fakeWorker();
+  const p = mk(z);
+  const s = await create(p);
+  z.on('GET', ONE, () => error(410, 'gone'));
+  assert.equal((await caught(p.delete(s.id))).code, 'transient'); // callers read not_found as deleted
+  z.on('GET', CREATE, () => error(401, 'unauthorized'));
+  const e = await caught(p.list());
+  assert.equal(e.code, 'no_key');
+  assert.doesNotMatch(e.message, /Nothing was started/);
+});
+
+test('cloudflare: a named secret without a secret-like name is kept out of the sandbox too', async () => {
+  const z = fakeWorker();
+  const p = mk(z, { LINEAR_KEY: 'lin_real_value_123' });
+  const rules = p.secretRules({ secrets: ['LINEAR_KEY'], mcp: { servers: { linear: { type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer ${LINEAR_KEY}' } } } } });
+  const e = await caught(create(p, { secrets: ['LINEAR_KEY'], inject: { rules }, envs: { X: 'lin_real_value_123' } }));
+  assert.ok(e.credentialRefusal);
+  assert.equal(z.log.length, 0);
+});
+
+test('cloudflare: the setup hosts include where astral.sh redirects its installer', async () => {
+  const z = fakeWorker();
+  await create(mk(z), { egress: { allow: ['api.anthropic.com'] } });
+  assert.ok(z.calls('POST', CREATE)[0].body.egress.includes('releases.astral.sh'));
+});
