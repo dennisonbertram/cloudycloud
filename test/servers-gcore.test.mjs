@@ -86,6 +86,7 @@ function fakeGcore() {
     }
     if (!(m = path.match(/^\/cloud\/v1\/projects\/(\d+)\/(.+)$/))) return notFound();
     const project = Number(m[1]), rest = m[2], mine = (list) => list.filter((x) => x.project === project);
+    if (!f.projects.some((x) => x.id === project)) return notFound();
     if (rest === 'baremetal/flavors') {
       return page(f.flavors.filter((x) => uuid(5000 + x.region_id) === q.get('compatible_with_image_id')), q);
     }
@@ -113,7 +114,7 @@ function fakeGcore() {
       if (!flavorOf.networking_capabilities.security_groups && port.security_group_ids.length) return reply(400, { type: 'validation-error', status: 400, detail: 'The port has security groups.' });
       const s = newServer(port, body, body.tags);
       if (f.attach) port.attached_to = { resource_id: s.id, resource_type: 'baremetal_server' };
-      return reply(200, task({ baremetal_server: f.lateTask ? [] : [s.id] }, f.lateTask ? 'RUNNING' : 'FINISHED'));
+      return reply(200, task({ instances: f.lateTask ? [] : [s.id], baremetal_server: [] }, f.lateTask ? 'RUNNING' : 'FINISHED'));
     }
     if ((m = rest.match(/^baremetal\/servers\/(.+)$/))) {
       const s = mine(f.servers).find((x) => x.id === m[1]);
@@ -264,7 +265,7 @@ test('gcore: a port that cannot be removed leaves the result unknown', async () 
   fake.route = (method, path, ...rest) => (method === 'DELETE' && /\/ports\//.test(path) ? new Response('{}', { status: 500 }) : route(method, path, ...rest));
   fake.fail('order', { status: 400, body: {} });
   assert.equal((await thrown(driver.order(ORDER))).ordered, undefined);
-  assert.equal((await driver.find(marker())).id, `${marker()}:-`);
+  assert.equal((await driver.find(marker())).id, `${marker()}:101:-`);
 });
 
 test('gcore: a lost answer for the key or the port is never sent again', async () => {
@@ -286,7 +287,7 @@ test('gcore: a lost answer for the key or the port is never sent again', async (
   assert.equal((await thrown(port.driver.order(ORDER))).ordered, undefined);
   assert.equal(writes(port.fake).filter((w) => w.endsWith('/ports')).length, 1);
   const found = await port.driver.find(marker());
-  assert.deepEqual([found.id, found.state], [`${marker()}:-`, 'pending']);
+  assert.deepEqual([found.id, found.state], [`${marker()}:101:-`, 'pending']);
   port.later(31 * 60_000);
   assert.equal((await port.driver.get(found.id)).state, 'failed');
   await port.driver.release(found.id);
@@ -307,7 +308,7 @@ test('gcore: the server id is read from the port while the task still runs', asy
   const { fake, driver } = setup();
   fake.lateTask = true;
   const { id } = await driver.order(ORDER);
-  assert.equal(id, `${marker()}:${fake.servers[0].id}`);
+  assert.equal(id, `${marker()}:101:${fake.servers[0].id}`);
 });
 
 test('gcore: no server id in 30 minutes, or a refused read, is an unknown result', async () => {
@@ -355,7 +356,7 @@ test('gcore: leftovers are named, and only marked ports are ever deleted', async
 
 test('gcore: a malformed id sends nothing', async () => {
   const { fake, driver } = setup();
-  for (const id of ['', 'web-1:-', `${marker()}:../ports`, marker()]) assert.equal((await thrown(driver.release(id))).code, 'bad_request');
+  for (const id of ['', 'web-1:101:-', `${marker()}:101:../ports`, `${marker()}:..:-`, marker()]) assert.equal((await thrown(driver.release(id))).code, 'bad_request');
   assert.equal(fake.log.length, 0);
 });
 
@@ -367,4 +368,99 @@ test('gcore: every request goes to api.gcore.com and no error holds the token', 
   assert.match(e.message, /Next step: cloudycloud providers add gcore/);
   assert.ok(!e.message.includes('wrong-token'));
   assert.ok(urls.every((u) => u.startsWith('https://api.gcore.com/')));
+});
+
+test('gcore: the server id is read from the task when the port does not show it', async () => {
+  const { fake, driver } = setup();
+  fake.attach = false;
+  assert.equal((await driver.order(ORDER)).id, `${marker()}:101:${fake.servers[0].id}`);
+});
+
+test('gcore: a token that no longer reaches the project does not make the server gone', async () => {
+  for (const left of [[], [{ id: 205, name: 'ci' }]]) {
+    const { fake, driver } = setup();
+    const { id } = await driver.order(ORDER);
+    fake.projects = left;
+    const other = createDriver(fake.env, { fetchFn: fake.fetchFn, sleep: async () => {} });
+    for (const call of [() => other.get(id), () => other.release(id), () => other.leftovers({ id, marker: marker() })]) {
+      const e = await thrown(call());
+      assert.equal(e.code, 'forbidden');
+      assert.match(e.message, /Next step: cloudycloud providers add gcore/);
+    }
+    if (!left.length) await thrown(other.list());
+  }
+});
+
+test('gcore: a list that changes between two pages is read again, and never returned short', async () => {
+  const { fake, driver } = setup();
+  const markers = fake.fill(120), route = fake.route;
+  let changes = 1;
+  fake.route = (method, path, q, body) => {
+    const res = route(method, path, q, body);
+    if (path.endsWith('/baremetal/servers') && q.get('offset') === '0' && changes > 0) { changes--; fake.servers.shift(); }
+    return res;
+  };
+  const got = await driver.list();
+  assert.deepEqual(got.map((s) => s.marker).sort(), [...markers].sort());
+  assert.equal(got.filter((s) => s.type).length, 119, 'the server at the page border is not skipped');
+  changes = Infinity;
+  fake.fill(60);
+  assert.equal((await thrown(driver.list())).code, 'transient');
+});
+
+test('gcore: a server that is listed as deleted does not stand for a running one or hide its port', async () => {
+  const { fake, driver } = setup();
+  const { id } = await driver.order(ORDER);
+  fake.servers[0].status = 'deleted';
+  fake.ports[0].attached_to = null;
+  assert.equal(await driver.get(id), undefined);
+  assert.equal((await driver.find(marker())).id, `${marker()}:101:-`);
+  await driver.release(id);
+  assert.deepEqual([fake.ports, fake.keys], [[], []]);
+  assert.deepEqual(await driver.list(), []);
+});
+
+test('gcore: a return says so when the server lost its tag, and deletes nothing', async () => {
+  const { fake, driver } = setup();
+  const { id } = await driver.order(ORDER);
+  fake.servers[0].tags = {};
+  const e = await thrown(driver.release(id));
+  assert.match(e.message, /was not deleted.*still bills/);
+  assert.ok(!writes(fake).some((w) => w.startsWith('DELETE')));
+  assert.ok(await driver.get(id));
+});
+
+test('gcore: a server is never ordered without an SSH key', async () => {
+  const { fake, driver } = setup();
+  const route = fake.route;
+  fake.route = (method, path, ...rest) => (method === 'POST' && /ssh_keys/.test(path) ? new Response('{}', { status: 201 }) : route(method, path, ...rest));
+  assert.equal((await thrown(driver.order(ORDER))).ordered, false);
+  assert.equal(fake.orders(), 0);
+});
+
+test('gcore: slow answers do not stretch the wait for the server', async () => {
+  const { fake, driver, later } = setup();
+  Object.assign(fake, { lateTask: true, attach: false });
+  const route = fake.route;
+  fake.route = (method, path, ...rest) => { if (/\/tasks\//.test(path)) later(29_000); return route(method, path, ...rest); };
+  const e = await thrown(driver.order(ORDER));
+  assert.deepEqual([e.code, e.ordered], ['transient', undefined]);
+  assert.ok(fake.log.filter((r) => /\/tasks\//.test(r.path)).length < 60);
+});
+
+test('gcore: an empty answer to the order still finds the server by its port', async () => {
+  const { fake, driver } = setup();
+  const route = fake.route;
+  fake.route = (method, path, ...rest) => {
+    const res = route(method, path, ...rest);
+    return method === 'POST' && /\/projects\/\d+\/baremetal\/servers$/.test(path) ? new Response('', { status: 200 }) : res;
+  };
+  assert.equal((await driver.order(ORDER)).id, `${marker()}:101:${fake.servers[0].id}`);
+  assert.equal(fake.orders(), 1);
+});
+
+test('gcore: a refused input is named', async () => {
+  const { fake, driver } = setup();
+  fake.fail('order', { status: 400, body: { type: 'validation-error', detail: '1 input is not valid.', errors: [{ loc: ['body', 'interfaces', 0, 'port_id'], code: 'incompatible_value', detail: 'x' }] } });
+  assert.match((await thrown(driver.order(ORDER))).message, /body\.interfaces\.0\.port_id: incompatible_value/);
 });
