@@ -246,8 +246,8 @@ test('check-only says the saved Claude token works and names the account', () =>
   const argv = readFileSync(join(g.claude, 'argv'), 'utf8');
   assert.equal(argv.match(/^-p /gm).length, 1);
   assert.ok(!argv.includes(TOKEN));
-  const saved = doctorRig({ saved: `CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\nCLOUDY_CLOUD_TOKEN_ACCOUNT=saved@example.com\n` });
-  assert.match(saved.run().stdout, /account saved@example\.com/);
+  const saved = doctorRig({ saved: `CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\nCLOUDY_CLOUD_TOKEN_ACCOUNT=old@example.com\n` });
+  assert.match(saved.run().stdout, /account me@example\.com/, 'the token was replaced since setup saved the name');
 });
 
 test('check-only warns, and passes, when the Claude account is at its usage limit or cannot be checked', () => {
@@ -264,7 +264,7 @@ test('check-only fails when Claude rejects the saved token, and says what to do'
   const r = doctorRig({ claude: claudeStub({ fail: '401 invalid authentication credentials\n' }) }).run();
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, /Claude rejected the saved token[\s\S]*401 invalid[\s\S]*sign in with another account/);
-  assert.match(r.stdout, /Check failed.*cloudycloud setup --provider boat/);
+  assert.match(r.stdout, /Check failed.*--provider boat/);
 });
 
 // A token stored as an Instabox secret, with these job records; each is [age in minutes, outcome, reason, profile].
@@ -314,7 +314,7 @@ test('doctor --json carries the Claude account and result', () => {
   const bad = JSON.parse(doctorRig({ claude: claudeStub({ fail: '401 invalid authentication credentials\n' }) }).run([launcher, 'doctor', '--json']).stdout);
   assert.equal(bad.ok, false);
   assert.equal(bad.checks.find((c) => c.message === 'Claude rejected the saved token').status, 'fail');
-  assert.match(bad.next_step, /cloudycloud setup/);
+  assert.match(bad.next_step, /--provider boat/);
 });
 
 test('claude_check tests the token itself, not an API key exported in the shell', () => {
@@ -1573,7 +1573,7 @@ test('check-only on microsandbox checks msb, the worker image and local keys —
   assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /The microsandbox CLI works/);
   assert.match(r.stdout, new RegExp(`The worker image cloudy-cloud-worker:${PKG_VERSION} is loaded`));
-  assert.match(r.stdout, /A Claude credential is saved/);
+  assert.match(r.stdout, /The Claude token works/);
   assert.match(r.stdout, /GH_TOKEN is saved/);
   assert.match(r.stdout, /Check passed/);
   assert.doesNotMatch(r.stdout, /Instabox|instabox/); // no Instabox checks on this provider
@@ -1987,7 +1987,7 @@ test('check-only on e2b passes with keys at the proxy and no token-on-box consen
 
 test('check-only on e2b accepts a plain Claude token and GH_TOKEN, like self-hosted', () => {
   const r = e2bCheck(e2bKeys);
-  assert.match(r.stdout, /A Claude credential is saved/);
+  assert.match(r.stdout, /The Claude token works/);
   assert.match(r.stdout, /GH_TOKEN is saved[^\n]*into each sandbox/);
   assert.doesNotMatch(r.stdout, /proxy secret|Instabox/);
 });
@@ -2217,5 +2217,5 @@ test('setup --check-only on a service that providers add connects: names what is
   const r = spawnSync('/bin/bash', [script, '--check-only'], { encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, HOME: tmp(), CLOUDY_CLOUD_CONFIG: cfg } });
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, /BLAXEL_API_KEY is not set/); assert.match(r.stdout, /cloudycloud providers add blaxel/); assert.match(r.stdout, /GH_TOKEN is not saved/);
-  assert.match(r.stdout, /A Claude credential is saved/); assert.doesNotMatch(r.stdout, /Instabox|sk-ant/);
+  assert.match(r.stdout, /The Claude token works/); assert.doesNotMatch(r.stdout, /Instabox|sk-ant/);
 });

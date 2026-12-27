@@ -158,7 +158,7 @@ export async function keys(ctx, { again = true } = {}) {
     if (need.includes(CLAUDE[0])) {
       const v = (await inp.line(`  > Paste a Claude token; "claude setup-token" makes one (nothing shows${CLAUDE.some((k) => env[k]) ? '; Enter keeps the saved one' : ''}): `, true)).replace(/\s+/g, '');
       if (v && !/^sk-ant-oat01-[A-Za-z0-9_-]{20,}$/.test(v)) stop('That does not look like a token from "claude setup-token", so nothing was saved.', 'cloudycloud host keys');
-      if (v) set[CLAUDE[0]] = v;
+      if (v) Object.assign(set, { [CLAUDE[0]]: v, CLOUDY_CLOUD_TOKEN_ACCOUNT: null }); // the saved account was the old token's
     }
   } finally { inp.close(); }
   if (Object.keys(set).length) writeSettings(ctx.env, set);

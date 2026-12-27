@@ -467,11 +467,10 @@ claude_saved() {
   local token acct="" reason last who
   token=$(eff CLAUDE_CODE_OAUTH_TOKEN)
   if [ "$1" != CLAUDE_CODE_OAUTH_TOKEN ]; then ok "A Claude credential is saved" "${2:-}"; return; fi
-  # The saved account describes the saved token, not a different one exported in the shell.
-  [ "$token" != "$(get_saved CLAUDE_CODE_OAUTH_TOKEN)" ] || acct=$(get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT)
   if [ -z "$token" ] || { [ "$provider" = instabox ] && is_proxied "$1"; }; then # agents get the stored secret
     acct=$(get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT)
     ok "A Claude credential is saved" "${acct:+account $acct}"
+    [ -n "$acct" ] || hint "Its account is not known. Setup saves the name when you next replace the token."
     hint "Instabox keeps the value, so it cannot be tested from this computer."
     # Job records name no account, so this says "last Claude job", never that it ran on the account above.
     last=$(node --input-type=module -e '
@@ -486,6 +485,9 @@ claude_saved() {
     [ -z "$last" ] || "${last%%|*}" "${last#*|}"
     return
   fi
+  if command -v claude >/dev/null 2>&1; then acct=$(claude_account "$token"); fi
+  # The saved account describes the saved token, not a different one exported in the shell.
+  if [ -z "$acct" ] && [ "$token" = "$(get_saved CLAUDE_CODE_OAUTH_TOKEN)" ]; then acct=$(get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT); fi
   if ! command -v claude >/dev/null 2>&1; then
     warn "A Claude credential is saved" "${acct:+account $acct}"
     hint "It could not be checked: claude is not installed on this computer."
@@ -496,7 +498,6 @@ claude_saved() {
     CLAUDE_RESULT=$(claude_check "$token")
     spin_stop
   fi
-  [ -n "$acct" ] || acct=$(claude_account "$token")
   who=${acct:+account $acct}; reason=${CLAUDE_RESULT#* }
   case $CLAUDE_RESULT in
     ok) ok "The Claude token works" "$who" ;;
