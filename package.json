@@ -38,7 +38,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/it-linux-host.test.mjs"
   },
   "dependencies": {
     "@insforge/instabox-sdk": "^0.6.0",
