@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { prepare } from '../src/provider-setup.mjs';
 import { testProvider } from '../src/provider-test.mjs';
 import { main } from '../src/providers-cli.mjs';
 
@@ -213,4 +214,29 @@ test('the live test uses a sandbox like a job does, and never leaves one behind'
 test('add on a fresh install: the first provider is the only one, whatever Instabox does with keys', async () => {
   const t = setup(''), r = await run(t, ['add', 'e2b'], { load: fakeLoad(), ...typed(E2B, 'y') });
   assert.equal(r.code, 0, r.err); assert.match(t.read(), /^CLOUDY_CLOUD_PROVIDER='?e2b'?$/m);
+});
+
+test('add daytona: the permissions of the key decide where your keys go, and a missing one is named before anything is saved', async () => {
+  const load = async (name, env) => ({ name, keyName: `${name.toUpperCase()}_API_KEY`, caps: { hasProxySecrets: name === 'instabox' || env.CLOUDY_CLOUD_DAYTONA_KEYS_AT_PROXY === 'yes' }, list: async () => [] });
+  const go = async (permissions, status = 200) => {
+    const t = setup(`INSTABOX_API_KEY=${IBK}\nGH_TOKEN=${GH}\n`), before = t.read();
+    const fetchFn = async (url, o) => { assert.equal(o.headers.Authorization, 'Bearer dtn_key'); return new Response(JSON.stringify({ permissions }), { status }); };
+    return { t, before, r: await run(t, ['add', 'daytona'], { load, ...typed('dtn_key'), prepare: (n, e, d) => prepare(n, e, { ...d, fetchFn }) }) };
+  };
+  const all = await go(['write:sandboxes', 'delete:sandboxes', 'manage:secrets']);
+  assert.equal(all.r.code, 0, all.r.err); assert.match(all.t.read(), /DAYTONA_KEYS_AT_PROXY=yes/); assert.match(all.t.read(), /PROVIDERS=instabox,daytona/);
+  for (const [perms, status, want] of [[['write:sandboxes'], 200, /delete:sandboxes/], [[], 401, /refused the key/], [['write:sandboxes', 'delete:sandboxes'], 200, /but instabox keeps your keys off/]]) {
+    const x = await go(perms, status);
+    assert.equal(x.r.code, 1); assert.match(x.r.err, want); assert.match(x.r.err, /Next step: /); assert.equal(x.t.read(), x.before);
+  }
+});
+
+test('add a server provider: asks for every value, saves the key without joining the list, and rm deletes it', async () => {
+  const t = setup(boatOnly), seen = [], driver = async (name, env) => ({ check: async () => { seen.push(env.PHOENIXNAP_CLIENT_ID, env.PHOENIXNAP_API_KEY); return { account: 'Ada' }; } });
+  let r = await run(t, ['add', 'phoenixnap'], { driver, ...typed('id1', 'secret1') });
+  assert.equal(r.code, 0, r.err); assert.deepEqual(seen, ['id1', 'secret1']); assert.match(r.out, /Ada[\s\S]*Nothing bills yet[\s\S]*servers types phoenixnap/); assert.doesNotMatch(r.out, /secret1/);
+  assert.match(t.read(), /PHOENIXNAP_CLIENT_ID=id1/); assert.match(t.read(), /CLOUDY_CLOUD_PROVIDER=boat/);
+  r = await run(t, ['rm', 'phoenixnap']); assert.equal(r.code, 0, r.err); assert.equal(t.read(), boatOnly);
+  r = await run(t, ['add', 'phoenixnap'], { driver, ...typed('id1', 'bad'), driver: async () => ({ check: async () => { throw new Error('No.'); } }) });
+  assert.equal(r.code, 1); assert.equal(t.read(), boatOnly);
 });

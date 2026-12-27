@@ -6,6 +6,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { helpText } from './cli-help.mjs';
 import { egressAllow, envLine, loadEnv, proxySecrets, savedEnv } from './config.mjs';
+import { hasSetup, prepare } from './provider-setup.mjs';
 import { testProvider } from './provider-test.mjs';
 import { PROVIDERS, sandboxNames, serverNames } from './providers/facts.mjs';
 import { loadProviders, providerNames } from './providers/index.mjs';
@@ -165,15 +166,18 @@ async function addServerProvider(name, ctx) {
 }
 
 // Everything that does not need the live test: the values, the key check and the consent. Resolves the saved settings, loaded.
-async function connect(name, replace, atFront, ctx) {
+async function connect(name, replace, atFront, ctx, fits) {
   const { ask, consent, label } = PROVIDERS[name], had = ask.every((a) => a.optional || savedEnv(ctx.env)[a.key]);
   let env = loadEnv(ctx.env);
   const set = await askFor(name, env, replace, atFront, ctx);
+  env = { ...env, ...set };
+  try { Object.assign(set, await ctx.prepare(name, env, { out: ctx.out })); } catch (e) { throw failed(e.message, again(name, atFront)); }
   env = { ...env, ...set };
   let p = await ctx.load(name, env);
   try { await p.list({ purpose: 'cloudy-cloud' }, { onError: (e) => { throw e; } }); } catch (e) {
     throw failed(e.code === 'no_key' || e.code === 'forbidden' ? `${label} refused the key${Object.keys(set).length ? ', so it was not saved' : ''}.` : `${label} could not be checked, so nothing was changed: ${e.message.split('\n')[0]}`, again(name, atFront));
   }
+  await fits(p, env);
   if (!p.caps.hasProxySecrets && !p.caps.hasConsentedSecrets && consent) {
     const question = `Your GitHub and model keys will be on each ${label} machine while it runs, where the agent can read them.`;
     if (!ctx.tty) throw human(`Not added: ${question}\nTell the user: to allow that, run this in your terminal: ${again(name, atFront)}`, again(name, atFront));
@@ -266,9 +270,10 @@ async function change(cmd, name, atFront, ctx) {
     if (listed && !(withKey && ctx.tty)) { ctx.out(`${name} is already in your provider list (${names.join(', ')}). Nothing changed.`); return 0; }
     let added = await ctx.load(name, env);
     const first = names.length ? await ctx.load(names[0], env) : added;
-    if (names.length && !listed && keepsKeysOff(added) !== keepsKeysOff(first)) { ctx.err(await mixRefusal(name, names, added, first, env, ctx)); return 1; }
+    const fits = async (p, e) => { if (names.length && !listed && keepsKeysOff(p) !== keepsKeysOff(first)) throw failed(await mixRefusal(name, names, p, first, e, ctx), 'cloudycloud providers'); };
+    if (!hasSetup(name)) await fits(added, env);
     if (withKey) {
-      added = await connect(name, listed, atFront, ctx);
+      added = await connect(name, listed, atFront, ctx, fits);
       await liveTest(name, added, ctx, again(name, atFront));
       if (listed && !atFront) { ctx.out(`${name} works, and stays provider ${names.indexOf(name) + 1}.`); return 0; }
     } else if (!hasKey(added, env)) {
@@ -291,7 +296,7 @@ async function change(cmd, name, atFront, ctx) {
 
 // ctx: { env, out, err, load } can all be replaced in tests.
 export async function main(argv, ctx = {}) {
-  ctx = { env: process.env, out: (s) => console.log(s), err: (s) => console.error(s), load: loadOne, driver: loadDriver, liveTest: testProvider, tty: !!(process.stdin.isTTY && process.stdout.isTTY), input: () => makeInput(process.stdin, process.stdout), ...ctx };
+  ctx = { env: process.env, out: (s) => console.log(s), err: (s) => console.error(s), load: loadOne, prepare, driver: loadDriver, liveTest: testProvider, tty: !!(process.stdin.isTTY && process.stdout.isTTY), input: () => makeInput(process.stdin, process.stdout), ...ctx };
   const json = argv.includes('--json');
   const atFront = argv.includes('--first');
   const [cmd, name, ...extra] = argv.filter((a) => a !== '--json' && a !== '--first');

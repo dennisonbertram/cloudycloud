@@ -61,7 +61,7 @@ const DEFAULT_MAX_TTL_SECONDS = 3600;
 const TTL_LADDER = [3600, 300]; // fallbacks when the plan caps the requested timeout
 // Hosts a non-base template may still need for provisioning (apt, gh, node, uv, the claude npm
 // package). The stock base template already carries every tool, so they are added only there.
-const PROVISION_HOSTS = ['deb.debian.org', 'security.debian.org', 'cli.github.com', 'deb.nodesource.com', 'astral.sh', 'registry.npmjs.org'];
+const PROVISION_HOSTS = ['deb.debian.org', 'security.debian.org', 'cli.github.com', 'deb.nodesource.com', 'astral.sh', 'releases.astral.sh', 'registry.npmjs.org'];
 // E2B's proxy re-signs HTTPS to the rule hosts with a CA it adds to the system bundle. git, gh and curl read
 // that bundle; Node and Bun, Python Requests, and httpx or rustls clients are pointed at it. Never copy the CA: it can change.
 const CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt';

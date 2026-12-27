@@ -733,7 +733,7 @@ test('boat: a cancelled create deletes the sandbox it started, and one cancelled
 
   const z = fakeBoat();
   const ac = new AbortController();
-  z.exec = (cmd) => { if (cmd.startsWith('install -m 600')) ac.abort(); return { code: 0, out: '', err: '' }; };
+  z.exec = (cmd) => { if (cmd.includes('install -m 600')) ac.abort(); return { code: 0, out: '', err: '' }; };
   await assert.rejects(create(mk(z), { signal: ac.signal }), { name: 'AbortError' });
   assert.ok(z.log.some((l) => l.method === 'DELETE' && l.path === '/sandboxes/bx_fake001'), 'the sandbox was deleted');
 });

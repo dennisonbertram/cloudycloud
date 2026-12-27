@@ -45,6 +45,55 @@ export const PROVIDERS = deepFreeze({
     consent: 'CLOUDY_CLOUD_E2B_TOKEN_ON_BOX', about: 'E2B runs each agent in its own sandbox. E2B bills you directly.',
     ask: [{ key: 'E2B_API_KEY', label: 'API key', help: 'Open https://e2b.dev/dashboard, then API Keys, and create a key.', secret: true }],
   },
+  vercel: {
+    label: 'Vercel Sandbox', kind: 'sandbox', keyName: 'VERCEL_SANDBOX_API_KEY', needsKey: true, keyPrefix: 'vcp_', plainKeyOk: true,
+    settings: ['VERCEL_SANDBOX_PROJECT_ID', 'VERCEL_SANDBOX_TEAM_ID'], forwardEnv: ['VERCEL_SANDBOX_API_KEY', 'VERCEL_SANDBOX_PROJECT_ID', 'VERCEL_SANDBOX_TEAM_ID'],
+    about: 'Vercel Sandbox runs each agent in its own sandbox. Vercel bills you directly.',
+    ask: [
+      { key: 'VERCEL_SANDBOX_API_KEY', label: 'token', help: 'Open https://vercel.com/account/tokens and create a token. Under Scope choose your team, then one project.', secret: true },
+      { key: 'VERCEL_SANDBOX_PROJECT_ID', label: 'Project ID', help: "That project's ID is in Vercel under the project, Settings, General." },
+    ],
+  },
+  daytona: {
+    label: 'Daytona', kind: 'sandbox', keyName: 'DAYTONA_API_KEY', needsKey: true, keyPrefix: 'dtn_', plainKeyOk: true,
+    settings: ['CLOUDY_CLOUD_DAYTONA_KEYS_AT_PROXY', 'CLOUDY_CLOUD_DAYTONA_TOKEN_ON_BOX', 'DAYTONA_SNAPSHOT', 'DAYTONA_TARGET'],
+    forwardEnv: ['DAYTONA_API_KEY', 'CLOUDY_CLOUD_DAYTONA_KEYS_AT_PROXY', 'CLOUDY_CLOUD_DAYTONA_TOKEN_ON_BOX', 'DAYTONA_SNAPSHOT', 'DAYTONA_TARGET'],
+    optInFlag: 'CLOUDY_CLOUD_DAYTONA_KEYS_AT_PROXY', consent: 'CLOUDY_CLOUD_DAYTONA_TOKEN_ON_BOX',
+    about: 'Daytona runs each agent in its own sandbox. Daytona bills you directly.',
+    ask: [{ key: 'DAYTONA_API_KEY', label: 'API key', help: 'Open https://app.daytona.io/dashboard/keys and create a key with the permissions Sandboxes: write and delete. Add Secrets: manage to keep your GitHub and model keys off the sandboxes.', secret: true }],
+  },
+  blaxel: {
+    label: 'Blaxel', kind: 'sandbox', keyName: 'BLAXEL_API_KEY', needsKey: true, plainKeyOk: true,
+    settings: ['CLOUDY_CLOUD_BLAXEL_TOKEN_ON_BOX', 'BLAXEL_WORKSPACE', 'BLAXEL_MEMORY_MB'],
+    forwardEnv: ['BLAXEL_API_KEY', 'CLOUDY_CLOUD_BLAXEL_TOKEN_ON_BOX', 'BLAXEL_WORKSPACE', 'BLAXEL_MEMORY_MB'], consent: 'CLOUDY_CLOUD_BLAXEL_TOKEN_ON_BOX',
+    about: 'Blaxel runs each agent in its own sandbox. Blaxel bills you directly.',
+    ask: [{ key: 'BLAXEL_API_KEY', label: 'API key', help: 'Open https://app.blaxel.ai, then Workspace settings > Service accounts > Create workspace API key. Then set the role of that account to member.', secret: true }],
+  },
+  vultr: {
+    label: 'Vultr', kind: 'server', keyName: 'VULTR_API_KEY', about: 'Vultr rents whole servers by the hour. Cloudy Cloud can turn one into a host for many agents. Vultr bills you directly.',
+    ask: [{ key: 'VULTR_API_KEY', label: 'API key', help: "Open https://console.vultr.com, click your user name, then Manage User, then API Access, and create an API key. If an access list there limits IP addresses, add this computer's address.", secret: true }],
+  },
+  phoenixnap: {
+    label: 'phoenixNAP', kind: 'server', keyName: 'PHOENIXNAP_API_KEY', settings: ['PHOENIXNAP_CLIENT_ID'], about: 'phoenixNAP rents whole servers by the hour. Cloudy Cloud can turn one into a host for many agents. phoenixNAP bills you directly.',
+    ask: [
+      { key: 'PHOENIXNAP_CLIENT_ID', label: 'Client ID', help: 'Open https://bmc.phoenixnap.com/portal/credentials, create credentials, and tick the scopes bmc and bmc.read.' },
+      { key: 'PHOENIXNAP_API_KEY', label: 'Client Secret', secret: true },
+    ],
+  },
+  scaleway: {
+    label: 'Scaleway', kind: 'server', keyName: 'SCALEWAY_API_KEY', settings: ['SCALEWAY_PROJECT_ID'], about: 'Scaleway rents whole servers by the hour. Cloudy Cloud can turn one into a host for many agents. Scaleway bills you directly.',
+    ask: [
+      { key: 'SCALEWAY_API_KEY', label: 'secret key', help: 'Open https://console.scaleway.com/iam/api-keys and create a key for an application that has ElasticMetalFullAccess and SSHKeysFullAccess on one project.', secret: true },
+      { key: 'SCALEWAY_PROJECT_ID', label: 'Project ID', help: "That project's ID is at https://console.scaleway.com/project/credentials." },
+    ],
+  },
+  ovh: {
+    label: 'OVHcloud', kind: 'server', keyName: 'OVH_API_KEY', settings: ['OVH_PROJECT_ID'], about: 'OVHcloud rents whole servers by the hour. Cloudy Cloud can turn one into a host for many agents. OVHcloud bills you directly.',
+    ask: [
+      { key: 'OVH_API_KEY', label: 'three keys on one line as application_key:application_secret:consumer_key', help: 'Open https://api.eu.ovhcloud.com/createToken/?GET=/me&GET=/cloud/project&GET=/cloud/project/*&POST=/cloud/project/*/region/*/instance&DELETE=/cloud/project/*/instance/*&DELETE=/cloud/project/*/sshkey/*\nCheck that six rights are listed, and set the validity to Unlimited.', secret: true },
+      { key: 'OVH_PROJECT_ID', label: 'Public Cloud project ID', help: 'Only needed when the account has more than one Public Cloud project.', optional: true },
+    ],
+  },
 });
 
 function deepFreeze(value) {
