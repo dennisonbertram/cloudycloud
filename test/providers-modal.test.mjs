@@ -215,6 +215,17 @@ test('a lost create answer is recovered by its own name, and only one create is 
   assert.equal(fake.z.creates.length, 1);
 });
 
+test('a lost create names the sandbox, and delete takes that name', async () => {
+  const { p, fake } = provider();
+  fake.z.createError = grpc(14, 'lost');
+  fake.z.createLands = false;
+  const e = await make(p).catch((x) => x);
+  assert.match(String(e.machineId), /^cc-/);
+  fake.z.boxes.set('sb-late', { params: { name: e.machineId }, state: 'ready', api: { sandboxId: 'sb-late', getTags: async () => ({ purpose: 'cloudy-cloud', install: fake.z.creates[0].params.tags.install }), terminate: async () => { fake.z.boxes.get('sb-late').state = 'terminated'; }, status: async () => ({ state: fake.z.boxes.get('sb-late').state }) } });
+  await p.delete(e.machineId);
+  assert.equal(fake.z.boxes.get('sb-late').state, 'terminated');
+});
+
 test('a lost create with nothing found is transient; a server refusal keeps its code', async () => {
   for (const [error, want] of [
     [grpc(14, 'connection reset'), 'transient'],

@@ -2,7 +2,7 @@
 // The control plane is https://api.blaxel.ai/v0; processes and files are served by the sandbox itself at
 // its metadata.url (*.bl.run). BLAXEL_API_KEY goes to those two places only, as a bearer token.
 //
-// - Ownership: ours = label purpose=cloudy-cloud AND this installation's id (or a name this process created).
+// - Ownership: ours = label purpose=cloudy-cloud AND this installation's id, read from the record.
 //   The list has no label filter, so every row is checked here; connect and delete check before they act.
 // - Deadline: spec.runtime.expires. Blaxel deletes the sandbox then, so a lost client still ends it.
 // - Credentials: values go on the machine (a mode-600 env file) only after CLOUDY_CLOUD_BLAXEL_TOKEN_ON_BOX=yes.
@@ -26,7 +26,6 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const WAITING = new Set(['UPLOADING', 'BUILDING', 'DEPLOYING', 'BUILT']);
 const PROCESS_STATES = new Set(['running', 'completed', 'failed', 'killed', 'stopped']);
 const LOG_CHUNK = 4 * 1024 * 1024; // the sandbox keeps 32 MB per stream; a larger read can lose its start while it is sent
-const GONE = new Set(['DELETING', 'TERMINATED']);
 const statusOf = (s) => (s === 'DEPLOYED' ? 'running' : WAITING.has(s) ? 'starting' : s === 'FAILED' ? 'failed' : 'stopped');
 const fail = (code, message, extra) => Object.assign(new Error(message), { code }, extra);
 const q = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
@@ -62,9 +61,7 @@ export function createProvider(env = process.env, deps = {}) {
   const baseEnv = deps.baseEnv ?? process.env;
   // Read fresh each time: the env object is shared and refreshed, so only the file shows a revoked line.
   const consented = () => (baseEnv[CONSENT] || savedEnv(env)[CONSENT]) === 'yes';
-  const createdIds = new Set();
-  const ours = (rec) => rec?.metadata?.labels?.purpose === 'cloudy-cloud'
-    && (rec.metadata.labels.install === installId(env) || createdIds.has(rec.metadata.name));
+  const ours = (rec) => rec?.metadata?.labels?.purpose === 'cloudy-cloud' && rec.metadata.labels.install === installId(env);
   const sensitive = new Set(Object.entries(env).filter(([k]) => /(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$/.test(k)).map(([, v]) => v));
   const scrub = (s) => [...sensitive].reduce((t, v) => (typeof v === 'string' && v.length >= 8 ? t.split(v).join('<redacted>') : t), String(s));
   const apiKey = () => {
@@ -360,7 +357,7 @@ export function createProvider(env = process.env, deps = {}) {
         try {
           found = await settle(() => again(() => record(boxName)), 'not_found');
         } catch (e) {
-          throw e.code === 'not_found' ? fail('transient', cause.message) : unconfirmed(boxName);
+          throw e.code === 'not_found' ? fail('transient', `${cause.message.split('\nNext step:')[0]}\nBlaxel may still start the sandbox ${boxName}.\nNext step: cloudycloud ls`, { provider: 'blaxel', machineId: boxName }) : unconfirmed(boxName);
         }
         if (found?.metadata?.labels?.ccid !== ccid) throw cause;
         return found;
@@ -382,7 +379,6 @@ export function createProvider(env = process.env, deps = {}) {
         rec = await recover(e);
       }
       if (rec?.metadata?.name !== boxName) rec = await recover(fail('transient', 'the Blaxel create answer carried no sandbox'));
-      createdIds.add(boxName);
       try {
         for (const until = now() + 300_000; !rec.status || WAITING.has(rec.status); ) {
           if (signal?.aborted) throw aborted();
@@ -451,20 +447,31 @@ export function createProvider(env = process.env, deps = {}) {
         if (e.code === 'not_found' && !e.foreign) return;
         throw e;
       }
-      for (let attempt = 0; !GONE.has(rec?.status); attempt++) {
-        try {
-          await send(`${API}/sandboxes/${id}`, { method: 'DELETE' });
-          return;
-        } catch (e) {
-          if (e.code === 'not_found') return;
-          if (!['transient', 'rate_limited'].includes(e.code)) throw e;
-          // The answer may be lost after the delete happened: look before asking again.
-          rec = await record(id).catch((x) => (x.code === 'not_found' ? { status: 'TERMINATED' } : undefined));
-          if (GONE.has(rec?.status)) return;
-          if (attempt >= 4) throw e;
-          log?.(`delete ${id} failed (${e.message}); retrying`);
-          await sleep(Math.min(e.retryAfterSeconds ?? 2 ** attempt, 60) * 1000);
+      // An accepted DELETE is not a finished one: the record is read until it is gone or TERMINATED.
+      let ask = rec.status !== 'DELETING', refused, attempt = 0;
+      for (const until = now() + 60_000; rec?.status !== 'TERMINATED'; ) {
+        if (ask) {
+          try {
+            await send(`${API}/sandboxes/${id}`, { method: 'DELETE' });
+            ask = false;
+            refused = undefined;
+          } catch (e) {
+            if (e.code === 'not_found') return;
+            if (!['transient', 'rate_limited'].includes(e.code)) throw e;
+            refused = e;
+          }
         }
+        // The answer may be lost after the delete happened: look before asking again.
+        rec = await record(id).catch((x) => (x.code === 'not_found' ? { status: 'TERMINATED' } : undefined));
+        if (rec?.status === 'TERMINATED') return;
+        if (now() >= until || (refused && ++attempt > 4)) throw refused ?? fail('transient', `Blaxel accepted the delete but has not confirmed that sandbox ${id} is gone. It may still bill until its deadline.\nNext step: cloudycloud ls`);
+        // Asked again only for a record that could be read, is still ours and is not already being deleted.
+        if (rec && !ours(rec)) throw fail('not_found', `No cloudycloud Blaxel sandbox ${id}`, { foreign: true });
+        if (refused) {
+          ask = Boolean(rec) && rec.status !== 'DELETING';
+          log?.(`delete ${id} failed (${refused.message}); retrying`);
+        }
+        await sleep(Math.min(refused?.retryAfterSeconds ?? (refused ? 2 ** (attempt - 1) : 2), 60) * 1000);
       }
     },
 

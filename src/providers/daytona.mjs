@@ -8,7 +8,7 @@
 // - Lifetime: ttlMinutes destroys the sandbox server-side and is never moved. Auto-stop is off (its default
 //   would kill a long turn) and auto-delete is immediate (a stopped sandbox bills disk).
 // - Keys (CLOUDY_CLOUD_DAYTONA_KEYS_AT_PROXY=yes, wins): one host-limited Daytona Secret per key per sandbox,
-//   deleted with it. Secrets outlive a TTL-destroyed sandbox, so their names carry a deadline and are swept.
+//   deleted with it. Secrets outlive a TTL-destroyed sandbox, so their names carry a deadline and the next create sweeps them.
 // - Keys on the sandbox (CLOUDY_CLOUD_DAYTONA_TOKEN_ON_BOX=yes): only in a mode-600 file, never in the
 //   create `env`, which GET /sandbox returns to every key of the organization.
 // - Egress: below account tier 3 an allow list may be accepted and not enforced, so it is probed.
@@ -25,9 +25,8 @@ const STATUS = {
   ...Object.fromEntries([...WAITING].map((s) => [s, 'starting'])),
   started: 'running', resizing: 'running', snapshotting: 'running', forking: 'running',
   stopping: 'stopped', stopped: 'stopped', pausing: 'stopped', paused: 'stopped', archiving: 'stopped', archived: 'stopped',
-  error: 'failed', build_failed: 'failed',
+  error: 'failed', build_failed: 'failed', destroying: 'stopped',
 };
-const GONE = new Set(['destroying', 'destroyed']);
 // Essential services that stay reachable when Daytona does not enforce a list; each URL answers 200.
 const PROBES = [['registry.npmjs.org', '/-/ping'], ['pypi.org', '/simple/pip/'], ['proxy.golang.org', '/']];
 const CONTROL_PORTS = new Set(['2280', '22222', '33333']); // toolbox API, web terminal, recordings: a link to one gives the whole sandbox
@@ -191,17 +190,17 @@ export function createProvider(env = process.env, deps = {}) {
     if (left.length) log(`Daytona Secrets with your keys could not be deleted: ${left.join(', ')}.\nNext step: delete them at https://app.daytona.io/dashboard/secrets`);
   };
   // A sandbox its TTL destroyed leaves its Secrets behind. Only ours whose named deadline passed are deleted.
-  // A failure here must not make list() incomplete; a key without manage:secrets gets 403 and has none.
-  const sweep = async (log = warn) => {
+  // Run by create() only, so that list() changes nothing. A failure here must not stop the create; a key without manage:secrets gets 403 and has none.
+  const sweep = async () => {
     try {
       const prefix = mine();
       const rows = await secretsNamed(prefix);
       await deleteSecrets(rows.filter((s) => {
         const m = /^[0-9a-f]{12}-(\d+)-\d+$/.exec(s.name.slice(prefix.length));
         return m && Number(m[1]) * 1000 <= now();
-      }), log);
+      }), warn);
     } catch (e) {
-      if (e.code !== 'forbidden' && e.code !== 'no_key') log(`Old Daytona Secrets could not be checked (${e.message})`);
+      if (e.code !== 'forbidden' && e.code !== 'no_key') warn(`Old Daytona Secrets could not be checked (${e.message})`);
     }
   };
 
@@ -499,7 +498,7 @@ export function createProvider(env = process.env, deps = {}) {
         rec = await recover();
         if (!rec) {
           await dropSecrets();
-          throw fail('create_unknown', `We could not tell whether Daytona created the sandbox ${boxName}. It may bill until ${all.deleteAt}, when Daytona destroys it.\nNext step: cloudycloud ls`);
+          throw fail('create_unknown', `We could not tell whether Daytona created the sandbox ${boxName}. It may bill until ${all.deleteAt}, when Daytona destroys it.\nNext step: cloudycloud ls`, { provider: 'daytona', machineId: boxName });
         }
       }
 
@@ -559,21 +558,20 @@ export function createProvider(env = process.env, deps = {}) {
       throw fail('not_found', `the Daytona sandbox ${id} is ${rec.state}\nNext step: cloudycloud ls`, { exists: true });
     },
 
-    async list(labels = {}, { log } = {}) {
+    async list(labels = {}) {
       const filter = { ...labels, purpose: 'cloudy-cloud', install: installId(env) };
       const rows = [], seen = new Set();
       for (let cursor = ''; ;) {
         const page = await ctl('GET', `/sandbox?labels=${enc(JSON.stringify(filter))}&includeErroredDeleted=true&limit=200${cursor && `&cursor=${enc(cursor)}`}`); // a failed delete is hidden without it
         if (!Array.isArray(page?.items)) throw fail('transient', 'the Daytona list answer carried no items\nNext step: cloudycloud ls'); // not an empty list
         for (const rec of page.items) {
-          if (!ours(rec) || GONE.has(rec.state) || !Object.entries(labels).every(([k, v]) => rec.labels[k] === v)) continue;
+          if (!ours(rec) || rec.state === 'destroyed' || !Object.entries(labels).every(([k, v]) => rec.labels[k] === v)) continue;
           rows.push(rowOf(rec));
         }
         cursor = page.nextCursor;
         if (!cursor || seen.has(cursor) || !page.items.length) break;
         seen.add(cursor);
       }
-      await sweep(log);
       return rows;
     },
 
@@ -582,13 +580,13 @@ export function createProvider(env = process.env, deps = {}) {
       try { rec = await owned(id); } catch (e) { if (e.code === 'not_found' && !e.foreign) return; throw e; }
       // Daytona answers when the request is accepted, so the state is read until it is gone, before the Secrets go.
       // A refused DELETE (a rate limit, a 5xx, a state change in progress) is sent again: it is safe to repeat.
-      let refused, ask = true;
+      let refused, ask = rec.state !== 'destroying';
       for (const until = now() + 60_000; ; ) {
         if (ask) {
           try { await ctl('DELETE', `/sandbox/${enc(rec.id)}`); refused = undefined; ask = false; } catch (e) { refused = e; }
         }
         const state = await getSandbox(rec.id).then((r) => r.state, (e) => (e.code === 'not_found' ? 'destroyed' : undefined));
-        if (GONE.has(state)) break;
+        if (state === 'destroyed') break;
         if (now() >= until || ['no_key', 'forbidden'].includes(refused?.code)) throw fail(refused?.code ?? 'transient', `Daytona sandbox ${rec.id} is not confirmed deleted${refused ? ` (${refused.message.split('\n')[0]})` : ''}. It may bill until ${rec.autoDestroyAt ?? rec.labels.deleteAt}.\nNext step: cloudycloud ls`);
         await sleep(Math.min(refused?.retryAfterSeconds ?? 2, 30) * 1000);
       }

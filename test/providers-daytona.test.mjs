@@ -199,7 +199,7 @@ test('daytona: a lost create answer is recovered by our own name and marker, wit
 test('daytona: a create that is never found throws create_unknown and deletes its Secrets', async () => {
   const z = fakeDaytona(), p = mk(z, { settings: PROXY });
   z.fail.push({ match: /^POST \S+\/api\/sandbox$/, times: 1 });
-  await assert.rejects(create(p), (e) => e.code === 'create_unknown' && /may bill until 2026-12-27T11:00/.test(e.message) && classifyCreateFailure(e) === 'reconcile');
+  await assert.rejects(create(p), (e) => e.code === 'create_unknown' && e.machineId?.startsWith('cc-') && /may bill until 2026-12-27T11:00/.test(e.message) && classifyCreateFailure(e) === 'reconcile');
   assert.equal(z.secrets.size, 0);
   await assert.rejects(p.attachSecrets('box-9', {}), (e) => e.code === 'machine_not_ready');
 });
@@ -238,15 +238,15 @@ test('daytona: a failed second Secret or a failed create deletes what was made',
   }
 });
 
-test('daytona: only our expired Secrets are swept, and a refused Secret list leaves list working', async () => {
+test('daytona: only our expired Secrets are swept, and a refused Secret list leaves a create working', async () => {
   const z = fakeDaytona(), config = cfg(''), p = mk(z, { env: { CLOUDY_CLOUD_CONFIG: config } });
   const install = `cc-${installId({ CLOUDY_CLOUD_CONFIG: config }).slice(0, 8)}-`;
   const past = Math.floor(z.t / 1000) - 1, future = past + 3600;
   for (const [id, name] of [['old', `${install}0123456789ab-${past}-1`], ['live', `${install}0123456789ab-${future}-1`], ['theirs', `cc-ffffffff-0123456789ab-${past}-1`], ['manual', 'MY_KEY']]) z.secrets.set(id, { id, name });
-  await p.list();
+  await create(p);
   assert.deepEqual([...z.secrets.keys()].sort(), ['live', 'manual', 'theirs']);
   z.fail.push({ match: /secret\/paginated/, reply: () => z.nope(403, 'forbidden') });
-  assert.deepEqual(await p.list(), []);
+  await create(p);
 });
 
 test('daytona: a failed setup deletes the sandbox; an unconfirmed delete is cleanup_unconfirmed', async () => {
@@ -487,4 +487,21 @@ test('daytona: the command wrapper works in a real shell', { skip: spawnSync('sh
   await assert.rejects(s.commands.run(`sleep 300 & echo $! > ${JSON.stringify(pidFile)}; wait`, { timeoutMs: 1500 }), (e) => e.code === 'timeout');
   assert.ok(existsSync(pidFile));
   assert.notEqual(spawnSync('sh', ['-c', `s=$(ps -o stat= -p ${readFileSync(pidFile, 'utf8').trim()}); case "$s" in ''|Z*) exit 1;; esac`]).status, 0); // the grandchild is gone too
+});
+
+test('daytona: a sandbox still being destroyed is listed and not reported deleted', async () => {
+  const z = fakeDaytona(), p = mk(z);
+  const s = await create(p);
+  z.undeletable = true;
+  z.boxes.get(s.id).state = 'destroying';
+  await assert.rejects(p.delete(s.id), /not confirmed deleted/);
+  assert.deepEqual((await p.list()).map((r) => [r.id, r.status]), [[s.id, 'stopped']]);
+});
+
+test('daytona: list changes nothing, also with expired Secrets', async () => {
+  const z = fakeDaytona(), config = cfg(''), p = mk(z, { env: { CLOUDY_CLOUD_CONFIG: config } });
+  z.secrets.set('old', { id: 'old', name: `cc-${installId({ CLOUDY_CLOUD_CONFIG: config }).slice(0, 8)}-0123456789ab-1-1` });
+  await p.list();
+  assert.deepEqual(writes(z), []);
+  assert.equal(z.secrets.size, 1);
 });
