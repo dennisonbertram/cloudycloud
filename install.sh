@@ -460,6 +460,61 @@ setup_service() {
   node "$2/src/providers-cli.mjs" add "$1" || { bad "$1 is not connected, so setup cannot continue. Run $(rerun_cmd) --provider $1 again."; exit 1; }
 }
 
+# claude_saved NAME [DETAIL]: check_setup's line for the Claude credential cloud agents use. A token readable here is
+# tested with one tiny request, once per run. It updates the caller's fails and setupfix.
+CLAUDE_RESULT=""
+claude_saved() {
+  local token acct="" reason last who
+  token=$(eff CLAUDE_CODE_OAUTH_TOKEN)
+  if [ "$1" != CLAUDE_CODE_OAUTH_TOKEN ]; then ok "A Claude credential is saved" "${2:-}"; return; fi
+  # The saved account describes the saved token, not a different one exported in the shell.
+  [ "$token" != "$(get_saved CLAUDE_CODE_OAUTH_TOKEN)" ] || acct=$(get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT)
+  if [ -z "$token" ] || { [ "$provider" = instabox ] && is_proxied "$1"; }; then # agents get the stored secret
+    acct=$(get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT)
+    ok "A Claude credential is saved" "${acct:+account $acct}"
+    hint "Instabox keeps the value, so it cannot be tested from this computer."
+    # Job records name no account, so this says "last Claude job", never that it ran on the account above.
+    last=$(node --input-type=module -e '
+      const { createJobs } = await import(process.argv[1]);
+      const said = (j) => ({ usage_limit: "warn|at its usage limit", account_rejected: "warn|the account was rejected" })[j.reason] ?? (j.outcome === "done" ? "ok|finished" : "");
+      const j = createJobs().list().filter((j) => j.agent === "claude" && !j.profile && j.ended && said(j)).sort((a, b) => b.ended - a.ended)[0];
+      if (j) {
+        const min = Math.max(1, Math.floor((Date.now() - j.ended) / 60000)), [n, unit] = min < 60 ? [min, "minute"] : min < 1440 ? [Math.floor(min / 60), "hour"] : [Math.floor(min / 1440), "day"];
+        const [status, what] = said(j).split("|");
+        console.log(`${status}|Last Claude job, ${n} ${unit}${n === 1 ? "" : "s"} ago: ${what}`);
+      }' "file://$root/src/jobs.mjs" 2>/dev/null) || last=""
+    [ -z "$last" ] || "${last%%|*}" "${last#*|}"
+    return
+  fi
+  if ! command -v claude >/dev/null 2>&1; then
+    warn "A Claude credential is saved" "${acct:+account $acct}"
+    hint "It could not be checked: claude is not installed on this computer."
+    return
+  fi
+  if [ -z "$CLAUDE_RESULT" ]; then
+    [ "$UI" != 1 ] || spin_start "Checking the Claude token" # no line when piped: doctor --json reads these
+    CLAUDE_RESULT=$(claude_check "$token")
+    spin_stop
+  fi
+  [ -n "$acct" ] || acct=$(claude_account "$token")
+  who=${acct:+account $acct}; reason=${CLAUDE_RESULT#* }
+  case $CLAUDE_RESULT in
+    ok) ok "The Claude token works" "$who" ;;
+    limit*) warn "The Claude account is at its usage limit" "$who"
+      hint "$reason"
+      hint "Cloud agents cannot run on it until the limit resets." ;;
+    fail*) bad "Claude rejected the saved token" "$who"; fails=1
+      hint "$reason"
+      [ "$token" = "$(get_saved "$1")" ] || hint "The token comes from $1 in your shell. Unset it first."
+      if [ "$provider" = microsandbox ] || [ "$provider" = host ]; then
+        hint "Sign in with another account: run claude setup-token, then"
+        hint "replace $1 in $(cfg)."
+      else setupfix=1; hint "Run setup again and sign in with another account."; fi ;;
+    *) warn "A Claude credential is saved" "$who"
+      hint "It could not be checked: $reason" ;;
+  esac
+}
+
 # check_setup: setup --check-only. Runs every check without asking or changing anything, and ends with a verdict.
 # Exit status is 1 when something needs fixing; warnings (a check that could not run) do not fail it.
 check_setup_provider() {
@@ -568,7 +623,7 @@ check_setup_provider() {
     for n in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do [ -z "$cname" ] && [ -n "$(eff $n)" ] && cname=$n; done
     for n in OPENAI_API_KEY PARTICLE_API_KEY OPENROUTER_API_KEY; do [ -n "$(eff $n)" ] && any=1; done
     if agents_has claude; then
-      if [ -n "$cname" ]; then ok "A Claude credential is saved" "the value stays on this computer"
+      if [ -n "$cname" ]; then claude_saved "$cname" "the value stays on this computer"
       else bad "No Claude token is saved, so cloud agents cannot sign in"; fails=1
         hint "Add CLAUDE_CODE_OAUTH_TOKEN=<your Claude token> to $(cfg);"
         hint "it is put only into requests to api.anthropic.com."
@@ -584,7 +639,7 @@ check_setup_provider() {
     for n in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY; do [ -z "$cname" ] && [ -n "$(eff $n)" ] && cname=$n; done
     for n in OPENAI_API_KEY PARTICLE_API_KEY OPENROUTER_API_KEY; do [ -n "$(eff $n)" ] && any=1; done
     if agents_has claude; then
-      if [ -n "$cname" ]; then ok "A Claude credential is saved" "the value is written onto each sandbox"
+      if [ -n "$cname" ]; then claude_saved "$cname" "the value is written onto each sandbox"
       else bad "No Claude token is saved, so cloud agents cannot sign in"; fails=1
         hint "Add CLAUDE_CODE_OAUTH_TOKEN=<your Claude token> to $(cfg)."
       fi
@@ -643,7 +698,7 @@ check_setup_provider() {
     bad "$name is a plain value, not a proxy secret"; fails=1; setupfix=1
     hint "Instabox refuses to copy a real key to a machine."
     hint "Rerun setup to store it as a proxy secret."
-  else ok "A Claude credential is saved"; fi
+  else claude_saved "$name"; fi
   fi
   step 4 "GitHub token, secrets and coordinators"
   if [ "$provider" = microsandbox ] || [ "$provider" = host ]; then

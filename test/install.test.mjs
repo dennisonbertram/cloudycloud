@@ -222,6 +222,101 @@ echo ok
 }
 const withPath = (dir, more = {}) => ({ PATH: `${dir}:${process.env.PATH}`, ...more });
 
+// check-only on boat: every credential is a local value, so the saved Claude token can be tested.
+function doctorRig({ claude = claudeStub(), saved = `CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\n`, provider = 'boat' } = {}) {
+  const cfg = join(tmp(), 'env'), home = tmp();
+  const text = `CLOUDY_CLOUD_PROVIDER=${provider}\nBOAT_API_KEY=b_x\nCLOUDY_CLOUD_BOAT_TOKEN_ON_BOX=yes\nGH_TOKEN=ghp_x\n${saved}`;
+  writeFileSync(cfg, text, { mode: 0o600 });
+  const path = stubDir(['git', 'npm', 'npx', 'curl', 'node'], { curl: '#!/bin/sh\ncat >/dev/null\nprintf 200\n', node: `#!/bin/sh\nexec "${process.execPath}" "$@"\n` });
+  const env = { PATH: `${claude}:${path}:/usr/bin:/bin`, HOME: home, CLOUDY_CLOUD_CONFIG: cfg };
+  const run = (cmd = [script, '--check-only']) => {
+    const r = spawnSync(cmd[0] === script ? '/bin/bash' : '/bin/sh', cmd, { encoding: 'utf8', env, input: '', timeout: 30000 });
+    assert.ok(!`${r.stdout}${r.stderr}`.includes(TOKEN), 'the token is never printed');
+    assert.equal(readFileSync(cfg, 'utf8'), text, 'doctor changes nothing');
+    return r;
+  };
+  return { run, home, claude, path, env };
+}
+
+test('check-only says the saved Claude token works and names the account', () => {
+  const g = doctorRig();
+  const r = g.run();
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /The Claude token works {2}account me@example\.com/);
+  const argv = readFileSync(join(g.claude, 'argv'), 'utf8');
+  assert.equal(argv.match(/^-p /gm).length, 1);
+  assert.ok(!argv.includes(TOKEN));
+  const saved = doctorRig({ saved: `CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}\nCLOUDY_CLOUD_TOKEN_ACCOUNT=saved@example.com\n` });
+  assert.match(saved.run().stdout, /account saved@example\.com/);
+});
+
+test('check-only warns, and passes, when the Claude account is at its usage limit or cannot be checked', () => {
+  const full = doctorRig({ claude: claudeStub({ fail: "You've hit your weekly limit · resets 12am (UTC)\n" }) }).run();
+  assert.equal(full.status, 0, full.stdout);
+  assert.match(full.stdout, /usage limit {2}account me@example\.com[\s\S]*resets 12am[\s\S]*cannot run on it until the limit resets/);
+  const net = doctorRig({ claude: claudeStub({ fail: 'getaddrinfo ENOTFOUND api.anthropic.com\n' }) }).run();
+  assert.equal(net.status, 0, net.stdout);
+  assert.match(net.stdout, /A Claude credential is saved[\s\S]*could not be checked: getaddrinfo ENOTFOUND/);
+  assert.doesNotMatch(net.stdout, /token works/);
+});
+
+test('check-only fails when Claude rejects the saved token, and says what to do', () => {
+  const r = doctorRig({ claude: claudeStub({ fail: '401 invalid authentication credentials\n' }) }).run();
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /Claude rejected the saved token[\s\S]*401 invalid[\s\S]*sign in with another account/);
+  assert.match(r.stdout, /Check failed.*cloudycloud setup --provider boat/);
+});
+
+// A token stored as an Instabox secret, with these job records; each is [age in minutes, outcome, reason, profile].
+function proxyRig(...records) {
+  const claude = claudeStub();
+  const g = doctorRig({ claude, provider: 'instabox', saved: 'INSTABOX_API_KEY=ibk_x\nCLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\nCLOUDY_CLOUD_TOKEN_ACCOUNT=me@example.com\n' });
+  const jobs = join(g.home, '.config/cloudy-cloud/jobs');
+  mkdirSync(jobs, { recursive: true });
+  records.forEach(([age, outcome, reason = null, profile = null], i) => {
+    const id = `0000000${i}`, at = Date.now() - age * 60_000;
+    writeFileSync(join(jobs, `${id}.json`), JSON.stringify({ version: 1, id, repo: null, branch: `cloudy-cloud/x-${id}`, base_sha: null, pushed_sha: null, provider: null, agent: 'claude', profile, model: null, size: null, machine: 'linux', created: at, started: null, ended: at, start_ms: null, outcome, reason, check: null, placements: [], usd_per_hour: null, deleted: null, prior_s: 0, prior_usd: 0, machine_s: null, machine_usd: null, model_usd: 0, owner: null, pid: 1, claim: null }));
+  });
+  const out = g.run().stdout;
+  assert.match(out, /A Claude credential is saved {2}account me@example\.com\n.*cannot be tested from this computer/);
+  assert.doesNotMatch(out, /token works/);
+  assert.ok(!existsSync(join(claude, 'seen')), 'no request was made');
+  return out;
+}
+
+test('check-only cannot test a proxy-secret token and warns when the last Claude job hit a usage limit', () => {
+  const out = proxyRig([2 * 60 + 5, 'failed', 'usage_limit'], [300, 'done'], [1, 'stopped', 'cancelled']); // a cancelled job says nothing about the account
+  assert.match(out, /(!|warn) +Last Claude job, 2 hours ago: at its usage limit/);
+});
+
+test('check-only warns, without failing, when the last Claude job was rejected', () => {
+  const out = proxyRig([3 * 1440, 'failed', 'account_rejected']);
+  assert.match(out, /(!|warn) +Last Claude job, 3 days ago: the account was rejected/);
+  assert.doesNotMatch(out, /Claude rejected|\[x\].*Claude/);
+});
+
+test('check-only shows a finished last Claude job and ignores a newer profile job', () => {
+  const out = proxyRig([10, 'done'], [1, 'failed', 'usage_limit', 'kimi']);
+  assert.match(out, /(\[ok\]|ok) +Last Claude job, 10 minutes ago: finished/);
+  assert.doesNotMatch(out, /usage limit/);
+});
+
+test('check-only leaves out the last job line without a usable record', () => {
+  assert.doesNotMatch(proxyRig(), /last Claude job/i);
+  assert.doesNotMatch(proxyRig([1, 'failed', 'usage_limit', 'kimi']), /last Claude job/i);
+});
+
+test('doctor --json carries the Claude account and result', () => {
+  const launcher = resolve('bin/cloudy-cloud');
+  const good = JSON.parse(doctorRig().run([launcher, 'doctor', '--json']).stdout);
+  const line = good.checks.find((c) => c.message === 'The Claude token works');
+  assert.deepEqual(line, { status: 'ok', message: 'The Claude token works', detail: 'account me@example.com' });
+  const bad = JSON.parse(doctorRig({ claude: claudeStub({ fail: '401 invalid authentication credentials\n' }) }).run([launcher, 'doctor', '--json']).stdout);
+  assert.equal(bad.ok, false);
+  assert.equal(bad.checks.find((c) => c.message === 'Claude rejected the saved token').status, 'fail');
+  assert.match(bad.next_step, /cloudycloud setup/);
+});
+
 test('claude_check tests the token itself, not an API key exported in the shell', () => {
   const d = tmp();
   writeFileSync(join(d, 'claude'), '#!/bin/sh\n[ -z "$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$ANTHROPIC_BASE_URL" ] && exit 0\necho "401 wrong credential"; exit 1\n');
