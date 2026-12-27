@@ -152,7 +152,7 @@ npm install -g cloudycloud</code></pre>
 <p>An agent with nothing to do is stopped after 60 minutes and its machine is deleted. A message to it then returns <code>Agent &lt;id&gt; is not open. It may have been stopped, been idle for 60 minutes, or never existed.</code> A single task is also stopped after 29 minutes. Start a new subagent from the branch the old one pushed.</p>
 
 <h3 id="session-limit">"This session has already started N agents"</h3>
-<p>One session may start 200 agents by default. Stop idle agents or raise <code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code>.</p>
+<p>A session asks before it starts more than 200 agents. Tell your agent how many it may start in total, and it continues. If you set <code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code>, raise it and start a new session. Stopping agents does not lower the count.</p>
 
 <h3 id="leftover-machines">Leftover machines</h3>
 <p>When a session ends, a separate cleanup process deletes that session's machines, even after a hard kill. It deletes only machines labelled with that session's id, so it never touches coordinators. Instabox also deletes every machine at its delete deadline (6 hours by default for workers, 24 at most). To check by hand:</p>

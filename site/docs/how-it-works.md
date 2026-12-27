@@ -65,7 +65,7 @@ You can start many subagents at once. Cloudy Cloud applies provider-specific sta
 - If Instabox answers `rate_limited`, the start is retried after the delay Instabox gives, up to 5 tries.
 - If your plan's machine limit is full (`quota_exceeded`), the subagent stays queued, retries every 60 seconds for up to 30 minutes, and then fails with Instabox's message.
 - At most 24 Instabox command and file requests run at once (`CLOUDY_CLOUD_MAX_INSTABOX_CALLS`). Working subagents share them in turn.
-- One session can start at most 200 agents (`CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`).
+- A session asks you before it starts more than 200 agents. Set `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` for a fixed limit instead.
 
 Your plan's machine limit still caps how many run at the same time. The rest wait in the queue.
 

@@ -12,6 +12,7 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 - **Rent whole servers.** `cloudycloud servers rent` orders a bare-metal server from Vultr, phoenixNAP, Scaleway, OVHcloud or Gcore, sets it up to run many agents, each in its own microVM, and gives it back at the end of its last paid hour. It shows the price and asks first.
 - Coding agents can rent servers only up to the amount you set with `cloudycloud servers limit`. It starts at zero.
 - `cloudycloud providers` now shows where your keys go, what would stop each provider, and what else you can add. `cloudycloud providers test NAME` tests one again.
+- A session no longer stops for good at 200 agents. Your agent asks how many it may start in total, and continues with that number.
 - On Boat, a cancelled start now deletes the sandbox it began.
 
 ## 0.11.0 — 2026-12-26

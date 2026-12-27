@@ -152,7 +152,7 @@ Keep coordinators on Claude Code, because merging and judging results needs a st
 | Idle agent | Stopped after 60 minutes with nothing to do |
 | One task | Stopped after 29 minutes |
 | Nesting depth | `CLOUDY_CLOUD_MAX_DEPTH`, default 3 |
-| Agents per session | `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`, default 200 |
+| Agents per session | Asks before 200. `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` sets a fixed limit |
 | Start rate | `CLOUDY_CLOUD_STARTS_PER_MIN`, default 25 a minute. Extra agents show as `queued`. |
 | Instabox calls at once | `CLOUDY_CLOUD_MAX_INSTABOX_CALLS`, default 24 |
 

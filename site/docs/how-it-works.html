@@ -134,7 +134,7 @@
 <li>If Instabox answers <code>rate_limited</code>, the start is retried after the delay Instabox gives, up to 5 tries.</li>
 <li>If your plan's machine limit is full (<code>quota_exceeded</code>), the subagent stays queued, retries every 60 seconds for up to 30 minutes, and then fails with Instabox's message.</li>
 <li>At most 24 Instabox command and file requests run at once (<code>CLOUDY_CLOUD_MAX_INSTABOX_CALLS</code>). Working subagents share them in turn.</li>
-<li>One session can start at most 200 agents (<code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code>).</li>
+<li>A session asks you before it starts more than 200 agents. Set <code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code> for a fixed limit instead.</li>
 </ul>
 <p>Your plan's machine limit still caps how many run at the same time. The rest wait in the queue.</p>
 
