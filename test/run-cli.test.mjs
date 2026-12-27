@@ -517,10 +517,8 @@ test('run --files-in and --files-out copy files both ways, and a failed copy kee
   assert.deepEqual(result.files.out.skipped.map((x) => x.path), ['.git', 'link']);
   assert.equal(await readFile(join(f.home, 'out', 'brief.txt'), 'utf8'), 'read me');
 
-  // The parent of the folder is a file, so the copy cannot be written; the start does not see that.
-  await writeFile(join(f.home, 'file'), '');
   const session = `${f.session}-files-bad`;
-  const bad = await start(session, join(f.home, 'file', 'out'), 'FILES make a page');
+  const bad = await start(session, join(f.home, 'out2'), 'FILESLINK break it');
   assert.equal(bad.code, 1, `stdout=${bad.stdout} stderr=${bad.stderr}`);
   const failed = JSON.parse(bad.stdout.trim());
   assert.equal(failed.preserve_worker, true);

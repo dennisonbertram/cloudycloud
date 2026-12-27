@@ -25,6 +25,7 @@ reply() {
 commit() { git add -A; git -c user.name=x -c user.email=x@x commit -qm "$1"; }
 case "$p" in
   OWN-*) n=\${p#OWN-}; echo "$n" > "own-$n.txt"; commit "own $n"; git push -q origin HEAD; reply "own $n" ;;
+  FILESLINK*) mv ../files-out ../moved; ln -s /etc ../files-out; reply "linked" ;; # a folder that cannot be copied back
   FILES*) # copies what it was given, and adds a page, a link, a repo and a big file
     o=../files-out; cp -R ../files-in/. $o/ 2>/dev/null; mkdir -p $o/site $o/.git; echo '<h1>hi</h1>' > $o/site/page.html; chmod +x $o/site/page.html
     echo evil > $o/.git/config; ln -s /etc/passwd $o/link; head -c 9000000 /dev/zero > $o/big.bin; reply "files" ;;
