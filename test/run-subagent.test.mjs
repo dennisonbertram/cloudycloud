@@ -3997,3 +3997,13 @@ test('a used-up Claude account is reported as usage_limit, also when the limit i
   assert.match(r, /resets 10pm \(UTC\)/);
   assert.match(r, /Next step: Do not retry on this account/);
 });
+
+test('a rate limit on a Boat account never tells the user to run Instabox commands', async () => {
+  const provider = { ...createFakeProvider(), name: 'boat', plan: async () => ({ tier: 'box_20', specs: [], startsPerMinute: 10, maxRunning: 5, maxMachines: 5 }) };
+  const queue = startQueue({}, provider, () => [].values(), { sleep: async () => {} });
+  await queue.learnPlan();
+  const { start, wait } = await setup({ provider, queue, createSandbox: async () => { throw Object.assign(new Error('slow down'), { code: 'rate_limited' }); } });
+  const r = await wait([await start()]);
+  assert.match(r, /Upgrade your Boat plan/);
+  assert.doesNotMatch(r, /instabox/i);
+});

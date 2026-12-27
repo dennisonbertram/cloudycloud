@@ -2077,3 +2077,9 @@ test('a gh sign-in without the workflow scope is stored with a warning that says
     assert.equal(/gh auth refresh -h github\.com -s workflow/.test(r.stdout + r.stderr), warned, scopes);
   }
 });
+
+test('the unknown --provider message names every accepted provider', () => {
+  const r = spawnSync('/bin/bash', [resolve('install.sh'), '--provider', 'nope'], { env: { PATH: process.env.PATH, HOME: tmp(), NO_COLOR: '1' }, encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /use --provider instabox, self-hosted, microsandbox, host, boat or e2b/);
+});

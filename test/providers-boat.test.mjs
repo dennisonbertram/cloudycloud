@@ -725,3 +725,15 @@ test('boat: a create that never reached the API moves on; a timeout, a reset or 
     assert.equal(e.code, how === 'next' ? 'provider_unreachable' : 'transient');
   }
 });
+
+test('boat: a cancelled create deletes the sandbox it started, and one cancelled before it starts makes none', async () => {
+  const before = fakeBoat();
+  await assert.rejects(create(mk(before), { signal: AbortSignal.abort() }), { name: 'AbortError' });
+  assert.equal(before.log.length, 0);
+
+  const z = fakeBoat();
+  const ac = new AbortController();
+  z.exec = (cmd) => { if (cmd.startsWith('install -m 600')) ac.abort(); return { code: 0, out: '', err: '' }; };
+  await assert.rejects(create(mk(z), { signal: ac.signal }), { name: 'AbortError' });
+  assert.ok(z.log.some((l) => l.method === 'DELETE' && l.path === '/sandboxes/bx_fake001'), 'the sandbox was deleted');
+});
