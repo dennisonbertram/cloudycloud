@@ -278,6 +278,17 @@ test('list: used slots, servers from elsewhere, a provider that fails, and one t
   assert.deepEqual((await s.list()).servers, []);
 });
 
+test('a return is not confirmed with the key of another account, and a server that is not ours is left alone', async () => {
+  const w = world(), s = w.make(yes); await s.rent(ask);
+  const id = w.records()[0].id, mine = w.servers.get(id);
+  w.servers.set(id, { ...mine, marker: 'cc-ffffffff-00000001' });
+  assert.match(guided(await thrown(s.release(w.records()[0].name))).message, /was left alone/); assert.equal(w.servers.size, 1);
+  w.servers.clear(); w.driver.check = async () => ({ account: 'Bob' });
+  assert.match(guided(await thrown(s.release(w.records()[0].name))).message, /account "Bob".*rented with "Ada"/); assert.equal(w.records().length, 1);
+  w.driver.check = async () => ({ account: 'Ada' });
+  await s.release(w.records()[0].name); assert.deepEqual(w.records(), []);
+});
+
 test('a sandbox on a rented server ends before the return, and none starts shortly before it', () => {
   const w = world();
   updateServers(w.env, (s) => { s.servers.push({ name: 'a', state: 'ready', returnAt: new Date(START + HOUR).toISOString() }); });

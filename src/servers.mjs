@@ -18,7 +18,7 @@ import { knows, makeKey, sshRun } from './tunnel.mjs';
 
 const MIN = 60_000, HOUR = 60 * MIN, MONTH = 30 * 24 * HOUR;
 const EARLY_MS = 10 * MIN; // given back inside the last paid hour, not just after it
-const FIND_MS = 2 * MIN, BOOT_MS = 60 * MIN, SSH_MS = 10 * MIN, SETUP_MS = 25 * MIN, WIPE_MS = 2 * MIN, GONE_MS = 10 * MIN;
+const FIND_MS = 2 * MIN, BOOT_MS = 90 * MIN, SSH_MS = 10 * MIN, SETUP_MS = 25 * MIN, WIPE_MS = 2 * MIN, GONE_MS = 10 * MIN;
 const { version: VERSION } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 const fail = (message, next, extra) => Object.assign(new Error(next ? `${message}\nNext step: ${next}` : message), { local: true }, extra);
@@ -187,7 +187,7 @@ export function createServers(env = process.env, deps = {}) {
         if (now?.state === 'failed') throw fail(`${s.provider} could not start ${name}. It may bill.`, `cloudycloud servers release ${name}`);
         return now?.state === 'running' && now.address ? now : undefined;
       });
-      if (!up) throw fail(`${name} did not start within an hour. It bills.`, `cloudycloud servers release ${name}`);
+      if (!up) throw fail(`${name} did not start within 90 minutes. It bills.`, `cloudycloud servers release ${name}`);
       s = patch(name, { address: up.address }, alive);
       d.out(`  server is up       ${since(t)}`);
 
@@ -253,6 +253,12 @@ export function createServers(env = process.env, deps = {}) {
   const forget = (name) => { updateServers(env, (st) => { dropHost({ env }, name); st.servers = st.servers.filter((s) => s.name !== name); }); rmSync(dirOf(name), { recursive: true, force: true }); };
   async function lastOneOut() { if (!readServers(env).servers.length) await d.removeTimer(env); }
 
+  // To the key of another account every server of this one looks gone.
+  async function otherAccount(driver, s) {
+    const { account } = s.account ? await driver.check() : {};
+    return s.account && account !== s.account ? `The saved key is for the account "${account}", but the server was rented with "${s.account}".` : undefined;
+  }
+
   // Resolves true once the provider confirms that nothing bills. The record stays until then. false: the order was never found.
   async function giveBack(name, { gone = false } = {}) {
     let s = updateServers(env, (st) => {
@@ -282,9 +288,16 @@ export function createServers(env = process.env, deps = {}) {
     const done = await until(GONE_MS, 10_000, async () => {
       try {
         problem = undefined;
+        const now = await driver.get(s.id);
+        if (now && now.marker !== s.marker) { problem = `The server with its id at ${s.provider} does not carry the name that Cloudy Cloud gave it, so it was left alone.`; return undefined; }
         await driver.release(s.id);
         const server = await driver.get(s.id), left = await driver.leftovers({ id: s.id, marker: s.marker });
-        if (!server && !left.length) return true;
+        if (!server && !left.length) {
+          const other = await otherAccount(driver, s);
+          if (!other) return true;
+          problem = other;
+          return undefined;
+        }
         problem = server ? `${s.provider} accepted the return but still lists the server.` : `The server is gone, but ${left.map((x) => `${x.kind} ${x.id}`).join(' and ')} may still bill.`;
       } catch (e) { if (e.name === 'AbortError') throw e; problem = e.message.split('\n')[0]; }
       return undefined;
@@ -407,7 +420,7 @@ export function createServers(env = process.env, deps = {}) {
       let state = s.state;
       if (s.id && s.state === 'ready' && a && !a.error && !a.rows.some((r) => r.marker === s.marker)) {
         // An address or a disk can bill after the server itself is gone. Then the timer keeps trying to return the rest.
-        const bills = await driverOf(s.provider).then(async (x) => await x.get(s.id) ? 'ready' : (await x.leftovers({ id: s.id, marker: s.marker })).length ? 'returning' : undefined).catch(() => 'ready');
+        const bills = await driverOf(s.provider).then(async (x) => await x.get(s.id) ? 'ready' : (await x.leftovers({ id: s.id, marker: s.marker })).length ? 'returning' : await otherAccount(x, s) ? 'ready' : undefined).catch(() => 'ready');
         if (bills === 'returning') patch(s.name, { state: 'returning' }, ['ready']);
         else if (!bills) forget(s.name);
         state = bills ?? 'gone';
