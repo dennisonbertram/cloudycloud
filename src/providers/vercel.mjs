@@ -26,11 +26,12 @@ const MAX_COMMAND_MS = 18_000_000;
 const CALL_MS = 60_000;
 const SLOW_MS = 300_000; // one exit-code long poll, or one upload
 const READY_MS = 60_000;
+const MAX_PAGES = 1000;
 const LABEL_TAGS = 4; // Vercel allows five tags of 256 characters; `cc` is one
 const REF = /\$\{([A-Z][A-Z0-9_]*)\}/g;
 const SECRETISH = /(_API_KEY|_TOKEN|_SECRET|_PASSWORD)$/;
 const NAME = /^[A-Za-z0-9_-]{1,128}$/;
-const FINAL = ['not_found', 'no_key', 'invalid_request', 'quota_exceeded', 'concurrency_limit'];
+const FINAL = ['not_found', 'no_key', 'invalid_request', 'quota_exceeded', 'concurrency_limit', 'timeout'];
 const placeholder = (name) => `cloudy-cloud-placeholder-${name}`;
 const fail = (code, message, extra) => Object.assign(new Error(message), { code }, extra);
 const aborted = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
@@ -79,10 +80,20 @@ export function createProvider(env = process.env, deps = {}) {
   const now = deps.now ?? (() => Date.now());
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const limiter = deps.limiter ?? createLimiter(8);
+  const quietMs = deps.quietMs ?? 15_000; // how long a log may stay silent after its command ended
   const createdIds = new Set();
   const sensitive = new Set(Object.entries(env).filter(([k, v]) => SECRETISH.test(k) && v).map(([, v]) => v));
   const scrub = (s) => [...sensitive].reduce((t, v) => (typeof v === 'string' && v.length >= 8 ? t.split(v).join('<redacted>') : t), String(s))
     .replace(/vcp_[A-Za-z0-9]+/g, '<redacted>');
+
+  // A sleep that a cancel ends.
+  const pause = async (ms, signal) => {
+    if (signal?.aborted) throw aborted();
+    if (!signal) return sleep(ms);
+    let stop;
+    try { await Promise.race([sleep(ms), new Promise((_, no) => { stop = () => no(aborted()); signal.addEventListener('abort', stop, { once: true }); })]); }
+    finally { signal.removeEventListener('abort', stop); }
+  };
 
   const token = () => {
     if (!env[KEY_NAME]) throw fail('no_key', api.text.noKeyFix, { local: true });
@@ -109,7 +120,7 @@ export function createProvider(env = process.env, deps = {}) {
       return make('quota_exceeded', `Vercel did not start a sandbox (HTTP 402): the included usage is used up, the project is paused, or a payment method is missing. Nothing new was started.\nTell the user: check Usage and Billing for your team at https://vercel.com/dashboard\nNext step: cloudycloud providers test vercel`);
     if (status === 429) {
       if (/concurren/i.test(`${e.code} ${e.message}`)) return make('concurrency_limit', 'Vercel is running as many sandboxes as your plan allows. Nothing new was started.\nNext step: cloudycloud ls');
-      return make('rate_limited', 'Vercel rate-limited the request.\nNext step: wait a minute, then run the command again.', { retryAfterSeconds: Math.max(1, Math.ceil(Number(retryAfter) || 1)) });
+      return make('rate_limited', 'Vercel rate-limited the request.\nNext step: wait a minute, then run the command again.', Number(retryAfter) > 0 ? { retryAfterSeconds: Math.ceil(Number(retryAfter)) } : undefined);
     }
     if (status === 404 || status === 410 || (status === 422 && ['sandbox_stopping', 'sandbox_snapshotting'].includes(e.code)))
       return make('not_found', `Vercel: the sandbox or file is gone (${msg}).\nNext step: cloudycloud ls`);
@@ -119,14 +130,16 @@ export function createProvider(env = process.env, deps = {}) {
 
   // One API call. A 429 did nothing, so it is sent once more; a read is also repeated after a lost or 5xx answer.
   // Nothing else is sent twice: a repeated POST could create a second sandbox or run a command again.
-  const call = async (method, path, { query = {}, json, body, headers = {}, signal, timeoutMs = CALL_MS, read = method === 'GET', as = 'json', slot = true } = {}) => {
+  // `detach`: a cancel stops the next attempt but not a request on its way, whose answer says what was made.
+  const call = async (method, path, { query = {}, json, body, headers = {}, signal, timeoutMs = CALL_MS, read = method === 'GET', as = 'json', slot = true, detach = false } = {}) => {
     const auth = `Bearer ${token()}`;
     const url = new URL(path, API);
     for (const [k, v] of Object.entries({ ...query, ...(env[TEAM] && { teamId: env[TEAM] }) })) url.searchParams.set(k, v);
     for (let n = 0; ; n++) {
+      if (signal?.aborted) throw aborted();
       let err;
       try {
-        const signals = [signal, timeoutMs && AbortSignal.timeout(timeoutMs)].filter(Boolean);
+        const signals = [!detach && signal, timeoutMs && AbortSignal.timeout(timeoutMs)].filter(Boolean);
         const send = () => fetchFn(url.href, {
           method, redirect: 'error',
           headers: { Authorization: auth, ...(json && { 'Content-Type': 'application/json' }), ...headers },
@@ -142,23 +155,37 @@ export function createProvider(env = process.env, deps = {}) {
         }
         err = httpError(res.status, await res.json().catch(() => ({})), res.headers.get('retry-after'));
       } catch (e) {
-        if (signal?.aborted) throw aborted();
+        if (!detach && signal?.aborted) throw aborted();
         err = fail('transient', `Vercel could not be reached or its answer could not be read (${scrub(e?.message ?? e).replaceAll('\n', ' ')}).\nNext step: run the command again.`, neverReached(e) ? { unsent: e } : undefined);
       }
-      if (n === 0 && err.status === 429 && err.retryAfterSeconds <= 20) { await sleep(err.retryAfterSeconds * 1000); continue; }
+      if (n === 0 && err.code === 'rate_limited' && !(err.retryAfterSeconds > 20)) { await pause((err.retryAfterSeconds ?? 1) * 1000, signal); continue; }
       if (n === 0 && read && err.code === 'transient') continue;
       throw err;
     }
   };
 
   const named = (id) => {
-    if (!NAME.test(String(id))) throw fail('not_found', `${scrub(id)} is not a Vercel sandbox name.\nNext step: cloudycloud ls`);
+    if (!NAME.test(String(id))) throw fail('not_found', `${scrub(id)} is not a Vercel sandbox name.\nNext step: cloudycloud ls`, { status: 404 });
     return `/v2/sandboxes/${id}`;
+  };
+  // One page of the project's sandboxes. A 404 here is about the project or team, never about a sandbox.
+  const listPage = async (query, signal) => {
+    const data = await call('GET', '/v2/sandboxes', { query: { project: project(), tags: `cc:${installId(env)}`, ...query }, signal }).catch((e) => {
+      if (e.status !== 404) throw e;
+      throw fail('no_key', `Vercel finds no project ${env[PROJECT]} for this token (HTTP 404). Check ${PROJECT}; for a team or account token, also set ${TEAM}.\nNext step: cloudycloud providers add vercel`);
+    });
+    if (!Array.isArray(data?.sandboxes)) throw fail('transient', 'Vercel\'s list answer had no sandboxes.\nNext step: cloudycloud ls');
+    return data;
   };
   // Ownership gate for every destructive or privileged call. `foreign` tells delete it exists but is not ours.
   const owned = async (id, signal) => {
-    const got = await call('GET', named(id), { query: { projectId: project() }, signal });
-    if (!ours(got?.sandbox?.tags, id)) throw fail('not_found', `No cloudy-cloud Vercel sandbox ${id} owned by this installation.\nNext step: cloudycloud ls`, { foreign: true });
+    const got = await call('GET', named(id), { query: { projectId: project() }, signal }).catch(async (e) => {
+      // A wrong project or team also answers 404. The sandbox is gone only if the project itself can be read.
+      if (e.status === 404) await listPage({ limit: '1' }, signal);
+      throw e;
+    });
+    if (!got?.sandbox) throw fail('transient', 'Vercel\'s answer had no sandbox.\nNext step: run the command again.');
+    if (!ours(got.sandbox.tags, id)) throw fail('not_found', `No cloudy-cloud Vercel sandbox ${id} owned by this installation.\nNext step: cloudycloud ls`, { foreign: true });
     return got;
   };
 
@@ -169,13 +196,13 @@ export function createProvider(env = process.env, deps = {}) {
 
     const run = async (cmd, { cwd, timeoutMs, signal, onStdout, onStderr } = {}) => {
       if (signal?.aborted) throw aborted();
-      const secs = timeoutMs > 0 ? Math.ceil(timeoutMs / 1000) : 0;
+      const secs = timeoutMs > 0 ? Math.min(Math.ceil(timeoutMs / 1000), MAX_COMMAND_MS / 1000 - 10) : 0; // Vercel's own limit comes 10 s later
       const started = now();
       let command;
       try {
         // Always under `timeout` (0 means none): it passes a cancel signal on to the whole process group.
         // No abort signal here: without the command id in the answer there is nothing to stop.
-        ({ command } = await call('POST', `${base}/cmd`, { json: { command: 'timeout', args: ['-k', '5', String(secs), 'bash', '-c', cmd], cwd: cwd || home, ...(secs && { timeout: Math.min((secs + 10) * 1000, MAX_COMMAND_MS) }) } }));
+        ({ command } = await call('POST', `${base}/cmd`, { json: { command: 'timeout', args: ['-k', '5', String(secs), 'bash', '-c', cmd], cwd: cwd || home, ...(secs && { timeout: (secs + 10) * 1000 }) } }));
         if (!command?.id) throw fail('transient', 'Vercel returned no command id.');
       } catch (e) {
         if (e.code !== 'transient') throw e;
@@ -187,14 +214,15 @@ export function createProvider(env = process.env, deps = {}) {
       const emit = { stdout: onStdout, stderr: onStderr };
 
       // One read of the log. It replays from the start, so what was already delivered is skipped by length.
-      // No time limit: a quiet stream that fetch gives up on is simply read again.
-      const readLog = async () => {
+      // No time limit: Vercel closes a connection that is silent for 340 s, and it is simply read again.
+      const readLog = async (until, heard) => {
         const skip = { stdout: out.stdout.length, stderr: out.stderr.length };
-        const res = await call('GET', `${at}/logs`, { signal, timeoutMs: 0, read: false, as: 'response', slot: false });
+        const res = await call('GET', `${at}/logs`, { signal: until, timeoutMs: 0, read: false, as: 'response', slot: false });
         const line = (text) => {
           if (!text.trim()) return;
           const { stream, data } = JSON.parse(text); // a half line throws, and the log is read again
-          if (stream === 'error') throw fail('not_found', `Vercel closed the sandbox during the command (${scrub(data?.code ?? 'unknown')}).\nNext step: cloudycloud ls`);
+          // A closed stream does not prove that the sandbox is gone. The next request says so, with a 404 or 410.
+          if (stream === 'error') throw fail('transient', `Vercel closed the log stream (${scrub(data?.code ?? 'unknown')}).`);
           if (!(stream in skip)) return;
           const fresh = data.slice(skip[stream]);
           skip[stream] = Math.max(0, skip[stream] - data.length);
@@ -205,6 +233,7 @@ export function createProvider(env = process.env, deps = {}) {
         const utf8 = new TextDecoder();
         let buffered = '';
         for await (const chunk of res.body) {
+          heard();
           const lines = (buffered + utf8.decode(chunk, { stream: true })).split('\n');
           buffered = lines.pop();
           lines.forEach(line);
@@ -212,36 +241,64 @@ export function createProvider(env = process.env, deps = {}) {
         line(buffered);
       };
       // Reads are repeated until five in a row fail quickly.
-      const persist = async (fn) => {
+      const persist = async (fn, until = signal) => {
         for (let quick = 0; ;) {
           const t = now();
           try { return await fn(); } catch (e) {
-            if (signal?.aborted) throw aborted();
+            if (until?.aborted) throw aborted();
             quick = now() - t < 30_000 ? quick + 1 : 0;
-            if (FINAL.includes(e.code) || quick >= 5) {
-              throw fail(e.code && typeof e.code === 'string' ? e.code : 'transient', `The command's result could not be read; it may still be running. ${scrub(e.message)}`, output());
-            }
-            await sleep(quick * 1000);
+            if (FINAL.includes(e.code) || quick >= 5) throw fail(typeof e.code === 'string' ? e.code : 'transient', scrub(e.message));
+            await pause(Math.max(quick * 5, e.retryAfterSeconds ?? 0) * 1000, until);
           }
         }
       };
-      let exitCode;
+      // Follows the log to its end. A background process can hold the log open after the command ended:
+      // from then on, a log that is silent for quietMs counts as read.
+      const halt = new AbortController();
+      let over = false;
+      const follow = async () => {
+        const stop = new AbortController();
+        const until = AbortSignal.any([signal, halt.signal, stop.signal].filter(Boolean));
+        let reading = false, silent = false;
+        const timer = setInterval(() => { if (over && reading && silent) stop.abort(); silent = over; }, quietMs);
+        try {
+          await persist(async () => {
+            reading = true; silent = false;
+            try { await readLog(until, () => { silent = false; }); } finally { reading = false; }
+          }, until);
+        } catch (e) { if (!stop.signal.aborted) throw e; } finally { clearInterval(timer); }
+      };
+      let exitCode, logEnd;
       try {
-        await persist(readLog);
-        const waited = now();
-        exitCode = await persist(async () => {
-          const got = await call('GET', at, { query: { wait: 'true' }, signal, timeoutMs: SLOW_MS, read: false, slot: false });
-          if (typeof got?.command?.exitCode !== 'number') throw fail('transient', 'Vercel returned no exit code.');
-          return got.command.exitCode;
-        });
-        // The stream ended well before the command did: fetch what came after.
-        if (now() - waited > 2000) await persist(readLog);
+        const live = follow().then(() => { logEnd = now(); }, () => {}); // a log that cannot be read is tried again below
+        const limit = secs ? started + (secs + 60) * 1000 : Infinity;
+        try {
+          exitCode = await persist(async () => {
+            const left = limit - now();
+            if (left <= 0) throw fail('timeout', `timed out after ${secs} s; Vercel did not report the end of the command`);
+            const got = await call('GET', at, { query: { wait: 'true' }, signal, timeoutMs: Math.min(SLOW_MS, left), read: false, slot: false });
+            if (typeof got?.command?.exitCode !== 'number') throw fail('transient', 'Vercel returned no exit code.');
+            return got.command.exitCode;
+          });
+        } catch (e) {
+          if (signal?.aborted) throw e;
+          over = true;
+          await live; // what the log still holds belongs in the error
+          throw fail(e.code, e.code === 'timeout' ? e.message : `The command's result could not be read; it may still be running. ${e.message}`, output());
+        }
+        over = true;
+        const ended = now();
+        await live;
+        // The log could not be read, or it ended well before the command did: read what is missing.
+        if (logEnd === undefined || ended - logEnd > 2000) {
+          await follow().catch((e) => { throw signal?.aborted ? e : fail(e.code, `The command ended with exit code ${exitCode}, but not all of its output could be read. ${e.message}`, output()); });
+        }
         if (signal?.aborted) throw aborted();
       } catch (e) {
         // SIGTERM, not SIGKILL: `timeout` forwards it to the children and kills them 5 s later.
-        if (signal?.aborted) { await call('POST', `${at}/kill`, { json: { signal: 15 } }).catch(() => {}); throw aborted(); }
+        if (signal?.aborted) { await call('POST', `${at}/kill`, { json: { signal: 15 }, read: true }).catch(() => {}); throw aborted(); }
         throw e;
-      }
+      } finally { halt.abort(); }
       if (secs && (exitCode === 124 || (exitCode === 137 && now() - started >= secs * 1000))) throw fail('timeout', `timed out after ${secs} s`, { ...output(), exitCode });
       if (exitCode !== 0) throw Object.assign(new Error(scrub(out.stderr.trim()).slice(-300) || `exit ${exitCode}`), { ...output(), exitCode });
       return { ...out, exitCode };
@@ -262,12 +319,12 @@ export function createProvider(env = process.env, deps = {}) {
 
   const ready = async (id, session, signal) => {
     for (const until = now() + READY_MS; session.status === 'pending' && now() < until;) {
-      if (signal?.aborted) throw aborted();
-      await sleep(1000);
+      await pause(1000, signal);
       ({ session } = await call('GET', `/v2/sandboxes/sessions/${encodeURIComponent(session.id)}`, { signal }));
     }
     if (signal?.aborted) throw aborted();
-    if (session.status !== 'running') throw fail('transient', `the session is ${scrub(session.status)}`);
+    // Still pending is not gone: only an ended session is reported as not_found.
+    if (session.status !== 'running') throw fail(session.status === 'pending' ? 'transient' : 'not_found', `Vercel sandbox ${id} is not running (${scrub(session.status)}).\nNext step: cloudycloud ls`);
     return handle(id, session);
   };
 
@@ -366,7 +423,7 @@ export function createProvider(env = process.env, deps = {}) {
       createdIds.add(id);
       const post = (seconds) => call('POST', '/v3/sandboxes', {
         json: { projectId, name: id, image: IMAGE, timeout: seconds * 1000, persistent: false, ports: [], env: vars, tags, ...(policy && { networkPolicy: policy }) },
-        signal, timeoutMs: SLOW_MS,
+        signal, detach: true, timeoutMs: SLOW_MS,
       });
       // The create may have happened: the name is known, so delete works without its answer.
       const remove = async () => {
@@ -385,15 +442,18 @@ export function createProvider(env = process.env, deps = {}) {
         }
         if (!got?.session?.id) throw fail('transient', 'Vercel\'s create answer carried no session.\nNext step: cloudycloud ls');
       } catch (e) {
-        if (signal?.aborted) { await remove(); throw aborted(); }
+        if (e.name === 'AbortError') throw e; // cancelled before a request that could create anything
+        const refused = e.unsent || e.code !== 'transient';
+        if (refused && signal?.aborted) throw aborted();
         if (e.unsent) throw fail('provider_unreachable', e.message, { cause: e.unsent });
-        if (e.code !== 'transient') throw e;
+        if (refused) throw e;
         // The answer was lost: look for the name. The create itself is never repeated.
         got = undefined;
         for (let n = 0; n < 3 && !got; n++) {
           if (n) await sleep(5000);
           got = await owned(id).catch(() => undefined);
         }
+        if (signal?.aborted) { await remove(); throw aborted(); }
         if (!got?.session?.id) throw e;
       }
       try {
@@ -408,20 +468,16 @@ export function createProvider(env = process.env, deps = {}) {
 
     async connect(id) {
       const got = await owned(id);
-      try {
-        return await ready(id, got.session);
-      } catch (e) {
-        throw fail('not_found', `Vercel sandbox ${id} is not running: ${e.message}\nNext step: cloudycloud ls`);
-      }
+      if (!got.session?.id) throw fail('transient', 'Vercel\'s answer had no session.\nNext step: run the command again.');
+      return ready(id, got.session);
     },
 
     async list(labels = {}) {
-      const query = { project: project(), limit: '50', tags: `cc:${installId(env)}` };
+      const query = { limit: '50' };
       const rows = [], seen = new Set();
       for (;;) {
-        const data = await call('GET', '/v2/sandboxes', { query });
-        const page = data?.sandboxes;
-        if (!Array.isArray(page)) throw fail('transient', 'Vercel\'s list answer had no sandboxes.\nNext step: cloudycloud ls');
+        const data = await listPage(query);
+        const page = data.sandboxes;
         for (const s of page) {
           // The server filter is a hint: ownership and every label asked for are checked here.
           const l = unpack(s.tags);
@@ -433,7 +489,9 @@ export function createProvider(env = process.env, deps = {}) {
           });
         }
         const next = data.pagination?.next;
-        if (!next || !page.length || seen.has(next)) return rows;
+        if (!next) return rows;
+        // Only a missing cursor ends the list: a filtered page can be empty. Never return part of it as the whole.
+        if (seen.has(next) || seen.size >= MAX_PAGES) throw fail('transient', 'Vercel\'s list of sandboxes did not end.\nNext step: cloudycloud ls');
         seen.add(next);
         query.cursor = String(next);
       }
@@ -446,10 +504,13 @@ export function createProvider(env = process.env, deps = {}) {
           await call('DELETE', named(id), { query: { projectId: project() }, timeoutMs: SLOW_MS });
           return;
         } catch (e) {
-          if (e.code === 'not_found' && !e.foreign) return;
-          if (attempt >= retries || !['transient', 'rate_limited'].includes(e.code)) throw e;
-          log?.(`delete ${id} failed (${e.message}); retrying`);
-          await sleep(500 * (attempt + 1));
+          if (e.foreign) throw e;
+          if (e.status === 404) return;
+          // 410 and 422 (stopping, snapshotting) say that it is ending, not that it is deleted.
+          const err = e.code === 'not_found' ? fail('transient', `Vercel has not confirmed that ${id} is deleted. ${e.message}`) : e;
+          if (attempt >= retries || !['transient', 'rate_limited'].includes(err.code)) throw err;
+          log?.(`delete ${id} failed (${err.message}); retrying`);
+          await sleep(Math.max(500 * (attempt + 1), Math.min(err.retryAfterSeconds ?? 0, 60) * 1000));
         }
       }
     },
@@ -499,7 +560,8 @@ export function createProvider(env = process.env, deps = {}) {
   // `change` returns the new list, or undefined when the list is already right.
   async function setPorts(id, change) {
     for (let n = 0; ; n++) {
-      const { routes = [] } = await owned(id);
+      // Vercel's own routes (`system`) are not part of the list that PATCH takes.
+      const routes = ((await owned(id)).routes ?? []).filter((r) => !r.system);
       const ports = change(routes.map((r) => r.port));
       if (!ports) return routes;
       if (ports.length > 15) throw new Error('Vercel allows 15 shared ports per sandbox.\nNext step: cloudycloud open AGENT --port PORT --unshare');
