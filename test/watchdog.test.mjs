@@ -5,7 +5,7 @@ import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WATCHDOG_SCRIPT } from '../src/watchdog.mjs';
@@ -485,4 +485,18 @@ test('a missing or unparsable deleteAt logs and exits', async () => {
   const r2 = repo();
   assert.equal(await run(r2, { deleteAt: 'not a time', now: T0 }).exited, 0, 'watchdog exits');
   assert.match(readFileSync(r2.watchLog, 'utf8'), /could not parse the delete time/);
+});
+
+test('a machine with no ~/repo logs it and still winds down cleanly with exit 0', async () => {
+  const r = repo();
+  rmSync(join(r.home, 'repo'), { recursive: true, force: true });
+  const { p, exited } = run(r, { deleteAt: iso(T0), now: T0 - 240 });
+  try {
+    assert.ok(await until(() => lines(r.watchLog).some((l) => /no ~\/repo directory; nothing to save/.test(l))), 'the missing repo was logged');
+    writeFileSync(r.nowFile, String(T0 - 30));
+    assert.equal(await exited, 0, 'nothing to save counts as saved');
+    assert.match(readFileSync(r.watchLog, 'utf8'), /deadline reached; work saved; exiting/);
+  } finally {
+    p.kill('SIGKILL');
+  }
 });
