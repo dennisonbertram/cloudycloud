@@ -68,7 +68,7 @@ function fake() {
     } else if (pathname === '/ips/v1/ip-blocks') res = answer(200, [...blocks.values()]);
     else if (block) {
       const b = blocks.get(block[1]);
-      if (!b) res = answer(404, { message: 'not found' });
+      if (!b) res = answer(method === 'PATCH' ? 404 : 403, { message: 'not found' }); // no 404 is documented for DELETE
       else if (method === 'PATCH') res = answer(200, Object.assign(b, body));
       else { blocks.delete(b.id); res = answer(200, { result: 'IP Block has been deleted.', ipBlockId: b.id }); }
     } else if (pathname === '/bmc/v1/quotas') res = answer(200, [state.quota]);
@@ -127,7 +127,7 @@ test('phoenixnap: the order is hourly, with only this key, and logs in as ubuntu
   assert.equal(d.sshUser, 'ubuntu');
   assert.deepEqual(sent(f, 'POST')[0].body, {
     hostname: MARK, description: 'Rented by Cloudy Cloud', os: 'ubuntu/noble', type: 's0.d1.small', location: 'PHX',
-    pricingModel: 'HOURLY', installDefaultSshKeys: false, sshKeys: [KEY],
+    pricingModel: 'HOURLY', networkType: 'PUBLIC_ONLY', installDefaultSshKeys: false, sshKeys: [KEY],
   });
 });
 
@@ -169,20 +169,67 @@ test('phoenixnap: an IP block that outlives the server is named with its price, 
   assert.equal(f.blocks.size, 0);
 });
 
-test('phoenixnap: a mark that fails does not keep the server, and the block is still deleted', async () => {
+test('phoenixnap: a mark that fails does not lose the order or keep the server', async () => {
   const { d, f } = setup();
-  const { id } = await order(d);
-  f.settle();
   f.fail('patch', { status: 500, body: {} });
+  const { id } = await order(d);
+  assert.equal(f.orders(), 1);
+  f.settle();
   await assert.rejects(d.release(id), { code: 'transient' });
   assert.equal(f.servers.get(id).status, 'deleting');
+  // Nothing is left to mark once the block is gone, so there is nothing to report.
+  f.blocks.delete('blk1');
+  await d.release(id);
   // A block that is already free in the same call is deleted although it never got the mark.
   const other = await order(d);
   f.settle();
-  const b = f.blocks.get('blk2');
-  b.status = 'unassigned';
-  await assert.rejects(d.release(other.id), { code: 'transient' });
+  f.blocks.get('blk2').status = 'unassigned';
+  await d.release(other.id);
   assert.ok(!f.blocks.has('blk2'));
+});
+
+test('phoenixnap: the block is marked at the order, so it is found after the server was deleted elsewhere', async () => {
+  const { d, f } = setup();
+  const { id } = await order(d);
+  assert.equal(f.blocks.get('blk1').description, `${MARK} ${id}`);
+  f.servers.delete(id); // in the portal, which kept the block
+  f.blocks.set('blk1', { ...f.blocks.get('blk1'), status: 'unassigned', assignedResourceId: undefined });
+  assert.equal((await d.leftovers({ marker: MARK })).length, 1);
+  await d.release(id);
+  assert.equal(f.blocks.size, 0);
+});
+
+test('phoenixnap: a block whose own note mentions the server is not ours', async () => {
+  const { d, f } = setup();
+  const { id } = await order(d);
+  f.settle();
+  f.blocks.set('mine', { id: 'mine', cidrBlockSize: '/29', status: 'unassigned', description: `keep this, was on ${id} ${MARK}` });
+  await d.release(id);
+  f.settle();
+  await d.release(id);
+  assert.deepEqual([...f.blocks.keys()], ['mine']);
+  assert.deepEqual(await d.leftovers({ id, marker: MARK }), []);
+});
+
+test('phoenixnap: a server without a marker is never returned', async () => {
+  const { d, f } = setup();
+  const id = f.addForeign();
+  await assert.rejects(d.release(id), { code: 'bad_request' });
+  assert.ok(f.calls.every((c) => c.method === 'GET'));
+});
+
+test('phoenixnap: a refused delete counts as done only when the block is gone', async () => {
+  const { d, f } = setup();
+  const { id } = await order(d);
+  f.settle();
+  f.keepBlocks = true;
+  await d.release(id);
+  f.settle();
+  f.fail('delete', { status: 403, body: {} });
+  await assert.rejects(d.release(id), { code: 'forbidden' });
+  f.fail('delete', { status: 403, body: {}, after: true }); // phoenixNAP removed it in between
+  await d.release(id);
+  assert.equal(f.blocks.size, 0);
 });
 
 test('phoenixnap: a server that is deleting is not deprovisioned again', async () => {

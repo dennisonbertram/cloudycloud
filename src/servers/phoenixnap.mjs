@@ -12,6 +12,12 @@ const NEXT = {
 const STATES = { 'powered-on': 'running', 'powered-off': 'failed', error: 'failed', reserved: 'failed', deleting: 'releasing' };
 // No 404 is documented for one server, so any of these may mean that it is gone.
 const MAYBE_GONE = [400, 403, 404];
+// The mark is what still ties a block to its server once the server is gone: "<marker> <server id>", and nothing else.
+const markOf = (block) => {
+  const [marker, id, ...rest] = String(block.description).split(' ');
+  return MARKER.test(marker) && !rest.length ? { marker, id } : {};
+};
+const blocksOf = (s) => (s?.networkConfiguration?.ipBlocksConfiguration?.ipBlocks ?? []).map((b) => b.id);
 
 export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep, signal } = {}) {
   const clientId = env.PHOENIXNAP_CLIENT_ID, secret = env.PHOENIXNAP_API_KEY;
@@ -76,6 +82,9 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
     }
   }
 
+  const blockPath = (id) => `/ips/v1/ip-blocks/${encodeURIComponent(id)}`;
+  const mark = (block, marker, id) => api('PATCH', blockPath(block), { description: `${marker} ${id}` });
+
   const server = (s) => ({
     id: s.id, marker: s.hostname, type: s.type, region: s.location,
     address: s.publicIpAddresses?.find((a) => /^\d+\.\d+\.\d+\.\d+$/.test(a)),
@@ -136,7 +145,8 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
       try {
         got = await api('POST', '/bmc/v1/servers', {
           hostname: marker, description: 'Rented by Cloudy Cloud', os: 'ubuntu/noble', type, location: region,
-          pricingModel: 'HOURLY', installDefaultSshKeys: false, sshKeys: [sshPublicKey],
+          // Without this the server joins the account's private network, next to the user's other servers.
+          pricingModel: 'HOURLY', networkType: 'PUBLIC_ONLY', installDefaultSshKeys: false, sshKeys: [sshPublicKey],
         });
       } catch (e) {
         // How phoenixNAP words a full quota is not documented, so the quota is read after a refusal.
@@ -147,6 +157,8 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
           + 'Next step: release a server, or ask for a higher server quota at https://bmc.phoenixnap.com/portal/user-management/account-details', { ordered: false });
       }
       if (!got?.id) throw fail('transient', 'phoenixNAP accepted the order but sent no server id.');
+      // Marked now, a block is still found when the server is deleted in the portal. release() marks it again.
+      for (const block of blocksOf(got)) await mark(block, marker, got.id).catch(() => {});
       return { id: got.id };
     },
 
@@ -163,14 +175,12 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
 
     async release(id) {
       const s = await read(id);
-      const own = (s?.networkConfiguration?.ipBlocksConfiguration?.ipBlocks ?? []).map((b) => b.id);
+      if (s && !MARKER.test(s.hostname)) throw fail('bad_request', 'This server does not carry a Cloudy Cloud marker, so it was not returned. Next step: check it at https://bmc.phoenixnap.com');
+      const own = blocksOf(s);
       let unmarked;
       if (s) {
-        // The mark is what still ties a block to this server once the server is gone.
         for (const block of own) {
-          try { await api('PATCH', `/ips/v1/ip-blocks/${encodeURIComponent(block)}`, { description: `${s.hostname} ${id}` }); } catch (e) {
-            if (e.status !== 404) unmarked = e; // still return the server: it costs more than the block
-          }
+          try { await mark(block, s.hostname, id); } catch (e) { unmarked = e; } // still return the server: it costs more than the block
         }
         if (s.status !== 'deleting') {
           try { await api('POST', `${serverPath(id)}/actions/deprovision`, { deleteIpBlocks: true }); } catch (e) {
@@ -179,18 +189,23 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep,
         }
       }
       for (const b of await listOf('/ips/v1/ip-blocks')) {
-        if (b.status !== 'unassigned' || !(own.includes(b.id) || b.description?.split(' ').includes(id))) continue;
-        try { await api('DELETE', `/ips/v1/ip-blocks/${encodeURIComponent(b.id)}`); } catch (e) {
-          if (e.status !== 404) throw e;
+        const marked = markOf(b).id === id;
+        if (!marked && !own.includes(b.id)) continue;
+        if (b.status !== 'unassigned') {
+          if (unmarked && !marked) throw unmarked; // it could outlive the server unseen
+          continue;
+        }
+        try { await api('DELETE', blockPath(b.id)); } catch (e) {
+          // Deprovisioning may have deleted it first, and no 404 is documented.
+          if (!MAYBE_GONE.includes(e.status) || (await listOf('/ips/v1/ip-blocks')).some((x) => x.id === b.id)) throw e;
         }
       }
-      if (unmarked) throw unmarked;
     },
 
     async leftovers({ id, marker }) {
       const left = (await listOf('/ips/v1/ip-blocks')).filter((b) => {
-        const words = b.description?.split(' ') ?? [];
-        return (id && (words.includes(id) || b.assignedResourceId === id)) || (marker && words.includes(marker));
+        const m = markOf(b);
+        return (id && (m.id === id || b.assignedResourceId === id)) || (marker && m.marker === marker);
       });
       if (!left.length) return [];
       const price = await ipPrices();
