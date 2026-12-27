@@ -221,6 +221,7 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep 
         // Google counts 730 hours to a month. https://cloud.google.com/compute/disks-image-pricing
         { name: `${DISK_GB} GB disk`, hourly: disk === null ? null : round((disk * DISK_GB) / 730) },
         { name: 'public IPv4', hourly: ip },
+        { name: 'traffic out, billed per GB', hourly: null }, // https://cloud.google.com/vpc/network-pricing
       ],
     };
   }

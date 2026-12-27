@@ -216,7 +216,7 @@ test('the server has no Google access, only its own SSH key, nested virtualizati
 test('prices are the sum of the vCPU and memory SKUs of the region, with disk and address as extras', async () => {
   const { driver } = setup();
   const [t] = await driver.types();
-  assert.deepEqual(t, { type: 'n2-standard-8', regions: [ZONE], cores: 8, memoryGb: 32, diskGb: 100, price: { hourly: 0.388472, once: 0, extras: [{ name: '100 GB disk', hourly: 0.013699 }, { name: 'public IPv4', hourly: 0.005 }] } });
+  assert.deepEqual(t, { type: 'n2-standard-8', regions: [ZONE], cores: 8, memoryGb: 32, diskGb: 100, price: { hourly: 0.388472, once: 0, extras: [{ name: '100 GB disk', hourly: 0.013699 }, { name: 'public IPv4', hourly: 0.005 }, { name: 'traffic out, billed per GB', hourly: null }] } });
 });
 
 test('zones of one region share a row, and another region has its own price', async () => {
@@ -242,7 +242,7 @@ test('a price that the catalog does not settle is unknown, never zero', async ()
   const { driver, fake } = setup();
   fake.fail('billing', true);
   const [t] = await driver.types();
-  assert.deepEqual([t.price.hourly, ...t.price.extras.map((x) => x.hourly)], [null, null, null]);
+  assert.deepEqual([t.price.hourly, ...t.price.extras.map((x) => x.hourly)], [null, null, null, null]);
 });
 
 test('an operation that fails after the answer is a certain refusal, and the rule goes', async () => {
