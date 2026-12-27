@@ -146,7 +146,22 @@ Many subagents at once are paced for Instabox's limits. A subagent waiting for a
 
 ## Providers
 
-Use `cloudycloud setup --provider NAME` to configure providers. At runtime, `CLOUDY_CLOUD_PROVIDERS` tries eligible providers in order; if it is unset or empty, the legacy `CLOUDY_CLOUD_PROVIDER` setting is used (default `instabox`). Provider lists must use compatible credential handling. For example, `host,instabox` or `instabox,microsandbox` keeps model credentials out of the worker guest through provider-side proxying or host-side substitution; `boat,e2b,self-hosted` uses credentials stored on the machine only with each provider’s consent. With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, `e2b` keeps keys off the machine too and can join the first group, for example `instabox,e2b`. Mixing these groups is refused because failover cannot change how credentials are delivered. Cloudy Cloud advances after eligible definite create failures such as missing key, capacity, quota or rate limit. For an uncertain create response, it lists machines by the stable agent label and continues only if exactly one machine is found and successfully connected; otherwise it refuses another create. Errors after a sandbox is returned do not trigger provider failover. Provider availability and feature limits differ; see [docs/STATUS.md](docs/STATUS.md) and the provider guides.
+One command connects a provider. It asks for the key, starts one small sandbox to prove that it works, deletes it, and adds the provider to your list:
+
+```sh
+cloudycloud providers add daytona
+cloudycloud providers              # your list, where your keys go, and what else you can add
+```
+
+| You want | Choose from |
+| --- | --- |
+| A hosted sandbox for each agent | `instabox` (the default), `boat`, `e2b`, `vercel`, `daytona`, `blaxel`, `modal`, `cloudflare` |
+| Your own computers | `host`, `self-hosted`, `microsandbox` |
+| [Whole servers, rented by the hour](#rent-whole-servers) | `vultr`, `phoenixnap`, `scaleway`, `ovh`, `gcore` |
+
+You use your own account at each service, and it bills you directly. [What each service needs](docs/PROVIDERS.md).
+
+`cloudycloud setup --provider NAME` also saves the GitHub and model keys that agents use. At runtime, `CLOUDY_CLOUD_PROVIDERS` tries eligible providers in order; if it is unset or empty, the legacy `CLOUDY_CLOUD_PROVIDER` setting is used (default `instabox`). Provider lists must use compatible credential handling. For example, `host,instabox` or `instabox,microsandbox` keeps model credentials out of the worker guest through provider-side proxying or host-side substitution; `boat,e2b,self-hosted` uses credentials stored on the machine only with each provider’s consent. With `CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes`, `e2b` keeps keys off the machine too and can join the first group, for example `instabox,e2b`. Mixing these groups is refused because failover cannot change how credentials are delivered. Cloudy Cloud advances after eligible definite create failures such as missing key, capacity, quota or rate limit. For an uncertain create response, it lists machines by the stable agent label and continues only if exactly one machine is found and successfully connected; otherwise it refuses another create. Errors after a sandbox is returned do not trigger provider failover. Provider availability and feature limits differ; see [docs/STATUS.md](docs/STATUS.md) and the provider guides.
 
 Machine commands use the recorded provider. When machine IDs or names collide, pass `provider:id` or `provider:name`.
 
@@ -310,6 +325,20 @@ CLAUDE_CODE_OAUTH_TOKEN=<your Claude token>
 - **Limits:** no coordinators (`cloud_agent` with `role: "coordinator"` is refused — a sandbox has no Docker socket for sibling workers), no snapshots, display or `cloudycloud shell`, and no machine kinds other than `linux`. Each sandbox starts from a template and is provisioned by an idempotent script for whatever worker tools are missing. The sandbox user has passwordless sudo, so `CLOUDY_CLOUD_APT_PACKAGES` can install apt packages.
 - **Template:** `E2B_TEMPLATE` in `~/.config/cloudy-cloud/env` picks the sandbox template (name or id; default `base`). The stock `base` template is small — about 0.5 GiB RAM — so a bigger worker needs a custom template built with the [E2B template tooling](https://e2b.dev/docs). Custom templates also need `bash` and the provisioning hosts above.
 - **Status:** experimental. Unit-tested against a fake transport and live-tested on 2026-11-22 with fake worker tokens (start, commands, files, public preview, delete, setup, and a full `cloud_agent` run up to the model call). Not yet run with a real agent task, and keys at the proxy have not been run against live E2B. The default `base` template has 0.5 GiB of memory; point `E2B_TEMPLATE` at a bigger template for real work. See [STATUS.md](docs/STATUS.md).
+
+### Rent whole servers
+
+Cloudy Cloud can rent a bare-metal server, set it up to run many agents, and give it back. Every agent still gets its own microVM. You pay the server's price, however many agents run on it.
+
+```sh
+cloudycloud providers add vultr                 # saves the key; nothing is rented
+cloudycloud servers types                       # what you can rent now, with live prices
+cloudycloud servers rent vultr --type TYPE --hours 4
+cloudycloud servers                             # what is rented, the cost so far, and when it goes back
+cloudycloud servers release NAME                # give it back now
+```
+
+`rent` shows the price and asks before it orders. Your computer gives the server back at the end of its last paid hour, also when no session is open, so it must be on and online then. A coding agent can rent servers only up to the limit you set in a terminal with `cloudycloud servers limit`, which starts at zero.
 
 ## Live activity
 

@@ -2406,9 +2406,17 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.11.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.12.0.
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.12.0 — 2026-12-27
+
+- **Five more sandbox services.** Cloud agents can run on Vercel Sandbox, Daytona, Blaxel, Modal and Cloudflare, with your own account at each. `cloudycloud providers add NAME` asks for the key, tests it with one small sandbox, and adds the service to your list.
+- **Rent whole servers.** `cloudycloud servers rent` orders a bare-metal server from Vultr, phoenixNAP, Scaleway, OVHcloud or Gcore, sets it up to run many agents, each in its own microVM, and gives it back at the end of its last paid hour. It shows the price and asks first.
+- Coding agents can rent servers only up to the amount you set with `cloudycloud servers limit`. It starts at zero.
+- `cloudycloud providers` now shows where your keys go, what would stop each provider, and what else you can add. `cloudycloud providers test NAME` tests one again.
+- On Boat, a cancelled start now deletes the sandbox it began.
 
 ## 0.11.0 — 2026-12-26
 
