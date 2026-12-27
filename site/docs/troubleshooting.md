@@ -113,7 +113,7 @@ An agent with nothing to do is stopped after 60 minutes and its machine is delet
 
 ### "This session has already started N agents"
 
-One session may start 200 agents by default. Stop idle agents or raise `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`.
+A session asks before it starts more than 200 agents. Tell your agent how many it may start in total, and it continues. If you set `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`, raise it and start a new session. Stopping agents does not lower the count.
 
 ### Leftover machines
 

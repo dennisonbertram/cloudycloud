@@ -1973,6 +1973,26 @@ test('the per-session agent cap refuses further starts', async () => {
   await killAll(x.open);
 });
 
+test('without a limit of their own, the user is asked at 200 agents and their number counts for the session', async () => {
+  const x = await setup();
+  x.deps.env = { ...LONG_ENV };
+  x.deps.count = { started: 200 };
+  const start = (extra) => runSubagent({ description: 'd', prompt: 'hi', ...extra }, x.deps);
+  const r = await start();
+  assert.equal(r.isError, true);
+  assert.match(x.text(r), /asks before it goes past 200[\s\S]*Next step: ask the user[\s\S]*max_agents/);
+  assert.equal((await start({ max_agents: 200 })).isError, true);
+  assert.match(x.text(await start({ max_agents: '900' })), /invalid max_agents/);
+  assert.notEqual((await start({ max_agents: 202 })).isError, true);
+  assert.notEqual((await start()).isError, true, 'the agreed number is remembered');
+  assert.match(x.text(await start()), /past 202/);
+  x.deps.env = { ...LONG_ENV, CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION: '100' };
+  assert.match(x.text(await start({ max_agents: 5000 })), /PER_SESSION is 100[\s\S]*tell the user/, 'a limit the user set stays');
+  x.deps.env.CLOUDY_CLOUD_DEPTH = '1';
+  assert.match(x.text(await start()), /The session that started you can start more/, 'nobody can answer a coordinator in the cloud');
+  await killAll(x.open);
+});
+
 test('a worker is unchanged: plain claude, no install, no env file; bad role rejected', async () => {
   const x = await setup();
   x.deps.env = { ...LONG_ENV };

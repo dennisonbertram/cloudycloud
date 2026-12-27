@@ -81,6 +81,7 @@
 <li><strong>Rent whole servers.</strong> <code>cloudycloud servers rent</code> orders a bare-metal server from Vultr, phoenixNAP, Scaleway, OVHcloud or Gcore, sets it up to run many agents, each in its own microVM, and gives it back at the end of its last paid hour. It shows the price and asks first.</li>
 <li>Coding agents can rent servers only up to the amount you set with <code>cloudycloud servers limit</code>. It starts at zero.</li>
 <li><code>cloudycloud providers</code> now shows where your keys go, what would stop each provider, and what else you can add. <code>cloudycloud providers test NAME</code> tests one again.</li>
+<li>A session no longer stops for good at 200 agents. Your agent asks how many it may start in total, and continues with that number.</li>
 <li>On Boat, a cancelled start now deletes the sandbox it began.</li>
 </ul>
 

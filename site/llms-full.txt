@@ -438,7 +438,7 @@ You can start many subagents at once. Cloudy Cloud applies provider-specific sta
 - If Instabox answers `rate_limited`, the start is retried after the delay Instabox gives, up to 5 tries.
 - If your plan's machine limit is full (`quota_exceeded`), the subagent stays queued, retries every 60 seconds for up to 30 minutes, and then fails with Instabox's message.
 - At most 24 Instabox command and file requests run at once (`CLOUDY_CLOUD_MAX_INSTABOX_CALLS`). Working subagents share them in turn.
-- One session can start at most 200 agents (`CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`).
+- A session asks you before it starts more than 200 agents. Set `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` for a fixed limit instead.
 
 Your plan's machine limit still caps how many run at the same time. The rest wait in the queue.
 
@@ -1156,6 +1156,7 @@ Each turn is limited to 29 minutes by default. `CLOUDY_CLOUD_TURN_MINUTES` chang
 | `check_timeout_minutes` | integer | no | `15` | Time limit for one run of the check, 1 to 60 minutes. At the limit, a machine with coreutils `timeout` stops every process of the check; on one without it (such as macOS) some may keep running and change files during a later turn. |
 | `on_loss` | string | no | none | What to do when the worker's machine is lost during a turn. Left out, the loss is reported and nothing is started. `continue` moves the job to one new machine, at most once per job, also in the first turn and with one configured provider. The loss is confirmed first: a complete provider listing omits the machine and connecting to it answers not found. This is checked for up to 2 minutes, because a provider can list a machine while it deletes it. The new worker starts from the tip of its branch on origin, or from the job's original start (uncommitted edits included) if nothing was pushed. The tip must descend from the job's start or last confirmed commit. The new worker gets the same task (or the follow-up message that was running) and is told to check what the lost worker already did; the earlier conversation is gone. The agent id, branch, check, autofix, size, network limits and key handling stay the same, and the time limits are not extended. The new machine counts toward `CLOUDY_CLOUD_MAX_MACHINES`. The result, `route.continued`, `cloud_agent_list` and `cloudycloud jobs ID` say that it happened and from which commit. Workers only. |
 | `max_minutes` | integer | no | no cap | Cap for the whole job in minutes: a whole number of 15 or more, at most the machine lifetime of the provider (1440 on every provider). It counts from the start of the machine create, over follow-ups, check rounds and autofix. Waiting in the queue does not count; a machine that never became ready and was replaced does. The machine's own deadline is set from it, so it holds even if your computer is off (Boat stops the machine at that time; it is deleted the next time Cloudy Cloud lists machines). A turn ends 5 minutes before the cap. Cloudy Cloud then pushes the branch, saves uncommitted edits to a rescue branch, deletes the machine, and says in the result what was pushed and which call continues. If the edits cannot be saved, the machine is kept until the cap. `CLOUDY_CLOUD_WORKER_HOURS`, when set, still limits the machine lifetime. |
+| `max_agents` | integer | no | none | The number of agents this session may start in total, after you agreed to it. Needed once, when a start is refused at 200 agents. |
 | `base` | string | no | the local `HEAD` | A branch name or a commit hash of 7 to 40 hex characters. The worker starts from it instead of your local `HEAD`; the server fetches it from origin if needed. Uncommitted edits are ignored when `base` is set. |
 | `fallback` | array of strings | no | the profile's `fallback` in `profiles.json`, else none | Profile names to try, in order, when the chosen profile has no key or the provider refuses the one-token check before the machine starts. It overrides the profile's own `fallback`. The result says which profile ran. During the job, when a turn fails because the model is not found or not available, or the provider is overloaded, out of quota or still rate limited after the normal retries, the first fallback with the same agent program, key and host continues the turn on the same machine, with the same files and conversation. This happens at most once per job. The result, the progress and `route.model_fallback` say so. Any other fallback, and any other error, stops the turn, keeps the machine, and the result gives the call that continues. |
 | `request_id` | string | no | none | Your id for this job: 1 to 128 characters of letters, digits and `. _ : -`, unique per repository. A second call with the same `request_id` and prompt returns the first agent's id and current status and starts nothing, also from another process or after a restart. The same id with a different prompt is refused. |
@@ -1168,7 +1169,9 @@ When `~/.config/cloudy-cloud/mcp.json` holds at least one valid server, a Claude
 
 When a loss cannot be confirmed, with or without `on_loss`, nothing is started. The result says `unknown, not retried`, names the last commit on origin for the branch, and gives the exact `cloud_agent` call that starts a copy on a new branch from that commit. The agent stays open, because the old machine may still be running; `cloud_agent_stop` deletes it. When `on_loss` is set but the job may not continue, the result gives the reason and the same call.
 
-The call is refused if the session has already started `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` agents (default 200), or if the folder is not a git repository with at least one commit and a `github.com` origin.
+After 200 agents in one session, the next call starts nothing and asks for your agreement. Your agent then passes the total you agreed to as `max_agents`, once. If you set `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`, that number is a fixed limit instead.
+
+The call is refused if the folder is not a git repository with at least one commit and a `github.com` origin.
 
 ### cloud_agent_capabilities
 
@@ -1322,7 +1325,7 @@ Environment variables win over values in the config file. An empty value counts 
 | `CLOUDY_CLOUD_PROFILE_MAX` | no cap | The default most agents one profile may run at once. A profile's `maxConcurrent` in `profiles.json` overrides it. Agents over the cap wait in the queue and say why in `cloud_agent_list`. The count checks both this server's agents and running machines listed by the provider with that profile label. |
 | `CLOUDY_CLOUD_AUTOFIX_ROUNDS` | 3 | The most fix rounds `autofix` runs on a pull request (0 to 10). |
 | `CLOUDY_CLOUD_MAX_DEPTH` | 3 | How many levels of coordinators can exist below your session. Starting a coordinator past this is refused. Workers do not add depth. Passed down to child coordinators. |
-| `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` | 200 | How many agents one cloudycloud session may start. Passed down to child coordinators. |
+| `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` | unset | A fixed limit on how many agents one cloudycloud session may start. Unset, the session asks you before it goes past 200. Passed down to child coordinators. |
 | `CLOUDY_CLOUD_PROXY_SECRETS` | empty | Comma-separated names of Instabox secrets that hold your Claude token and provider keys, for example `CLAUDE_CODE_OAUTH_TOKEN,PARTICLE_API_KEY,OPENROUTER_API_KEY`. A worker that needs a listed key gets the secret by name, so no key value reaches its environment. On Instabox, a key not listed here is refused (`key_on_machine_refused`) rather than copied to the machine. Has no effect on providers without proxy secrets. |
 | `CLOUDY_CLOUD_DEFAULT_PROFILE` | unset (Claude Code) | Default worker profile when `cloud_agent` does not pass `profile`. Set with `cloudycloud setup --default-profile NAME`. |
 | `CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX` | unset | Boat provider: `yes` consents to placing credential values on boat.dev worker VMs. Without it, workers do not start. |
@@ -1512,7 +1515,7 @@ Keep coordinators on Claude Code, because merging and judging results needs a st
 | Idle agent | Stopped after 60 minutes with nothing to do |
 | One task | Stopped after 29 minutes |
 | Nesting depth | `CLOUDY_CLOUD_MAX_DEPTH`, default 3 |
-| Agents per session | `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`, default 200 |
+| Agents per session | Asks before going past 200. `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` sets a fixed limit |
 | Start rate | `CLOUDY_CLOUD_STARTS_PER_MIN`, default 25 a minute. Extra agents show as `queued`. |
 | Instabox calls at once | `CLOUDY_CLOUD_MAX_INSTABOX_CALLS`, default 24 |
 
@@ -2029,7 +2032,7 @@ An agent with nothing to do is stopped after 60 minutes and its machine is delet
 
 ### "This session has already started N agents"
 
-One session may start 200 agents by default. Stop idle agents or raise `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`.
+A session asks before it starts more than 200 agents. Tell your agent how many it may start in total, and it continues. If you set `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION`, raise it and start a new session. Stopping agents does not lower the count.
 
 ### Leftover machines
 
@@ -2416,6 +2419,7 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 - **Rent whole servers.** `cloudycloud servers rent` orders a bare-metal server from Vultr, phoenixNAP, Scaleway, OVHcloud or Gcore, sets it up to run many agents, each in its own microVM, and gives it back at the end of its last paid hour. It shows the price and asks first.
 - Coding agents can rent servers only up to the amount you set with `cloudycloud servers limit`. It starts at zero.
 - `cloudycloud providers` now shows where your keys go, what would stop each provider, and what else you can add. `cloudycloud providers test NAME` tests one again.
+- A session no longer stops for good at 200 agents. Your agent asks how many it may start in total, and continues with that number.
 - On Boat, a cancelled start now deletes the sandbox it began.
 
 ## 0.11.0 — 2026-12-26
