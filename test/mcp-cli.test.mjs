@@ -56,11 +56,11 @@ test('add: on microsandbox the secret instruction warns that tokens do not reach
   assert.ok(!r.out.includes(TOKEN) && !r.err.includes(TOKEN));
 });
 
-test('add: on self-hosted the secret instruction names the consent path, not Instabox', async () => {
-  const { home, env } = setup({ mcpServers: { notion } }, { provider: 'self-hosted' });
+for (const provider of ['self-hosted', 'e2b', 'vercel']) test(`add: on ${provider} the secret instruction names the consent path, not Instabox`, async () => {
+  const { home, env } = setup({ mcpServers: { notion } }, { provider });
   const r = await run(['add', 'notion'], env, home);
   assert.equal(r.code, 0);
-  assert.match(r.out, /self-hosted provider has no secret store/);
+  assert.match(r.out, new RegExp(`cannot store this token at ${provider},`));
   assert.match(r.out, /cloudycloud mcp add notion --allow-literal/);
   assert.ok(!r.out.includes('secrets set') && !r.out.includes('Instabox'), r.out);
   assert.match(readFileSync(env.CLOUDY_CLOUD_MCP, 'utf8'), /Bearer \$\{MCP_NOTION_TOKEN\}/);

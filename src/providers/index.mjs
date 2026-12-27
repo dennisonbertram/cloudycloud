@@ -74,6 +74,11 @@ const REGISTRY = {
   host: () => import('./host.mjs'),
   boat: () => import('./boat.mjs'),
   e2b: () => import('./e2b.mjs'),
+  vercel: () => import('./vercel.mjs'),
+  daytona: () => import('./daytona.mjs'),
+  blaxel: () => import('./blaxel.mjs'),
+  modal: () => import('./modal.mjs'),
+  cloudflare: () => import('./cloudflare.mjs'),
 };
 
 /** Ordered, de-duplicated provider configuration. A legacy single setting remains the fallback. */

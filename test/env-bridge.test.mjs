@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { PROVIDERS } from '../src/providers/facts.mjs';
 import { parseEnvFile, planEnv, readConsent, writeConsent, consentFile } from '../src/env-bridge.mjs';
 
 const ORIGIN = 'https://github.com/owner/repo.git';
@@ -263,4 +264,11 @@ test('readConsent and writeConsent round-trip through an atomic mode-600 file', 
 test('consentFile lives beside the env file and honors an explicit override', () => {
   assert.equal(consentFile({ CLOUDY_CLOUD_CONFIG: '/tmp/cc/env' }), '/tmp/cc/env-consent.json');
   assert.equal(consentFile({ CLOUDY_CLOUD_CONFIG: '/tmp/cc/env', CLOUDY_CLOUD_ENV_CONSENT: '/tmp/other.json' }), '/tmp/other.json');
+});
+
+test('no key or setting of a provider can come from a repository file, whatever the answer', async () => {
+  const names = Object.values(PROVIDERS).flatMap((p) => [p.keyName, ...(p.settings ?? []), ...(p.ask ?? []).map((a) => a.key)]).filter(Boolean);
+  const plan = await planEnv({ vars: new Map(names.map((n) => [n, SENTINEL])), env: env(), origin: ORIGIN, consentPath: consentAt(), ask: async () => 'y' });
+  assert.ok(names.includes('VULTR_API_KEY') && names.includes('CLOUDFLARE_API_TOKEN'));
+  assert.ok(!JSON.stringify(plan, (k, v) => (v instanceof Map ? [...v] : v)).includes(SENTINEL));
 });

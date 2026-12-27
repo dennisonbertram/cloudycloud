@@ -1,4 +1,5 @@
 import { FORMS, SIZES_BY_PLAN } from './machine.mjs';
+import { PROVIDERS } from './providers/facts.mjs';
 
 // Error guidance: every tool error says what happened, the likely cause, the next step and, when only the human can
 // fix it, what to tell the user. guide(code, detail) returns the text; guideObj returns the same as fields.
@@ -27,6 +28,8 @@ const secretTell = (d) => {
 const NEXT = { free: 'pro', pro: 'builder', builder: 'team' };
 const NPX = 'npx --yes instabox@latest';
 const upgrade = (tier, to = NEXT[tier]) => (to ? `Upgrade with \`${NPX} workspace plan <workspace> ${to}\` (needs \`${NPX} login\`; <workspace> is the name that \`${NPX} workspace ls\` prints), or on the Instabox dashboard billing page.` : 'Upgrade on the Instabox dashboard billing page.');
+// Plan limits come from any provider with a plan(); only Instabox has upgrade commands.
+const upgradePlan = (d) => (d.provider && d.provider !== 'instabox' && PROVIDERS[d.provider] ? `Upgrade your ${PROVIDERS[d.provider].label} plan.` : upgrade(d.plan.tier));
 const waitedFor = (d) => (d.waited ? `Cloudy Cloud already retried for ${d.waited} minutes, so do not call cloud_agent again at once. ` : '');
 const tier = (d) => (d.plan?.tier ? `${d.plan.tier} plan` : '');
 const lim = (n, unit) => (n > 0 ? `${n} ${unit}` : '');
@@ -37,15 +40,15 @@ const T = {
   provider_unavailable: (d) => [`The model provider kept returning errors${d.profile ? ` for profile ${d.profile}` : ''}.`, 'Likely a rate or concurrency limit on that model, or the provider is down.', `Wait a few minutes and call cloud_agent_message with agent_id ${d.id ?? '<id>'} and the message "continue", or start the task with another profile (cloud_agent with profile or fallback).`],
   rate_limited: (d) => {
     const t = tier(d), n = lim(d.plan?.startsPerMinute, 'starts a minute');
-    return ['The provider is limiting how fast machines or requests start.', t && n ? `Likely too many agents started at once; the ${t} allows ${n}.` : 'Likely too many agents started at once.', `${d.waited ? `Cloudy Cloud already retried for about ${d.waited} minutes. Do not retry at once. ` : ''}First stop agents you no longer need (cloud_agent_list, then cloud_agent_stop) or lower CLOUDY_CLOUD_STARTS_PER_MIN, then wait ${d.waited ?? 10} minutes before calling cloud_agent again.${t ? ` If it keeps happening, tell the user: ${upgrade(d.plan.tier)}` : ''}`];
+    return ['The provider is limiting how fast machines or requests start.', t && n ? `Likely too many agents started at once; the ${t} allows ${n}.` : 'Likely too many agents started at once.', `${d.waited ? `Cloudy Cloud already retried for about ${d.waited} minutes. Do not retry at once. ` : ''}First stop agents you no longer need (cloud_agent_list, then cloud_agent_stop) or lower CLOUDY_CLOUD_STARTS_PER_MIN, then wait ${d.waited ?? 10} minutes before calling cloud_agent again.${t ? ` If it keeps happening, tell the user: ${upgradePlan(d)}` : ''}`];
   },
   quota_exceeded: (d) => {
     const t = tier(d), n = lim(d.plan?.maxMachines, 'machines');
-    return ['The provider machine limit is reached.', t && n ? `The ${t} allows ${n} at once, paused machines included.` : 'The plan allows no more machines at once.', `${waitedFor(d)}Call cloud_agent_list, then cloud_agent_stop on agents you no longer need, then retry cloud_agent. If every agent is needed, tell the user the upgrade path.`, t ? `The ${t} machine limit (${n || 'reached'}) is reached; delete leftover machines or wait. ${upgrade(d.plan.tier)}` : 'The plan machine limit is reached; upgrade the plan or wait for machines to finish.'];
+    return ['The provider machine limit is reached.', t && n ? `The ${t} allows ${n} at once, paused machines included.` : 'The plan allows no more machines at once.', `${waitedFor(d)}Call cloud_agent_list, then cloud_agent_stop on agents you no longer need, then retry cloud_agent. If every agent is needed, tell the user the upgrade path.`, t ? `The ${t} machine limit (${n || 'reached'}) is reached; delete leftover machines or wait. ${upgradePlan(d)}` : 'The plan machine limit is reached; upgrade the plan or wait for machines to finish.'];
   },
   concurrency_limit: (d) => {
     const t = tier(d), n = lim(d.plan?.maxRunning, 'machines running');
-    return ['The provider limit on machines running at once is reached.', t && n ? `The ${t} allows ${n} at once.` : 'The plan allows no more machines running at once.', `${waitedFor(d)}Call cloud_agent_list, then cloud_agent_stop on agents you no longer need, then retry cloud_agent. If every agent is needed, tell the user the upgrade path.`, t ? `The ${t} limit (${n || 'reached'}) is reached; wait for agents to finish. ${upgrade(d.plan.tier)}` : 'The plan running-machine limit is reached; upgrade the plan or wait for agents to finish.'];
+    return ['The provider limit on machines running at once is reached.', t && n ? `The ${t} allows ${n} at once.` : 'The plan allows no more machines running at once.', `${waitedFor(d)}Call cloud_agent_list, then cloud_agent_stop on agents you no longer need, then retry cloud_agent. If every agent is needed, tell the user the upgrade path.`, t ? `The ${t} limit (${n || 'reached'}) is reached; wait for agents to finish. ${upgradePlan(d)}` : 'The plan running-machine limit is reached; upgrade the plan or wait for agents to finish.'];
   },
   spend_limit: () => ['The Claude spend limit is reached, so no turn can run.', 'The account hit its usage cap.', 'Do not retry now. Call cloud_agent_list to see which agents are affected, and cloud_agent_stop on those you no longer need.', 'Your Claude spend limit is reached; raise it in your Claude usage settings or wait for the reset.'],
   usage_limit: (d) => [`The Claude account that runs agent ${d.id ?? '<id>'} has reached its usage limit, so its turn did not run${d.resets ? `. It ${d.resets}` : ''}.`, 'The account is out of usage. Every agent on that account stops the same way until the reset.', `Do not retry on this account before the reset. To go on now, call cloud_agent_capabilities to see which profiles are ready, then call cloud_agent with a profile that uses another key. After the reset, call cloud_agent_message with agent_id ${d.id ?? '<id>'} and "continue"; an idle agent closes after about an hour, so if it is gone, call cloud_agent again${d.branch ? ` with base ${d.branch}` : ''}. Commands need no model: \`cloudycloud shell ${d.id ?? '<id>'} -- <command>\` runs one on this machine, and cloud_exec runs one on a fresh machine.`, `The Claude account your cloud agents use has reached its usage limit${d.resets ? ` and ${d.resets}` : ''}. Wait for the reset, or add another model key with \`cloudycloud setup --more\`.`],

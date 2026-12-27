@@ -24,6 +24,7 @@ import { OPENCODE_VERSION, OPENCODE_SESSION, opencodeDir, opencodeInstructions, 
 import { createLocalStream, pruneStreams, streamsDir } from './stream.mjs';
 import { redact, redactText, GH_PULL_URL } from './events.mjs';
 import { writeSecretFile } from './providers/index.mjs';
+import { PROVIDERS } from './providers/facts.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
 import { createSnapshotManager, markShallow } from './snapshot.mjs';
@@ -41,7 +42,7 @@ const run = promisify(execFile);
 const SAFE = /^[A-Za-z0-9._:-]+$/;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const AGENT_ID = /^[0-9a-f]{8}$/;
-export const SECRETS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN'];
+export const SECRETS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'CLOUDFLARE_API_TOKEN'];
 
 // Seconds a worker machine lives: CLOUDY_CLOUD_WORKER_HOURS, default 6, at most the provider's TTL cap (hours).
 export const workerSeconds = (env, maxTtlSeconds = 86_400) => {
@@ -110,7 +111,8 @@ export const withLatestCheckpoint = (turnResult, autofixResult) => ({
 // `literals`: exact token values the user consented to put on the machines (see agentMcp); filled when an agent starts.
 // Exact secret values to remove from any text: the known key names, provider keys, MCP tokens, plus consented literals.
 const MCP_TOKEN = /^MCP_[A-Z0-9_]+_TOKEN$/;
-export const secretValues = (env, keyName, literals = []) => [...[...SECRETS, keyName, ...Object.keys(env).filter((k) => PROVIDER_KEY.test(k) || MCP_TOKEN.test(k))].map((k) => env[k]).filter(Boolean), ...literals].filter((v) => typeof v === 'string' && v.length >= 4); // a shorter value would over-redact
+// A value can hold several secrets (Modal, OVHcloud, the list of hosts), so each part is hidden too.
+export const secretValues = (env, keyName, literals = []) => [...[...SECRETS, keyName, ...Object.keys(env).filter((k) => PROVIDER_KEY.test(k) || MCP_TOKEN.test(k))].map((k) => env[k]).filter(Boolean).flatMap((v) => [v, ...String(v).split(/[:|,]/).filter((part) => part !== v && part.length >= 8)]), ...literals].filter((v) => typeof v === 'string' && v.length >= 4); // a shorter value would over-redact
 function helpers(env, literals, keyName, tool) {
   const scrub = (s) => secretValues(env, keyName, literals).reduce((t, v) => t.split(v).join('[redacted]'), String(s ?? ''));
   const cleanValue = (value) => typeof value === 'string' ? scrub(value) : Array.isArray(value) ? value.map(cleanValue) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanValue(item)])) : value;
@@ -739,14 +741,14 @@ async function turnOnce(a, message, ctx, t, deadline) {
 // Stay 1 MiB under the provider's upload limit. Over that, upload only the commits GitHub lacks.
 const BUNDLE_MARGIN = 1024 * 1024;
 
-const limitText = (e, plan, kind) => {
+const limitText = (e, plan, kind, provider) => {
   const s = `${e?.code ?? ''} ${e?.message ?? ''}`;
   const waitedQuota = Math.round(QUOTA_GIVE_UP_MS / 60_000); // minutes the queue already retried quota and concurrency limits
   const waitedRate = Math.round(((e?.retryAfterSeconds ?? e?.retryAfter) > 0 ? (e.retryAfterSeconds ?? e.retryAfter) : 60) * ((MAX_START_TRIES - 1) * MAX_START_TRIES / 2) / 60); // backoff 1x, 2x, 3x ... between the tries
   if (e?.code === 'machine_not_on_plan') return `${guide('machine_not_on_plan', { plan, kind })}\nProvider message: ${e?.message}`;
-  if (/concurrency_limit/.test(s)) return `${guide('concurrency_limit', { plan, waited: waitedQuota })}\nProvider message: ${e?.message}`;
-  if (/quota_exceeded/.test(s)) return `${guide('quota_exceeded', { plan, waited: waitedQuota })}\nProvider message: ${e?.message}`;
-  if (/rate_limited/.test(s)) return `${guide('rate_limited', { plan, waited: waitedRate })}\n(Still limited after ${MAX_START_TRIES} tries.) Provider message: ${e?.message}`;
+  if (/concurrency_limit/.test(s)) return `${guide('concurrency_limit', { plan, provider, waited: waitedQuota })}\nProvider message: ${e?.message}`;
+  if (/quota_exceeded/.test(s)) return `${guide('quota_exceeded', { plan, provider, waited: waitedQuota })}\nProvider message: ${e?.message}`;
+  if (/rate_limited/.test(s)) return `${guide('rate_limited', { plan, provider, waited: waitedRate })}\n(Still limited after ${MAX_START_TRIES} tries.) Provider message: ${e?.message}`;
 };
 
 // Label values: letters, digits, "_", "." and "-" only, at most 60 characters, so no provider rejects them.
@@ -806,7 +808,7 @@ function credentialsFor(candidate, a, env) {
 }
 
 // For cloud_agent_explain: why this provider's credentials would be refused, or undefined. Names keys, never values.
-const HOSTED_KEYS = { INSTABOX_API_KEY: ['INSTABOX_API_KEY', 'CLOUDY_CLOUD_INSTABOX_API_KEY'], BOAT_API_KEY: ['BOAT_API_KEY'], E2B_API_KEY: ['E2B_API_KEY'], CLOUDY_CLOUD_HOSTS: ['CLOUDY_CLOUD_HOSTS'] };
+const HOSTED_KEYS = Object.fromEntries(Object.values(PROVIDERS).filter((p) => p.needsKey).map((p) => [p.keyName, [p.keyName, ...(p.altKeys ?? [])]]));
 function credentialProblem(p, a, env) {
   const missing = (name) => `${name} is not set, and provider ${p.name} needs it.\nNext step: run cloudycloud setup, or add ${name}=... to ~/.config/cloudy-cloud/env, then call cloud_agent_explain again.`;
   if (HOSTED_KEYS[p.keyName]?.every((n) => !env[n])) return missing(p.keyName);
@@ -901,6 +903,7 @@ async function setup(a, ctx) {
             addStartupTiming(a, 'provider_creation', performance.now() - createStarted);
           } catch (error) {
             addStartupTiming(a, 'provider_creation', performance.now() - createStarted, 'failed');
+            if (error && typeof error === 'object' && !error.provider && Object.isExtensible(error)) error.provider = p.name; // whose limit it was
             throw error;
           }
           finally { delete a.machineCreatingProvider; }
@@ -1547,7 +1550,7 @@ async function work(a, message, first, ctx, t) {
     if (!a.recoveryCreateAttempted) await releaseRecoveryLock(a).catch(() => {});
     a.job?.reason(e);
     log('error:', ctx.scrub(e?.message));
-    r = { error: true, text: limitText(e, ctx.queue.plan?.(), a.kind?.label) ?? e?.guideText ?? (e?.code === 'size_not_allowed' && a.size ? await sizeGuide(a.size, a.provider ?? ctx.provider, true) : guide(classify(e?.message), { message: e?.message })) };
+    r = { error: true, text: limitText(e, ctx.queue.plan?.(), a.kind?.label, e?.provider ?? (a.provider ?? ctx.provider)?.name) ?? e?.guideText ?? (e?.code === 'size_not_allowed' && a.size ? await sizeGuide(a.size, a.provider ?? ctx.provider, true) : guide(classify(e?.message), { message: e?.message })) };
     if (e?.tried?.length && (a.providers?.length ?? 0) > 1) r = { ...r, text: `${r.text}\nProviders tried: ${e.tried.map((t) => `${t.name} (${[t.code, t.message].filter(Boolean).join(': ')})`).join(', ')}` };
     if (e?.lossText) r = { ...r, text: `${r.text}\n\n${e.lossText}` };
   }

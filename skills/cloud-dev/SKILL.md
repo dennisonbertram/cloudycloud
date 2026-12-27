@@ -117,7 +117,7 @@ cloudycloud -p --model sonnet \
 - `--allowedTools` only adds permissions; it does not remove tools the session already has. Do not add `--dangerously-skip-permissions`; it is not needed, and the calling environment's permission classifier may block it.
 - Run it from a clean worktree (see "What a machine sees").
 - In the brief, cap the number of workers and tell the session to stop each one when done. An idle worker bills until its 60-minute idle timeout.
-- Prove the work ran in the cloud: on Instabox (the default provider) the worker's `hostname` starts with `instabox-sbx-`. Other providers differ: a self-hosted worker is a container on your own machine (`cc-` hostname), Boat and E2B have no `cloudycloud shell` or coordinator image, and an Instabox Mac worker has a 24-hour minimum lease.
+- Prove the work ran in the cloud: on Instabox (the default provider) the worker's `hostname` starts with `instabox-sbx-`. Other providers differ: a self-hosted worker is a container on your own machine (`cc-` hostname), only Instabox has a coordinator image, the sandbox services other than Instabox have no `cloudycloud shell`, and an Instabox Mac worker has a 24-hour minimum lease.
 
 ## Mode 2: local agent, cloud test runner
 

@@ -1,12 +1,14 @@
 // Host provider: sandboxes on your own computers. Each one runs the host service (src/host-server.mjs) and is registered here with
 // `cloudycloud host add`. One provider covers all of them: a new sandbox goes to the reachable host with the most free slots, and
-// a machine's ID names its host: <host>_cc-<12 hex>. Keys are sent with each create over the encrypted Tailscale link (or
-// 127.0.0.1); the host puts them only into requests to that key's own sites, and the sandbox sees placeholders.
+// a machine's ID names its host: <host>_cc-<12 hex>. Keys are sent with each create over the encrypted Tailscale link, over SSH
+// (a rented server), or to 127.0.0.1; the host puts them only into requests to that key's own sites, and the sandbox sees placeholders.
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { API, parseHosts } from '../hosts.mjs';
+import { roomUntil } from '../servers-file.mjs';
+import { openTunnel } from '../tunnel.mjs';
 
 const CONNECT_MS = 8_000; // an offline computer on Tailscale does not refuse a connection, it stays silent
 const REQUEST_MS = 60_000;
@@ -21,12 +23,14 @@ const aborted = () => Object.assign(new Error('aborted'), { name: 'AbortError', 
 const nap = (ms, signal) => new Promise((r) => { const t = setTimeout(done, ms); function done() { clearTimeout(t); signal?.removeEventListener('abort', done); r(); } if (signal?.aborted) done(); else signal?.addEventListener('abort', done); });
 
 // One request. Resolves the response once its headers arrive. An error has `reached`: whether a connection was made, so
-// `reached: false` proves that the host never got the request.
-export function open(host, method, path, { data, type, signal, timeoutMs = REQUEST_MS, connectMs = CONNECT_MS, headersMs = timeoutMs, headers } = {}) {
+// `reached: false` proves that the host never got the request. Through SSH a connection to the local socket counts as reached.
+export async function open(host, method, path, { data, type, signal, timeoutMs = REQUEST_MS, connectMs = CONNECT_MS, headersMs = timeoutMs, headers } = {}) {
+  if (signal?.aborted) throw aborted();
+  const socketPath = host.ssh && await openTunnel(host).catch((e) => { throw Object.assign(e, { reached: false }); });
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(aborted());
     let reached = false;
-    const req = http.request({ host: host.address, port: host.port, method, path, agent: false, headers: { ...(host.key && { authorization: `Bearer ${host.key}` }), ...(data !== undefined && { 'content-type': type ?? 'application/json', 'content-length': Buffer.byteLength(data) }), ...headers } });
+    const req = http.request({ ...(socketPath ? { socketPath } : { host: host.address, port: host.port }), method, path, agent: false, headers: { ...(host.key && { authorization: `Bearer ${host.key}` }), ...(data !== undefined && { 'content-type': type ?? 'application/json', 'content-length': Buffer.byteLength(data) }), ...headers } });
     const lost = (why) => req.destroy(fail('transient', `The host ${host.name} (${host.address}) ${why}.`));
     const connect = setTimeout(() => lost('did not answer'), connectMs);
     const total = setTimeout(() => lost(`did not finish the request in ${Math.round(timeoutMs / 1000)} s`), timeoutMs);
@@ -175,12 +179,17 @@ export function createProvider(env = process.env, deps = {}) {
         values[n] = env[n];
       }
       const { up, down } = await survey();
-      let last;
+      let last, full = up.some((u) => u.free < 1);
       for (const { host, free } of up) {
-        if (free < 1) continue;
+        // A rented server is given back at a set time, and every sandbox on it must end before that.
+        const until = host.ssh ? roomUntil(env, host.name) : undefined;
+        if (until === null) full = true;
+        if (free < 1 || until === null) continue;
+        const ttlSeconds = until ? Math.min(o.ttlSeconds ?? Infinity, Math.floor((until - Date.now()) / 1000)) : o.ttlSeconds;
+        const deleteAt = until && ttlSeconds !== o.ttlSeconds ? Date.now() + ttlSeconds * 1000 : undefined;
         try {
-          const box = await req(host, 'POST', '/v1/sandboxes', { json: { ...o, kind: undefined, secrets, includeGithubToken, values }, signal, timeoutMs: CREATE_MS });
-          return sandbox(host, box);
+          const box = await req(host, 'POST', '/v1/sandboxes', { json: { ...o, ttlSeconds, kind: undefined, secrets, includeGithubToken, values }, signal, timeoutMs: CREATE_MS });
+          return Object.assign(sandbox(host, box), deleteAt && { deleteAt });
         } catch (e) {
           if (e.name === 'AbortError') throw e;
           if (e.machineId) throw Object.assign(e, { provider: 'host', machineId: `${host.name}_${e.machineId}` });
@@ -190,9 +199,9 @@ export function createProvider(env = process.env, deps = {}) {
         }
       }
       const offline = down.length ? ` Not usable now: ${down.map((d) => d.host.name).join(', ')}.` : '';
-      if (up.length && (last || up.some((u) => u.free < 1))) throw fail('quota_exceeded', `quota_exceeded: every sandbox slot on your hosts is in use.${offline}`, { local: true });
+      if (last || full) throw fail('quota_exceeded', `quota_exceeded: every sandbox slot on your hosts is in use.${offline}`, { local: true });
       const version = down.find((d) => d.error.code === 'version' || d.error.code === 'no_key');
-      throw version ? Object.assign(version.error, { code: 'provider_unreachable' }) : fail('provider_unreachable', `None of your hosts answered (${down.map((d) => d.host.name).join(', ')}).\nNext step: check that the computer is on and connected to Tailscale, then run: cloudycloud host list`, { local: true });
+      throw version ? Object.assign(version.error, { code: 'provider_unreachable' }) : fail('provider_unreachable', `None of your hosts answered (${down.map((d) => d.host.name).join(', ')}).\nNext step: ${down.every((d) => d.host.ssh) ? 'cloudycloud ls' : 'check that the computer is on and connected to Tailscale, then run: cloudycloud host list'}`, { local: true });
     },
 
     async connect(id) {

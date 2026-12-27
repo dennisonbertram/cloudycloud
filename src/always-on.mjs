@@ -1,6 +1,7 @@
 // `cloudy-cloud on|off [AGENT ...]`: makes the cloud_agent tools available in every ordinary session of Claude Code, Codex,
 // opencode, pi and OMP, so nobody has to remember to start `cloudy-cloud` instead. It registers this server in each agent's own
 // user settings and lets the agent use the tools without asking, so an unattended session never stops at a prompt.
+import { stillBills } from './servers-file.mjs';
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -328,6 +329,7 @@ export function main(argv, { env = process.env, root = join(dirname(fileURLToPat
     else out('Restart sessions that are open, then ask, for example: use a cloud agent to run the tests.');
     out('Turn it off: cloudycloud off');
   }
+  if (cmd === 'off') { try { const bills = stillBills(env); if (bills) out(bills); } catch (e) { err(e.message); } }
   return failed ? 1 : 0;
 }
 

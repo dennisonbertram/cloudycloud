@@ -133,14 +133,14 @@ function revoke(ctx, [name]) {
 // ---- on the computer you work on ----
 
 
-function missingKeys(env) {
+export function missingKeys(env) {
   const out = [];
   if (!env.GH_TOKEN) out.push('GH_TOKEN');
   if (!CLAUDE.some((k) => env[k])) out.push(CLAUDE[0]);
   return out;
 }
 
-async function keys(ctx, { again = true } = {}) {
+export async function keys(ctx, { again = true } = {}) {
   const env = loadEnv(ctx.env), need = again ? ['GH_TOKEN', CLAUDE[0]] : missingKeys(env);
   if (!need.length) return 0;
   if (!ctx.tty) {
@@ -167,7 +167,7 @@ async function keys(ctx, { again = true } = {}) {
   return 0;
 }
 
-const saveHosts = (ctx, hosts) => writeSettings(ctx.env, { CLOUDY_CLOUD_HOSTS: hosts.length ? formatHosts(hosts) : null });
+export const saveHosts = (ctx, hosts) => writeSettings(ctx.env, { CLOUDY_CLOUD_HOSTS: hosts.length ? formatHosts(hosts) : null });
 
 async function add(ctx, args) {
   const local = args.includes('--local'), [name = local ? 'local' : undefined, given, ...extra] = args.filter((a) => a !== '--local');
@@ -214,7 +214,7 @@ async function add(ctx, args) {
 }
 
 // Puts `host` first in the provider list and keeps the others, when they treat keys the same way.
-async function useHosts(ctx) {
+export async function useHosts(ctx) {
   const saved = savedEnv(ctx.env), env = loadEnv(ctx.env);
   const names = listSet(saved) || env.INSTABOX_API_KEY ? providerNames(saved) : [];
   if (names.includes('host')) return;
@@ -233,23 +233,30 @@ async function list(ctx, args) {
   const { up, down } = await createProvider(env).survey();
   const rows = hosts.map((h) => {
     const u = up.find((x) => x.host.name === h.name), d = down.find((x) => x.host.name === h.name);
-    return { name: h.name, address: h.address, online: !!u, ...(u && { slots: u.slots, used: u.used, version: u.version }), ...(d && { problem: d.error.message }) };
+    return { name: h.name, address: h.address, ...(h.ssh && { rented: true }), online: !!u, ...(u && { slots: u.slots, used: u.used, version: u.version }), ...(d && { problem: d.error.message }) };
   });
   if (args.includes('--json')) ctx.out(JSON.stringify({ hosts: rows }));
   else for (const r of rows) ctx.out(r.online ? `${r.name}  online  ${r.used} of ${r.slots} sandboxes in use` : `${r.name}  not usable\n  ${r.problem.replaceAll('\n', '\n  ')}`);
   return 0;
 }
 
-async function rm(ctx, [name]) {
-  const hosts = parseHosts(savedEnv(ctx.env)), host = hosts.find((h) => h.name === name);
-  if (!host) stop('No registered host has that name.', 'cloudycloud host ls');
-  const rest = hosts.filter((h) => h !== host), names = providerNames(savedEnv(ctx.env));
-  const told = await call(host, 'DELETE', '/v1/clients/self', { timeoutMs: 10_000 }).then(() => true, (e) => e.code === 'no_key');
+// Forgets a host. With the last one gone, `host` leaves the provider list too.
+export function dropHost(ctx, name) {
+  const hosts = parseHosts(savedEnv(ctx.env)), rest = hosts.filter((h) => h.name !== name), names = providerNames(savedEnv(ctx.env));
+  if (rest.length === hosts.length) return;
   saveHosts(ctx, rest);
   if (!rest.length && names.includes('host')) {
     const others = names.filter((n) => n !== 'host');
     if (others.length) saveProviders(ctx.env, others); else writeSettings(ctx.env, { CLOUDY_CLOUD_PROVIDERS: null, CLOUDY_CLOUD_PROVIDER: null });
   }
+}
+
+async function rm(ctx, [name]) {
+  const hosts = parseHosts(savedEnv(ctx.env)), host = hosts.find((h) => h.name === name);
+  if (!host) stop('No registered host has that name.', 'cloudycloud host ls');
+  if (host.ssh) stop(`${name} is a rented server and still bills.`, `give it back: cloudycloud servers release ${name}`);
+  const told = await call(host, 'DELETE', '/v1/clients/self', { timeoutMs: 10_000 }).then(() => true, (e) => e.code === 'no_key');
+  dropHost(ctx, name);
   ctx.out(`Removed ${name}. Its running sandboxes stay until their deadline.${told ? '' : `\nThe host did not answer, so it still has this computer registered. On ${name}, run: cloudycloud host revoke ${hostname().split('.')[0]}`}`);
   return 0;
 }
@@ -261,7 +268,7 @@ export async function main(argv, ctx = {}) {
     // The host side reads its settings from the same file.
     if (cmd === 'start') return await start({ ...ctx, env: { ...loadEnv(ctx.env) } }, args);
     if (cmd === 'serve') { await serve({ ...loadEnv(ctx.env) }); return undefined; }
-    if (cmd === 'code') { const port = readState(ctx.env).port || PORT; if (!(await running(port))) stop('The host service is not running.', 'cloudycloud host start'); printCode(ctx, port); return 0; }
+    if (cmd === 'code') { const port = readState(ctx.env).port || PORT; if (!(await running(port))) stop('The host service is not running.', 'cloudycloud host start'); if (args.includes('--json')) ctx.out(JSON.stringify({ code: newCode(ctx.env, '127.0.0.1', port) })); else printCode(ctx, port); return 0; }
     if (cmd === 'status') return await status({ ...ctx, env: { ...loadEnv(ctx.env) } });
     if (cmd === 'revoke') return revoke(ctx, args);
     if (cmd === 'stop' && !args.length) { if (process.platform !== 'darwin') stop('Cloudy Cloud did not start the host service on this computer, so it cannot stop it.', 'end the program that runs cloudycloud host serve'); { await unload(); rmSync(plistFile(), { force: true }); } ctx.out('The host service is stopped and will not start again by itself. Running sandboxes stay until their deadline.'); return 0; }

@@ -1,7 +1,10 @@
 // Help for `cloudy-cloud` subcommands.
 import { fileURLToPath } from 'node:url';
+import { sandboxNames } from './providers/facts.mjs';
 // Every line is at most 80 columns. The top-level help lives in bin/cloudy-cloud (it must work without node).
 const WIDTH = 80;
+const PROVIDER_NAMES = sandboxNames();
+const ONE_OF = `${PROVIDER_NAMES.slice(0, -1).join(', ')} or ${PROVIDER_NAMES.at(-1)}`;
 
 // Wraps words to WIDTH; later lines start with `indent`.
 function wrap(text, first = '', indent = '') {
@@ -50,19 +53,20 @@ const cmds = {
   on: { desc: 'Turn on cloud agents in every session of your coding agents, so plain `claude`, `codex`, `opencode`, `pi` and `omp` can use them.', usages: [['on', '[claude] [codex] [opencode] [pi] [omp]'], ['on', '--status']], rows: [['--status', 'Print which installed agents have cloud agents on']], note: 'With no name it covers every one of these agents that is installed. It adds the MCP server `cloud` to the agent\'s own user settings and lets the agent use its tools without asking. It also installs the Cloudy Cloud skills (~/.claude/skills for Claude Code, ~/.agents/skills for the others), which later versions keep current. The agent\'s built-in subagents stay available. Restart open sessions afterwards. Undo: cloudycloud off' },
   off: { desc: 'Turn off cloud agents in ordinary sessions of your coding agents.', usages: [['off', '[claude] [codex] [opencode] [pi] [omp]']], note: 'With no name it covers every agent that is installed. Removes only what `cloudycloud on` added, and the Cloudy Cloud skills unless you edited them. Your keys stay saved, and `cloudycloud` still starts a session with cloud agents. OMP also reads the MCP servers of Claude Code, Codex and opencode, so turn those off too if OMP should not have cloud agents.' },
   ls: { desc: 'List your Cloudy Cloud machines (short for `machines ls`).', usages: [['ls', '[--json]']] },
-  setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider instabox|self-hosted|microsandbox|host|boat|e2b']], rows: [
+  setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider NAME']], rows: [
     ['--more', 'Add coordinators, usage alerts and other model keys'],
     ['--check-only', 'Check everything and change nothing'],
-    ['--provider NAME', 'Check or configure one provider: instabox, self-hosted, microsandbox, host, boat or e2b'],
+    ['--provider NAME', `Check or configure one provider: ${ONE_OF}`],
     ['--default-profile NAME', 'Set the profile used when a request omits profile'],
     ['CLOUDY_CLOUD_PROVIDERS', 'Set a comma-separated provider list to check readiness for every configured provider'],
   ], note: 'Run it in a terminal: it asks for your keys.' },
-  providers: { desc: 'List, add or remove the sandbox providers that run your cloud agents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'rm', '<name>']], rows: [
-    ['(no command)', 'Each provider: key present or missing, where your keys go, and what would stop it'],
-    ['add <name>', 'Add instabox, self-hosted, microsandbox, host, boat or e2b and keep the others'],
+  providers: { desc: 'The services and computers that run your cloud agents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'test', '<name>', '[--json]'], ['providers', 'rm', '<name>']], rows: [
+    ['(no command)', 'Your providers, where your keys go, what would stop one, and what else you can add'],
+    ['add <name>', `Add ${ONE_OF}. A sandbox service asks for its key, then starts one small sandbox as a test. Run it again to replace the key`],
     ['--first', 'Try the added provider before the others'],
+    ['test <name>', 'Start one small sandbox there, use it and delete it'],
     ['rm <name>', 'Take a provider off the list; its key stays saved'],
-  ], note: 'All providers in one list must handle your keys the same way. No key value is printed.' },
+  ], note: 'Each service bills you directly. All providers in one list must handle your GitHub and model keys the same way. No key value is printed. To rent whole servers, see: cloudycloud servers --help' },
   host: { desc: 'Run sandboxes on your own computers instead of a sandbox service.', usages: [['host', 'start', '[--slots N]'], ['host', 'add', '<name>', '<code>'], ['host', 'add', '--local'], ['host', 'ls', '[--json]'], ['host', 'keys'], ['host', 'rm', '<name>'], ['host', 'code|status|stop'], ['host', 'revoke', '<computer>']], rows: [
     ['start', 'On the computer that runs sandboxes: set it up, start its background service and print the command that registers it'],
     ['--slots N', 'How many sandboxes may run there at once'],
@@ -77,6 +81,17 @@ const cmds = {
     ['stop', 'On the host: stop the background service'],
     ['serve', 'On the host: run the service in this terminal'],
   ], note: 'A Mac needs Apple silicon. Other computers reach a host over Tailscale.' },
+  servers: { desc: 'Rent bare-metal servers that run your cloud agents, and give them back.', usages: [['servers', '[--json]'], ['servers', 'types', '[PROVIDER]', '[--json]'], ['servers', 'rent', 'PROVIDER', '--type TYPE', '--hours N', '[--region R]', '[--max-cost AMOUNT]'], ['servers', 'extend', 'NAME', '--hours N', '[--max-cost AMOUNT]'], ['servers', 'release', 'NAME', '[--elsewhere]'], ['servers', 'resume', 'NAME'], ['servers', 'limit', '[AMOUNT CURRENCY]']], rows: [
+    ['(no command)', 'The servers you rent, what they cost and when they are given back'],
+    ['types', 'What you can rent now, with live prices'],
+    ['rent', 'Show the price, ask, then order a server and set it up. It bills from the order until it is given back'],
+    ['extend', 'Give a server back N hours later'],
+    ['release', 'Give a server back now'],
+    ['--elsewhere', 'Give back a server that was rented on another computer'],
+    ['resume', 'Continue a setup that stopped, or repair a server that does not answer'],
+    ['limit', 'The most that coding agents may spend on servers in 30 days. It is zero until you set it, in a terminal'],
+    ['--max-cost AMOUNT', 'The most that the server may cost in total. Needed without a terminal'],
+  ], note: 'This computer gives each server back at the end of its last paid hour, also when no session is open. Add a server provider first: cloudycloud providers add NAME.' },
   shell: { desc: 'Open a shell on a cloud machine, or run one command there.', usages: [['shell', ID, '[-- command [args...]]']], rows: [
     ['(no command)', 'Interactive login shell on the machine'],
     ['-- command', 'Run the command, stream its output and exit with its exit code'],
@@ -263,7 +278,7 @@ const hosts = {
 // `node cli-help.mjs <command> [subcommand]` (from bin/cloudy-cloud for `help <command>` and `<command> --help`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [name, sub, ...extra] = process.argv.slice(2).filter((a) => a !== '--help' && a !== '-h');
-  const subs = { providers: ['add', 'ls', 'rm'], mcp: ['add', 'ls', 'rm'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
+  const subs = { providers: ['add', 'ls', 'rm', 'test'], mcp: ['add', 'ls', 'rm'], servers: ['types', 'rent', 'extend', 'release', 'resume', 'limit'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
   // Options after a known command do not change which help is shown (e.g. `machines stop --all --help`).
   const opts = extra.every((a) => a.startsWith('-'));
   const ok = (name === 'coordinator' && (sub === undefined || Object.hasOwn(guides, sub)) && opts)

@@ -122,7 +122,7 @@ async function add(name, ctx, allowLiteral = false) {
   const uniq = literal ? [] : [...new Set(refs)];
   if (literal) out(`${name} will carry its real token on cloud machines because you allowed it. Remove it with: cloudycloud mcp rm ${name}`);
   if (uniq.length) {
-    const provider = loadEnv(env).CLOUDY_CLOUD_PROVIDER || 'instabox';
+    const set = loadEnv(env), provider = set.CLOUDY_CLOUD_PROVIDERS?.split(',')[0].trim() || set.CLOUDY_CLOUD_PROVIDER || 'instabox';
     const h = hosts.map((x) => `--host ${shq(x)}`).join(' ');
     out('This server sends a secret. Cloud machines run agents with permission checks off, so the value is not copied.');
     if (provider === 'microsandbox' || provider === 'host') {
@@ -130,8 +130,8 @@ async function add(name, ctx, allowLiteral = false) {
       // --allow-literal only rewrites a literal value found in the entry; when it already holds ${...} references the hint must say where the value goes first.
       if (literals) out(`  To run it anyway, keep the real token on each machine: cloudycloud mcp add ${shq(name)} --allow-literal`);
       else out(`  To run it anyway, put the real token in the ${name} entry in your Claude Code config, then rerun: cloudycloud mcp add ${shq(name)} --allow-literal`);
-    } else if (provider === 'self-hosted') {
-      out(`It is written as ${uniq.map((r) => `\${${r}}`).join(', ')}; the self-hosted provider has no secret store, so a worker gets the real value only if you allow the copy onto the machine.`);
+    } else if (provider !== 'instabox') {
+      out(`It is written as ${uniq.map((r) => `\${${r}}`).join(', ')}; Cloudy Cloud cannot store this token at ${provider}, so a worker gets the real value only if you allow the copy onto the machine.`);
       if (literals) out(`  To allow it:  cloudycloud mcp add ${shq(name)} --allow-literal`);
       else out(`  To allow it, put the real token in the ${name} entry in your Claude Code config, then rerun: cloudycloud mcp add ${shq(name)} --allow-literal`);
     } else {

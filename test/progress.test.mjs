@@ -185,3 +185,10 @@ test('omp fixtures: tools, tokens, model and final text; the 401 fixture is an e
   assert.equal(e.final.is_error, true);
   assert.match(e.final.result, /401 invalid api key/);
 });
+
+test('a progress line redacts E2B and boat keys by their prefix', async () => {
+  const { stepOf } = await import('../src/progress.mjs');
+  for (const key of ['e2b_0123456789abcdef', 'boat_0123456789abcdef', 'ibk_0123456789abcdef']) {
+    assert.equal(stepOf({ name: 'Bash', input: { command: `echo ${key}` } }), 'Bash echo [redacted]');
+  }
+});
