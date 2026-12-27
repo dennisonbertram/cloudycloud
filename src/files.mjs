@@ -204,7 +204,7 @@ export async function fetchFiles(a, ctx) {
       fs.mkdirSync(path.join(work, 'parts'));
       fs.mkdirSync(path.join(work, 'out'));
       for (let n = 0, left = list.bytes; left > 0; n++) {
-        const data = Buffer.from(await a.sandbox.files.read(`${dir}/parts/${n}`));
+        const data = Buffer.from(await a.sandbox.files.read(`${dir}/parts/${n}`, { format: 'bytes' }));
         if (data.length !== Math.min(PART, left)) throw new Error('a part of the files arrived incomplete');
         fs.writeFileSync(path.join(work, 'parts', String(n)), data);
         left -= data.length;
@@ -224,7 +224,7 @@ export async function fetchFiles(a, ctx) {
 }
 
 // The step that saves files the copy could not bring back.
-export const filesNext = (id, dir) => `Save the files by hand: cloudycloud shell ${id} -- tar -C ${dir} -cf - . > files.tar\nThen stop agent ${id} with cloud_agent_stop, which deletes its machine`;
+export const filesNext = (id, dir) => `Save the files by hand: cloudycloud shell ${id} -- tar -C ${dir} -cf - . > files.tar\nThen stop agent ${id} with cloud_agent_stop, or in a terminal: cloudycloud machines stop ${id}`;
 
 // What the result text says about the files that came back.
 export function filesText(a) {

@@ -68,7 +68,7 @@ test('files go to the machine and come back, without links, repos or the executa
   const { a, box } = await agent(filesArg({ files_in: from, files_out: to }).files);
   await sendFiles(a);
   assert.equal(fs.readFileSync(path.join(box, 'files-in/brief.txt'), 'utf8'), 'read me');
-  put(path.join(box, 'files-out'), { 'site/page.html': 'hi', '.git/config': 'evil', 'big.bin': Buffer.alloc(9_000_000, 7) });
+  put(path.join(box, 'files-out'), { 'site/page.html': 'hi', '.git/config': 'evil', 'big.bin': Buffer.alloc(9_000_000, 200) });
   fs.chmodSync(path.join(box, 'files-out/site/page.html'), 0o755);
   fs.symlinkSync('/etc/passwd', path.join(box, 'files-out/link'));
   await fetchFiles(a, ctx);
@@ -76,7 +76,7 @@ test('files go to the machine and come back, without links, repos or the executa
   assert.equal(a.filesUnsaved, false);
   assert.deepEqual(a.files.out.files.map((f) => f.path), ['big.bin', 'site/page.html']);
   assert.deepEqual(a.files.out.skipped, [{ path: '.git/config', reason: 'it is in a .git folder' }, { path: 'link', reason: 'it is a link' }].map((s) => (s.path === '.git/config' ? { ...s, path: '.git' } : s)));
-  assert.ok(fs.readFileSync(path.join(to, 'big.bin')).equals(Buffer.alloc(9_000_000, 7)));
+  assert.ok(fs.readFileSync(path.join(to, 'big.bin')).equals(Buffer.alloc(9_000_000, 200)));
   assert.equal(fs.statSync(path.join(to, 'site/page.html')).mode & 0o111, 0);
   assert.deepEqual(fs.readdirSync(path.dirname(to)), ['out'], 'no work folder is left');
   assert.deepEqual(fs.readdirSync(box).filter((f) => f.startsWith('.cloudy')), []);

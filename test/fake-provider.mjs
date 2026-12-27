@@ -91,7 +91,11 @@ export async function fakeSandbox(github = currentGithub) {
     killed: false,
     files: {
       write: (p, d) => { sbx.writes.push(p); sbx.writeAt[p] = sbx.cmds.length; return writeFile(map(p), d); },
-      read: (p) => readFile(map(p)),
+      read: async (p, o) => { // like the Instabox SDK: a file that is not text needs format 'bytes'
+        const data = await readFile(map(p));
+        if (o?.format !== 'bytes' && !data.equals(Buffer.from(data.toString()))) throw new Error("file is not UTF-8 text; read it with { format: 'bytes' }");
+        return data;
+      },
     },
     cmds: [],
     writes: [],
