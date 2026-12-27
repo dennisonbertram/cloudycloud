@@ -4036,6 +4036,18 @@ test('a rejected or limited saved Claude account gets its own cause, not the tur
   }
 });
 
+test('a limited account is named even when the turn failed before it reported a session', async () => {
+  const { start, wait } = await setup({ createSandbox: async () => {
+    const sbx = await timeoutSandbox()(), real = sbx.commands.run;
+    sbx.commands.run = async (cmd, o = {}) => {
+      if (!/(claude|bin\/cloudy-cloud) -p /.test(cmd)) return real(cmd, o);
+      throw Object.assign(new Error('exit status 1'), { exitCode: 1, stdout: `${JSON.stringify({ type: 'result', is_error: true, api_error_status: 429, result: 'API Error' })}\n`, stderr: '' });
+    };
+    return sbx;
+  } });
+  assert.match(await wait([await start()]), /has reached its usage limit[\s\S]*cloudycloud setup/);
+});
+
 test('a rate limit on a Boat account never tells the user to run Instabox commands', async () => {
   const provider = { ...createFakeProvider(undefined, { hasProxySecrets: false, hasConsentedSecrets: true }), name: 'boat', plan: async () => ({ tier: 'box_20', specs: [], startsPerMinute: 10, maxRunning: 5, maxMachines: 5 }) };
   const queue = startQueue({}, provider, () => [].values(), { sleep: async () => {} });

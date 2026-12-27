@@ -1,4 +1,6 @@
+import { checkText } from '../src/check.mjs';
 import { PRICE } from '../src/machine.mjs';
+import { checkText } from '../src/check.mjs';
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -205,4 +207,10 @@ test('plan-limit guidance for another provider never gives Instabox upgrade comm
     assert.match(t, /Upgrade your Boat plan/, code);
     assert.match(guide(code, { plan: { ...plan, tier: 'pro' }, provider: 'instabox' }), /instabox@latest workspace plan/, code);
   }
+});
+
+test('a rejected or limited account: the check summary does not say to message the agent again', () => {
+  const a = { id: 'ab12cd34', branch: 'b' }, check = { status: 'not_run', command: 'npm test', rounds: 1 };
+  assert.match(checkText(a, { check }), /send cloud_agent_message/);
+  for (const flag of ['accountRejected', 'usageLimit']) assert.doesNotMatch(checkText(a, { check, [flag]: true }), /Next step/);
 });

@@ -1580,11 +1580,12 @@ async function work(a, message, first, ctx, t) {
   const fresh = first || onReplacement(a, t);
   const dead = r.capped ? false : fresh ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
   // Only a plain Claude worker runs on the saved Claude account: a profile has its own key, a coordinator its own sign-in.
-  const apiStatus = !a.profile && a.role === 'worker' && r.error && !r.capped && !r.pushOnly ? r.apiStatus : undefined;
+  const apiStatus = !a.profile && a.role === 'worker' && r.error && !r.gone && !r.capped && !r.pushOnly ? r.apiStatus : undefined;
   const rejected = apiStatus === 401 || apiStatus === 403;
-  const limit = r.error && !dead && !r.capped && !r.pushOnly ? accountLimit(r.text) ?? accountLimit(r.limitText) ?? (apiStatus === 429 ? {} : undefined) : undefined;
+  const limit = r.error && !r.gone && !r.capped && !r.pushOnly ? accountLimit(r.text) ?? accountLimit(r.limitText) ?? (apiStatus === 429 ? {} : undefined) : undefined;
   if (limit) r = { ...r, usageLimit: true };
-  if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(rejected ? 'account_rejected' : limit ? 'usage_limit' : dead ? 'agent_failed' : fresh ? 'turn_failed_open' : 'worker_error', { ...limit, status: apiStatus, id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
+  if (rejected) r = { ...r, accountRejected: true };
+  if (r.error && (rejected || limit || !/Next step:/.test(r.text))) r = { ...r, text: `${r.text}\n${guide(rejected ? 'account_rejected' : limit ? 'usage_limit' : dead ? 'agent_failed' : fresh ? 'turn_failed_open' : 'worker_error', { ...limit, status: apiStatus, id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
   if (a.check && fresh && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
   if (r.check) r = { ...r, text: `${checkText(a, r)}\n\n${r.text}` }; // the outcome is the first line

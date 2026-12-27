@@ -222,6 +222,14 @@ echo ok
 }
 const withPath = (dir, more = {}) => ({ PATH: `${dir}:${process.env.PATH}`, ...more });
 
+test('claude_check tests the token itself, not an API key exported in the shell', () => {
+  const d = tmp();
+  writeFileSync(join(d, 'claude'), '#!/bin/sh\n[ -z "$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$ANTHROPIC_BASE_URL" ] && exit 0\necho "401 wrong credential"; exit 1\n');
+  chmodSync(join(d, 'claude'), 0o755);
+  const r = fn('claude_check "$1"; echo "$ANTHROPIC_API_KEY"', [TOKEN], withPath(d, { ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't', ANTHROPIC_BASE_URL: 'http://x' }));
+  assert.equal(r.stdout, 'ok\nk\n'); // the caller's own key stays set
+});
+
 test('claude_check: ok, rejected, no network and timeout; token only in the environment', () => {
   const d = claudeStub();
   let r = fn('claude_check "$1"', [TOKEN], withPath(d));
@@ -237,6 +245,12 @@ test('claude_check: ok, rejected, no network and timeout; token only in the envi
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(busy))), /^unrun /);
   const full = claudeStub({ fail: "You've hit your weekly limit · resets 12am (UTC)\n" });
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(full))), /^limit You've hit your weekly limit/);
+  for (const [said, want] of [
+    ['API Error: 403 blocked by your organization network policy', /^fail /], ['API Error: 429 rate_limit_error', /^limit /],
+    ['API Error: 404 model not found', /^unrun /], ['connect ETIMEDOUT', /^unrun /], ['API Error: 400 invalid_request_error', /^unrun /],
+  ]) assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(claudeStub({ fail: `${said}\n` })))), want, said);
+  const split = claudeStub({ fail: `401 ${TOKEN.slice(0, 40)}\r${TOKEN.slice(40)}\n` });
+  assert.ok(!out1(fn('claude_check "$1"', [TOKEN], withPath(split))).includes(TOKEN.slice(0, 40)));
   const slow = claudeStub({ sleep: '1' });
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(slow, { CLOUDY_CLOUD_CHECK_SECONDS: '1' }))), /^unrun it took longer than 1 seconds/);
 });

@@ -1054,10 +1054,17 @@ parse_claude() {
   return 1
 }
 
+# as_token TOKEN COMMAND...: runs COMMAND signed in with TOKEN only. Claude Code prefers the unset ones over the token. Call it in a subshell.
+as_token() {
+  unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
+  export CLAUDE_CODE_OAUTH_TOKEN="$1"; shift
+  exec "$@"
+}
+
 # claude_account [TOKEN]: prints the email of the Claude account (the local login, or the one the token belongs to).
 claude_account() {
   local json
-  if [ -n "${1:-}" ]; then json=$(CLAUDE_CODE_OAUTH_TOKEN="$1" claude auth status </dev/null 2>/dev/null) || true
+  if [ -n "${1:-}" ]; then json=$(as_token "$1" claude auth status </dev/null 2>/dev/null) || true
   else json=$(claude auth status </dev/null 2>/dev/null) || true; fi
   printf '%s' "$json" | node -e '
     let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
@@ -1068,21 +1075,23 @@ claude_account() {
 claude_check() {
   local f rc pid wd out reason secs=${CLOUDY_CLOUD_CHECK_SECONDS:-60}
   f=$(mktemp) || { echo "unrun could not create a temporary file"; return; }
-  CLAUDE_CODE_OAUTH_TOKEN="$1" claude -p --model haiku "Reply with ok" </dev/null >"$f" 2>&1 &
+  trap 'rm -f "${f:-}"' EXIT # runs in $(...), so an interrupted check leaves no file
+  ( as_token "$1" claude -p --model haiku "Reply with ok" ) </dev/null >"$f" 2>&1 &
   pid=$!
   ( sleep "$secs" & sp=$!; trap 'kill $sp 2>/dev/null; exit 0' TERM; wait $sp; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
   wd=$!
   wait "$pid" 2>/dev/null; rc=$?
   kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null
   out=$(<"$f"); rm -f "$f"
-  out=${out//"$1"/}
-  reason=$(printf '%s' "$out" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-120)
+  out=${out//$'\r'/}; out=${out//"$1"/}
+  reason=$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-120)
   if [ "$rc" -eq 0 ]; then echo ok
   elif [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then echo "unrun it took longer than $secs seconds"
-  elif printf '%s' "$out" | grep -qiE "(hit|reached) your [a-z0-9 -]*limit|usage limit"; then echo "limit ${reason:-usage limit reached}"
-  elif printf '%s' "$out" | grep -qiE 'enotfound|econn|network|fetch failed|timed out|offline|could not resolve|unable to connect|overloaded|api error: (429|5[0-9][0-9])'; then echo "unrun ${reason:-no network}"
-  elif printf '%s' "$out" | grep -qiE '401|authenticat|invalid|expired|unauthori|log ?in|oauth|revoked'; then echo "fail ${reason:-the token was rejected}"
-  else echo "fail ${reason:-claude exited with code $rc}"; fi
+  elif printf '%s' "$out" | grep -qiE "(hit|reached) your [a-z0-9 -]*limit|usage limit|api error: 429"; then echo "limit ${reason:-usage limit reached}"
+  elif printf '%s' "$out" | grep -qE '(^|[^0-9])40[13]([^0-9]|$)'; then echo "fail ${reason:-the token was rejected}"
+  elif printf '%s' "$out" | grep -qiE 'enotfound|econn|etimedout|network|fetch failed|timed out|offline|could not resolve|unable to connect|overloaded|api error: 5[0-9][0-9]'; then echo "unrun ${reason:-no network}"
+  elif printf '%s' "$out" | grep -qiE 'authenticat|invalid (api key|bearer|token)|expired|unauthori|log ?in|oauth|revoked'; then echo "fail ${reason:-the token was rejected}"
+  else echo "unrun ${reason:-claude exited with code $rc}"; fi
 }
 
 CAPTURE_FILE=""; CAPTURE_TTY=""; PREFETCH_PID=""; PREFETCH_FILE=""
