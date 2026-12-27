@@ -54,7 +54,7 @@ const sentByCloudyCloud = (env) => new Set([...OWN_KEYS, ...profileKeyNames(env)
 // Names a bridged variable may never take: the machine's shell and tooling read them, so a dotenv file could
 // change how Claude and its launcher run. PATH picks executables; XDG_* changes where git, npm and friends
 // load configuration (XDG_CONFIG_HOME can point git's global config — credential helpers included — at repo
-// content); INSTABOX_*, VERCEL_SANDBOX_* and CLOUDFLARE_SANDBOX_* repoint where sandboxes run; npm_config_*/NPM_CONFIG_* and NODE_* reach every node
+// content); INSTABOX_*, VERCEL_SANDBOX_*, CLOUDFLARE_SANDBOX_* and MODAL_* repoint where sandboxes run; npm_config_*/NPM_CONFIG_* and NODE_* reach every node
 // or npm process; PYTHON*/RUBY*/PERL5* and JAVA_TOOL_OPTIONS/_JAVA_OPTIONS preload code; the proxy variables
 // redirect HTTPS traffic (any case); CURL_*/SSL_CERT_*/REQUESTS_CA_BUNDLE weaken TLS checks; EDITOR/VISUAL/
 // PAGER/BROWSER and PROMPT_COMMAND run commands; TERM* changes terminal behaviour; TMPDIR relocates temp
@@ -63,7 +63,7 @@ const sentByCloudyCloud = (env) => new Set([...OWN_KEYS, ...profileKeyNames(env)
 const DENIED_EXACT = new Set(['PATH', 'HOME', 'USER', 'SHELL', 'IFS', 'ENV', 'BASH_ENV', 'CDPATH', 'PS1', 'PS2', 'PS4', 'PROMPT_COMMAND', 'NODE_OPTIONS', 'NODE_PATH',
   'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'REQUESTS_CA_BUNDLE', 'EDITOR', 'VISUAL', 'PAGER', 'BROWSER', 'TMPDIR']);
 const DENIED_PREFIX = ['TMUX', 'LD_', 'DYLD_', 'NODE_', 'GIT_', 'SSH_', 'CLOUDY_CLOUD_', 'CLAUDE_', 'ANTHROPIC_',
-  'XDG_', 'INSTABOX_', 'npm_config_', 'NPM_CONFIG_', 'PYTHON', 'RUBY', 'PERL5', 'CURL_', 'SSL_CERT_', 'TERM', 'VERCEL_SANDBOX_', 'CLOUDFLARE_SANDBOX_'];
+  'XDG_', 'INSTABOX_', 'npm_config_', 'NPM_CONFIG_', 'PYTHON', 'RUBY', 'PERL5', 'CURL_', 'SSL_CERT_', 'TERM', 'VERCEL_SANDBOX_', 'CLOUDFLARE_SANDBOX_', 'MODAL_'];
 // The proxy variables in any letter case: HTTP_PROXY, http_proxy, Https_Proxy, ...
 const DENIED_CASELESS = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY']);
 const deniedName = (name) => DENIED_EXACT.has(name) || DENIED_CASELESS.has(name.toUpperCase()) || name.toLowerCase().startsWith('npm_config_') || DENIED_PREFIX.some((p) => name.startsWith(p));

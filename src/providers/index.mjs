@@ -77,6 +77,8 @@ const REGISTRY = {
   vercel: () => import('./vercel.mjs'),
   daytona: () => import('./daytona.mjs'),
   blaxel: () => import('./blaxel.mjs'),
+  modal: () => import('./modal.mjs'),
+  cloudflare: () => import('./cloudflare.mjs'),
 };
 
 /** Ordered, de-duplicated provider configuration. A legacy single setting remains the fallback. */

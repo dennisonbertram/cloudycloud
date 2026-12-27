@@ -4,6 +4,22 @@
 const problem = (message, next, code = 'no_key') => Object.assign(new Error(`${message}\nNext step: ${next}`), { code });
 
 const STEPS = {
+  async vercel(env, { fetchFn = fetch, out }) {
+    if (env.VERCEL_SANDBOX_PROJECT_ID) return {};
+    const { listProjects } = await import('./providers/vercel.mjs'), found = await listProjects(env, { fetchFn });
+    if (found?.length === 1) { out(`Vercel project: ${found[0].name}`); return { VERCEL_SANDBOX_PROJECT_ID: found[0].id }; }
+    throw problem(`Which Vercel project to use is not known, so nothing was saved.${found?.length ? ` This token reaches: ${found.slice(0, 20).map((x) => `${x.name} (${x.id})`).join(', ')}.` : ''} The project only groups the sandboxes.`, 'run cloudycloud providers add vercel again and give the Project ID', 'bad_request');
+  },
+  // Deploys our Worker into the user's account. The token goes to wrangler only and is not returned, so it is never saved.
+  async cloudflare(env, { out, typed, deploy }) {
+    if (env.CLOUDFLARE_SANDBOX_API_KEY && env.CLOUDFLARE_SANDBOX_URL && !typed.CLOUDFLARE_API_TOKEN) return {};
+    deploy ??= (await import('./providers/cloudflare-deploy.mjs')).deploy;
+    out(`Deploying the Worker into the Cloudflare account ${env.CLOUDFLARE_ACCOUNT_ID}. This takes a few minutes.`);
+    const { url, key } = await deploy(env);
+    out('Deployed. The token was not saved.');
+    return { CLOUDFLARE_SANDBOX_URL: url, CLOUDFLARE_SANDBOX_API_KEY: key };
+  },
+
   // Says which permissions the key has, so a missing one is named now and not at the first job.
   async daytona(env, { fetchFn = fetch, out }) {
     const again = 'cloudycloud providers add daytona', page = 'https://app.daytona.io/dashboard/keys';

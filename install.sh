@@ -448,6 +448,18 @@ check_proxy_secrets() { # optional $1: the Instabox key
 }
 
 MSB_DOCS=https://github.com/dennisonbertram/cloudycloud#run-on-this-computer-with-microsandbox-experimental
+# Sandbox services that `cloudycloud providers add` connects (src/providers/facts.mjs; a test compares them). Boat and E2B have their own steps below.
+SERVICES="vercel daytona blaxel modal cloudflare"
+is_service() { case " $SERVICES " in *" ${1:--} "*) return 0 ;; esac; return 1; }
+known_provider() { case $1 in instabox|self-hosted|microsandbox|host|boat|e2b) return 0 ;; esac; is_service "$1"; }
+PROVIDER_CHOICES="instabox, self-hosted, microsandbox, host, boat, e2b, ${SERVICES// /, }"
+
+# setup_service NAME ROOT: its key, a live test and its place in the provider list, asked by `providers add`.
+setup_service() {
+  case ",$(get_saved CLOUDY_CLOUD_PROVIDER),$(get_saved CLOUDY_CLOUD_PROVIDERS | tr -d '[:space:]')," in *",$1,"*) if ! yn "$1 is connected. Replace its key?"; then return 0; fi ;; esac
+  node "$2/src/providers-cli.mjs" add "$1" || { bad "$1 is not connected, so setup cannot continue. Run $(rerun_cmd) --provider $1 again."; exit 1; }
+}
+
 # check_setup: setup --check-only. Runs every check without asking or changing anything, and ends with a verdict.
 # Exit status is 1 when something needs fixing; warnings (a check that could not run) do not fail it.
 check_setup_provider() {
@@ -526,6 +538,10 @@ check_setup_provider() {
       hint "Or keep keys off the sandbox: E2B's network proxy adds them with"
       hint "CLOUDY_CLOUD_E2B_KEYS_AT_PROXY=yes."
     fi
+  elif is_service "$provider"; then
+    while IFS=$'\t' read -r state v l; do
+      case $state in ok) ok "$v" ;; warn) warn "$v" "$l" ;; *) bad "$v"; hint "$l"; fails=1; setupfix=1 ;; esac
+    done < <(CLOUDY_CLOUD_CONFIG="$(cfg)" node "$root/src/provider-check.mjs" "$provider" || printf 'bad\tThe check could not run\tcloudycloud providers test %s\n' "$provider")
   else
     key=$(eff INSTABOX_API_KEY)
     if [ -z "$key" ]; then bad "No Instabox key is saved"; fails=1; setupfix=1
@@ -623,7 +639,7 @@ check_setup_provider() {
     if [ -z "$name" ] && { [ -n "$(eff $n)" ] || { [ "$provider" = instabox ] && is_proxied $n; }; }; then name=$n; [ -z "$(eff $n)" ] || lit=1; fi
   done
   if [ -z "$name" ]; then bad "No Claude token is saved, so cloud agents cannot sign in"; fails=1; setupfix=1
-  elif [ "$provider" != self-hosted ] && [ "$provider" != e2b ] && [ -n "$lit" ] && ! is_proxied "$name"; then
+  elif [ "$provider" != self-hosted ] && [ "$provider" != e2b ] && ! is_service "$provider" && [ -n "$lit" ] && ! is_proxied "$name"; then
     bad "$name is a plain value, not a proxy secret"; fails=1; setupfix=1
     hint "Instabox refuses to copy a real key to a machine."
     hint "Rerun setup to store it as a proxy secret."
@@ -710,6 +726,8 @@ check_setup_provider() {
       bad "GH_TOKEN is not allowed in an E2B sandbox"; fails=1; setupfix=1
       hint "Set CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes to allow it"
     else ok "GH_TOKEN is saved" "the value goes into each sandbox"; fi
+  elif is_service "$provider"; then
+    if [ -n "$(eff GH_TOKEN)" ]; then ok "GH_TOKEN is saved"; else bad "GH_TOKEN is not saved, so cloud agents cannot push"; fails=1; setupfix=1; fi
   else
     state=$(gh_secret_state "$key")
     case $state in
@@ -751,7 +769,7 @@ check_setup() {
   if [ -z "$configured" ]; then check_setup_provider "$(eff CLOUDY_CLOUD_PROVIDER)"; return $?; fi
   configured=${configured//,/ }
   for name in $configured; do
-    case $name in instabox|self-hosted|microsandbox|host|boat|e2b) ;; *) bad "Unknown provider \"$name\"" "remove it from CLOUDY_CLOUD_PROVIDERS"; rc=1; continue ;; esac
+    if ! known_provider "$name"; then bad "Unknown provider \"$name\"" "remove it from CLOUDY_CLOUD_PROVIDERS"; rc=1; continue; fi
     case $seen in *" $name "*) continue ;; esac
     seen="$seen$name "
     check_setup_provider "$name" || rc=1
@@ -962,6 +980,7 @@ more_key() { case $1 in PARTICLE_API_KEY|OPENROUTER_API_KEY|OPENAI_API_KEY|CLOUD
 # coordinator flow, microsandbox has no coordinator support, and local coordinators use docker, not podman.
 coordinators_offered() {
   case ${PROVIDER:-$(eff CLOUDY_CLOUD_PROVIDER)} in self-hosted|microsandbox|host|boat|e2b) return 1 ;; esac
+  ! is_service "${PROVIDER:-$(eff CLOUDY_CLOUD_PROVIDER)}" || return 1
   [ "$(eff CLOUDY_CLOUD_CONTAINER_RUNTIME)" != podman ] || return 1
   command -v docker >/dev/null 2>&1 || ! command -v podman >/dev/null 2>&1
 }
@@ -1383,8 +1402,10 @@ setup_gh_on_box() {
     yn "Replace it?" || return 0
   fi
   drain_tty
-  ask "GitHub token" "Cloud agents push their branches with it. It is written into each E2B sandbox," \
-    "which you allowed above. Create a fine-grained token at" \
+  local where="It is written into each E2B sandbox, which you allowed above."
+  ! is_service "$PROVIDER" || where="It is saved on this computer."
+  ask "GitHub token" "Cloud agents push their branches with it." "$where" \
+    "Create a fine-grained token at" \
     "https://github.com/settings/personal-access-tokens/new" \
     "Repository access: only the repos you will use with cloudy-cloud." \
     "Permissions: Contents, Pull requests and Workflows read and write; Actions read."
@@ -1722,14 +1743,16 @@ summary_row() {
   esac
 }
 
-# choose_provider [NAME [DEFAULT]]: sets PROVIDER to instabox, self-hosted, boat or e2b, asking unless NAME is given. Enter means DEFAULT (instabox).
+# choose_provider [NAME [DEFAULT]]: sets PROVIDER to instabox, self-hosted, boat, e2b or a service, asking unless NAME is given. Enter means DEFAULT (instabox).
 # Nothing is saved here; a changed provider is written once its own step has what it needs.
 choose_provider() {
   local a def=${2:-instabox} d1="" d2="" d3="" d4="" defnum=1
+  if is_service "${1:-}"; then PROVIDER=$1; return 0; fi
+  if [ -z "${1:-}" ] && is_service "$def"; then PROVIDER=$def; return 0; fi # a connected service stays; --provider switches
   case ${1:-} in
     instabox|self-hosted|boat|e2b) PROVIDER=$1; return 0 ;;
     "") ;;
-    *) bad "Unknown provider \"$1\"" "use --provider instabox, --provider self-hosted, --provider boat or --provider e2b" >&2; exit 1 ;;
+    *) bad "Unknown provider \"$1\"" "use --provider NAME, one of: $PROVIDER_CHOICES" >&2; exit 1 ;;
   esac
   case $def in self-hosted) d2=" (saved, Enter keeps it)"; defnum=2 ;; boat) d3=" (saved, Enter keeps it)"; defnum=3 ;; e2b) d4=" (saved, Enter keeps it)"; defnum=4 ;; *) d1=" (default)" ;; esac
   drain_tty
@@ -1804,7 +1827,7 @@ worker_usable() {
     # A proxy-secret name resolves only on Instabox: boat, e2b and self-hosted write real values and
     # have nothing to substitute a bare name with, so only a saved value counts for them.
     [ "$PROVIDER" = instabox ] && is_proxied $n && return 0
-    case $PROVIDER in self-hosted|boat|e2b) [ -n "$(get_saved $n)" ] && return 0 ;; esac
+    if [ "$PROVIDER" != instabox ] && [ -n "$(get_saved $n)" ]; then return 0; fi
   done
   [ -f "$(codex_auth_file)" ]
 }
@@ -1815,7 +1838,7 @@ incomplete() { INCOMPLETE="${INCOMPLETE:+$INCOMPLETE; }$1"; }
 next_setup_cmd() {
   local c; c=$(rerun_cmd)
   case $INCOMPLETE in *"coordinator image"*) c="$c --more" ;; esac
-  case ${PROVIDER:-} in self-hosted|boat|e2b) c="$c --provider $PROVIDER" ;; esac
+  case ${PROVIDER:-instabox} in instabox) ;; *) c="$c --provider $PROVIDER" ;; esac
   printf '%s' "$c"
 }
 
@@ -1841,7 +1864,7 @@ list_hint() {
   hint "$cc providers add $1"
 }
 
-usage() { echo "Usage: cloudycloud setup [--more] [--provider instabox|self-hosted|microsandbox|host|boat|e2b] [--default-profile NAME] [--check-only]" >&2; }
+usage() { echo "Usage: cloudycloud setup [--more] [--provider NAME] [--default-profile NAME] [--check-only]" >&2; }
 
 # offer_always_on ROOT: cloud agents in plain `claude`, `codex`, `opencode`, `pi` and `omp` sessions, so nobody has to remember a separate command.
 ALWAYS_ON=0
@@ -1904,7 +1927,7 @@ main() {
     esac
   done
   provider_arg=${provider_arg:-${CLOUDY_CLOUD_PROVIDER:-}} # an exported name resolves like the flag, so the launcher's setup offer follows the shell's provider
-  case $provider_arg in ""|instabox|self-hosted|microsandbox|host|boat|e2b) ;; *) bad "Unknown provider \"$provider_arg\"" "use --provider instabox, self-hosted, microsandbox, host, boat or e2b" >&2; exit 2 ;; esac
+  if [ -n "$provider_arg" ] && ! known_provider "$provider_arg"; then bad "Unknown provider \"$provider_arg\"" "use --provider NAME, one of: $PROVIDER_CHOICES" >&2; exit 2; fi
   if [ -n "$default_profile_arg" ]; then
     if [ "$default_profile_arg" != claude ] && ! [[ $default_profile_arg =~ ^[A-Za-z][A-Za-z0-9_-]{0,31}$ ]]; then bad "Invalid default profile name" "use claude or a profile name from profiles.json" >&2; exit 2; fi
   fi
@@ -1986,7 +2009,7 @@ EOT
   link_skill "$root"
 
   # Instabox is the default; the question appears only when a non-default choice is saved and neither --provider nor an exported name resolved one. Enter keeps the saved one.
-  case $saved_provider in self-hosted|boat|e2b) ;; *) [ -n "$provider_arg" ] || provider_arg=instabox ;; esac
+  case $saved_provider in self-hosted|boat|e2b) ;; *) [ -n "$provider_arg" ] || is_service "$saved_provider" || provider_arg=instabox ;; esac
   choose_provider "$provider_arg" "$saved_provider"
   choose_agents
   if agents_has claude; then
@@ -2013,6 +2036,9 @@ EOT
     [ -n "$(get_saved E2B_API_KEY)" ] || { bad "No E2B key is saved, so setup cannot continue. Run $(rerun_cmd) --provider e2b again."; exit 1; }
     # Unlike Instabox (the default), e2b must save the provider line or the launcher falls back to instabox.
     [ "$saved_provider" = e2b ] || write_env CLOUDY_CLOUD_PROVIDER e2b || { bad "Could not write $(cfg)." >&2; exit 1; }
+  elif is_service "$PROVIDER"; then
+    step 2 "$PROVIDER"
+    setup_service "$PROVIDER" "$root"
   else
     step 2 "Instabox key"
     setup_instabox
@@ -2025,23 +2051,23 @@ EOT
     step 3 "Claude token"; setup_claude
     case $STATUS_CLAUDE in OK*) ;; *) incomplete "no Claude token is saved" ;; esac
   else step 3 "Worker keys"; hint "No Claude token is needed for $AGENTS."; fi
-  if [ "$PROVIDER" = self-hosted ]; then step 4 "Optional keys"; elif [ "$PROVIDER" = boat ]; then step 4 "GitHub token"; setup_github_boat; elif [ "$PROVIDER" = e2b ]; then step 4 "GitHub token"; setup_gh_on_box; else step 4 "GitHub token"; setup_github; fi
+  if [ "$PROVIDER" = self-hosted ]; then step 4 "Optional keys"; elif [ "$PROVIDER" = boat ]; then step 4 "GitHub token"; setup_github_boat; elif [ "$PROVIDER" = e2b ] || is_service "$PROVIDER"; then step 4 "GitHub token"; setup_gh_on_box; else step 4 "GitHub token"; setup_github; fi
   STATUS_GH=${GH_RESULT:-"not confirmed"}
   # A boat or e2b worker cannot push without GH_TOKEN — like Instabox it is required, not optional.
   case $PROVIDER in self-hosted) ;; *) case $STATUS_GH in OK*) ;; *) incomplete "the GitHub token is not confirmed" ;; esac ;; esac
   [ "$PROVIDER" != boat ] || [ "$(get_saved CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX)" = yes ] || incomplete "credentials are not allowed on boat sandboxes"
   [ "$PROVIDER" != e2b ] || [ "$(get_saved CLOUDY_CLOUD_E2B_KEYS_AT_PROXY)" = yes ] || [ "$(get_saved CLOUDY_CLOUD_E2B_TOKEN_ON_BOX)" = yes ] || incomplete "credentials are not allowed on E2B sandboxes"
   if [ "$more" = 1 ]; then
-    case $PROVIDER in self-hosted|boat|e2b) ;; *) setup_alerts ;; esac
+    [ "$PROVIDER" != instabox ] || setup_alerts
     # The OpenAI key is offered when codex is chosen or installed, even if claude was chosen too.
     if ! agents_has codex && command -v codex >/dev/null; then
       setup_provider OPENAI_API_KEY OpenAI https://platform.openai.com/api-keys "Codex workers" "Or use your ChatGPT login instead: codex login, then: install -m 600 ~/.codex/auth.json ~/.config/cloudy-cloud/codex-auth.json"
     fi
     ask_worker_keys
-    case $PROVIDER in self-hosted|boat|e2b) ;; *)
+    if [ "$PROVIDER" = instabox ]; then
       store_coordinator_key || true # the coordinator copy of your Instabox key; nested coordinators need it even if you build no image now
       offer_coordinators "$root"
-    ;; esac
+    fi
     case $STATUS_COORD in failed*) incomplete "the coordinator image was not saved" ;; esac
   elif ! worker_usable; then
     # A first worker needs some credential. Ask for the keys the chosen agents use.
@@ -2070,6 +2096,10 @@ EOT
     summary_row "E2B key" "$STATUS_E2B"
     ! agents_has claude || summary_row "Claude token" "$STATUS_CLAUDE"
     summary_row "GitHub token" "$STATUS_GH"
+  elif is_service "$PROVIDER"; then
+    summary_row "$PROVIDER" "OK (connected and tested)"
+    ! agents_has claude || summary_row "Claude token" "$STATUS_CLAUDE"
+    summary_row "GitHub token" "$STATUS_GH"
   else
     summary_row "Instabox key" "$STATUS_INSTABOX"
     ! agents_has claude || summary_row "Claude token" "$STATUS_CLAUDE"
@@ -2085,7 +2115,7 @@ EOT
     hint "It is on branch $branch at $sha."
     hint "To update, run this in that folder: git pull && npm install"
   fi
-  local prov=""; case $PROVIDER in self-hosted|boat|e2b) prov=" --provider $PROVIDER" ;; esac
+  local prov=""; [ "$PROVIDER" = instabox ] || prov=" --provider $PROVIDER"
   hint "To change a key later, run: $(rerun_cmd)$prov"
   hint "Restart any open cloudycloud session to use the new keys."
   list_hint "$PROVIDER"
@@ -2111,13 +2141,12 @@ EOT
   hint "Recommended: block direct pushes to your main branch. In a repo, run: cloudycloud protect"
   echo
   printf '  %s\n' "Setup complete."
-  case $PROVIDER in self-hosted|boat|e2b)
+  if [ "$PROVIDER" != instabox ]; then
     printf '  %s\n' "Other model keys: $(rerun_cmd) --more --provider $PROVIDER."
-  ;;
-  *)
+  else
     case $STATUS_COORD in ready*|declined) ;; *) coordinators_offered && printf '  %s\n' "Coordinators: $(rerun_cmd) --more." ;; esac
     printf '  %s\n' "Usage alerts and other model keys: $(rerun_cmd) --more."
-  ;; esac
+  fi
 }
 
 [ "${BASH_SOURCE[0]}" = "$0" ] && main "$@"

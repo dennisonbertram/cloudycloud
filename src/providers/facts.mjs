@@ -51,7 +51,7 @@ export const PROVIDERS = deepFreeze({
     about: 'Vercel Sandbox runs each agent in its own sandbox. Vercel bills you directly.',
     ask: [
       { key: 'VERCEL_SANDBOX_API_KEY', label: 'token', help: 'Open https://vercel.com/account/tokens and create a token. Under Scope choose your team, then one project.', secret: true },
-      { key: 'VERCEL_SANDBOX_PROJECT_ID', label: 'Project ID', help: "That project's ID is in Vercel under the project, Settings, General." },
+      { key: 'VERCEL_SANDBOX_PROJECT_ID', label: 'Project ID', help: "That project's ID is in Vercel under the project, Settings, General. It is found for you when the token reaches one project.", optional: true },
     ],
   },
   daytona: {
@@ -68,6 +68,27 @@ export const PROVIDERS = deepFreeze({
     forwardEnv: ['BLAXEL_API_KEY', 'CLOUDY_CLOUD_BLAXEL_TOKEN_ON_BOX', 'BLAXEL_WORKSPACE', 'BLAXEL_MEMORY_MB'], consent: 'CLOUDY_CLOUD_BLAXEL_TOKEN_ON_BOX',
     about: 'Blaxel runs each agent in its own sandbox. Blaxel bills you directly.',
     ask: [{ key: 'BLAXEL_API_KEY', label: 'API key', help: 'Open https://app.blaxel.ai, then Workspace settings > Service accounts > Create workspace API key. Then set the role of that account to member.', secret: true }],
+  },
+  modal: {
+    label: 'Modal', kind: 'sandbox', keyName: 'MODAL_API_KEY', needsKey: true, keyPrefix: ['ak-', 'as-'], plainKeyOk: true,
+    settings: ['CLOUDY_CLOUD_MODAL_KEYS_AT_PROXY', 'CLOUDY_CLOUD_MODAL_TOKEN_ON_BOX', 'MODAL_ENVIRONMENT'],
+    forwardEnv: ['MODAL_API_KEY', 'CLOUDY_CLOUD_MODAL_KEYS_AT_PROXY', 'CLOUDY_CLOUD_MODAL_TOKEN_ON_BOX', 'MODAL_ENVIRONMENT'],
+    optInFlag: 'CLOUDY_CLOUD_MODAL_KEYS_AT_PROXY', consent: 'CLOUDY_CLOUD_MODAL_TOKEN_ON_BOX',
+    about: 'Modal runs each agent in its own sandbox. Modal bills you directly, and needs a payment method on the account.',
+    ask: [
+      { key: 'MODAL_API_KEY', label: 'token', parts: ['token ID', 'token secret'], help: 'Open https://modal.com/settings/workspace-management/service-users, create a service user, and give it the Contributor role on one environment only.', secret: true },
+      { key: 'MODAL_ENVIRONMENT', label: 'environment name', help: 'Only needed when that environment is not your default one.', optional: true },
+    ],
+  },
+  cloudflare: {
+    label: 'Cloudflare', kind: 'sandbox', keyName: 'CLOUDFLARE_SANDBOX_API_KEY', needsKey: true, keyPrefix: ['cfut_', 'cfat_', 'cfk_', 'cfoat_'], plainKeyOk: true,
+    settings: ['CLOUDFLARE_SANDBOX_URL'], forwardEnv: ['CLOUDFLARE_SANDBOX_API_KEY', 'CLOUDFLARE_SANDBOX_URL'],
+    about: 'Cloudflare runs each agent in its own container. Cloudflare bills you directly, and needs the Workers Paid plan (USD 5 a month).\nCloudy Cloud deploys one Worker into your account. Your GitHub and model keys stay out of the containers.',
+    // `once`: used to deploy the Worker and never saved. What is saved is the Worker's address and its own key.
+    ask: [
+      { key: 'CLOUDFLARE_API_TOKEN', label: 'API token', help: 'Open https://dash.cloudflare.com/?to=/:account/settings/profile/api-tokens and create a token for one account with the permissions Workers Scripts Edit and Containers Edit.', secret: true, once: true },
+      { key: 'CLOUDFLARE_ACCOUNT_ID', label: 'account ID', help: 'Where to find it: https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/', once: true },
+    ],
   },
   vultr: {
     label: 'Vultr', kind: 'server', keyName: 'VULTR_API_KEY', about: 'Vultr rents whole servers by the hour. Cloudy Cloud can turn one into a host for many agents. Vultr bills you directly.',
@@ -90,8 +111,15 @@ export const PROVIDERS = deepFreeze({
   ovh: {
     label: 'OVHcloud', kind: 'server', keyName: 'OVH_API_KEY', settings: ['OVH_PROJECT_ID'], about: 'OVHcloud rents whole servers by the hour. Cloudy Cloud can turn one into a host for many agents. OVHcloud bills you directly.',
     ask: [
-      { key: 'OVH_API_KEY', label: 'three keys on one line as application_key:application_secret:consumer_key', help: 'Open https://api.eu.ovhcloud.com/createToken/?GET=/me&GET=/cloud/project&GET=/cloud/project/*&POST=/cloud/project/*/region/*/instance&DELETE=/cloud/project/*/instance/*&DELETE=/cloud/project/*/sshkey/*\nCheck that six rights are listed, and set the validity to Unlimited.', secret: true },
+      { key: 'OVH_API_KEY', label: 'keys', parts: ['application key', 'application secret', 'consumer key'], help: 'Open https://api.eu.ovhcloud.com/createToken/?GET=/me&GET=/cloud/project&GET=/cloud/project/*&POST=/cloud/project/*/region/*/instance&DELETE=/cloud/project/*/instance/*&DELETE=/cloud/project/*/sshkey/*\nCheck that six rights are listed, and set the validity to Unlimited.', secret: true },
       { key: 'OVH_PROJECT_ID', label: 'Public Cloud project ID', help: 'Only needed when the account has more than one Public Cloud project.', optional: true },
+    ],
+  },
+  gcore: {
+    label: 'Gcore', kind: 'server', keyName: 'GCORE_API_KEY', settings: ['GCORE_CLOUD_PROJECT_ID'], about: 'Gcore rents whole servers by the minute. Cloudy Cloud can turn one into a host for many agents. Gcore bills you directly.\nOutgoing traffic is billed per GB and is not part of the hourly price.',
+    ask: [
+      { key: 'GCORE_API_KEY', label: 'API token', help: 'Open https://portal.gcore.com, click your avatar, choose Profile, then API tokens, and click Create token. Pick the role Engineers for Cloud, the lowest role offered for everything else, and an expiry after your last rental.', secret: true },
+      { key: 'GCORE_CLOUD_PROJECT_ID', label: 'project ID', help: 'Only needed when the account has more than one project.', optional: true },
     ],
   },
 });

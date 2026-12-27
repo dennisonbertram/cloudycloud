@@ -1,5 +1,6 @@
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
+import { PROVIDERS, sandboxNames } from '../src/providers/facts.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, statSync, chmodSync, existsSync, symlinkSync, readlinkSync, mkdirSync, lstatSync, rmSync, renameSync, realpathSync } from 'node:fs';
@@ -1366,7 +1367,7 @@ test('arguments: unknown ones print usage and exit 2 before any work, in any ord
   for (const args of [['--bogus'], ['--more', '--bogus', '--check-only'], ['--check-only', '--bogus'], ['--provider'], ['--default-profile']]) {
     const r = spawnSync('/bin/bash', [script, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmp(), CLOUDY_CLOUD_CONFIG: join(tmp(), 'env') } });
     assert.equal(r.status, 2, args.join(' ') + r.stdout + r.stderr);
-    assert.match(r.stderr, /Usage: cloudycloud setup \[--more\] \[--provider instabox\|self-hosted\|microsandbox\|host\|boat\|e2b\] \[--default-profile NAME\] \[--check-only\]/);
+    assert.match(r.stderr, /Usage: cloudycloud setup \[--more\] \[--provider NAME\] \[--default-profile NAME\] \[--check-only\]/);
     assert.doesNotMatch(r.stdout, /\[1\/4\]/);
   }
 });
@@ -2081,5 +2082,15 @@ test('a gh sign-in without the workflow scope is stored with a warning that says
 test('the unknown --provider message names every accepted provider', () => {
   const r = spawnSync('/bin/bash', [resolve('install.sh'), '--provider', 'nope'], { env: { PATH: process.env.PATH, HOME: tmp(), NO_COLOR: '1' }, encoding: 'utf8' });
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /use --provider instabox, self-hosted, microsandbox, host, boat or e2b/);
+  assert.match(r.stderr, /use --provider NAME, one of: instabox, self-hosted, microsandbox, host, boat, e2b, vercel, daytona, blaxel, modal, cloudflare/);
+});
+
+test('setup --check-only on a service that providers add connects: names what is missing, and prints no key', () => {
+  assert.equal(/^SERVICES="(.*)"$/m.exec(readFileSync(script, 'utf8'))[1], sandboxNames().filter((n) => PROVIDERS[n].ask && !['boat', 'e2b'].includes(n)).join(' '));
+  const cfg = join(tmp(), 'env'), dir = stubDir(all, { node: `#!/bin/sh\nexec "${process.execPath}" "$@"\n` });
+  writeFileSync(cfg, 'CLOUDY_CLOUD_PROVIDER=blaxel\nCLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x\n', { mode: 0o600 });
+  const r = spawnSync('/bin/bash', [script, '--check-only'], { encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, HOME: tmp(), CLOUDY_CLOUD_CONFIG: cfg } });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /BLAXEL_API_KEY is not set/); assert.match(r.stdout, /cloudycloud providers add blaxel/); assert.match(r.stdout, /GH_TOKEN is not saved/);
+  assert.match(r.stdout, /A Claude credential is saved/); assert.doesNotMatch(r.stdout, /Instabox|sk-ant/);
 });

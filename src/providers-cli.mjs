@@ -37,7 +37,7 @@ function hasKey(p, env) {
 const setupStep = (name) => PROVIDERS[name]?.setupStep ?? (PROVIDERS[name]?.ask && `cloudycloud providers add ${name}`) ?? `cloudycloud setup --provider ${name}`;
 
 // Things that would stop this provider running a job, as far as this computer can tell.
-function problems(p, env) {
+export function problems(p, env) {
   const out = [];
   const add = (problem, nextStep) => out.push({ problem, nextStep });
   if (!hasKey(p, env)) add(`${p.keyName} is not set`, setupStep(p.name));
@@ -131,9 +131,12 @@ const human = (message, next) => Object.assign(new Error(`${message}\nNext step:
 const failed = (message, next) => Object.assign(new Error(/\nNext step:/.test(message) ? message : `${message}\nNext step: ${next}`), { exitCode: 1 });
 const again = (name, atFront) => `cloudycloud providers add ${name}${atFront ? ' --first' : ''}`;
 
+// A `once` value is used during the setup and not saved, so what it produced (the key) stands for it.
+const have = (a, name, env) => a.optional || !!env[a.once ? PROVIDERS[name].keyName : a.key];
+
 // The values `providers add` needs. A saved one is used, or offered again with Enter when `replace` is set.
 async function askFor(name, env, replace, atFront, ctx) {
-  const { ask, about } = PROVIDERS[name], absent = ask.filter((a) => !env[a.key] && !a.optional);
+  const { ask, about } = PROVIDERS[name], absent = ask.filter((a) => !have(a, name, env) && !(a.once && env[a.key]));
   if (!replace && !absent.length) return {};
   if (!ctx.tty) throw human(`Not added: ${absent.map((a) => a.key).join(' and ')} ${absent.length > 1 ? 'are' : 'is'} not saved.\nTell the user: run this in your terminal and paste the key there, not in this chat: ${again(name, atFront)}`, again(name, atFront));
   ctx.out(about);
@@ -141,10 +144,16 @@ async function askFor(name, env, replace, atFront, ctx) {
   try {
     for (const a of replace ? ask : ask.filter((x) => !env[x.key])) {
       if (a.help) ctx.out(a.help);
-      const v = (await inp.line(`  > Paste the ${a.label}${a.secret ? ' (nothing shows as you paste)' : ''}${env[a.key] ? ', or press Enter to keep the saved one' : a.optional ? ', or press Enter to skip' : ''}: `, !!a.secret)).trim();
+      const typed = [];
+      for (const label of a.parts ?? [a.label]) {
+        typed.push((await inp.line(`  > Paste the ${label}${a.secret ? ' (nothing shows as you paste)' : ''}${typed.length ? '' : env[a.key] || have({ ...a, optional: false }, name, env) ? ', or press Enter to keep the saved one' : a.optional ? ', or press Enter to skip' : ''}: `, !!a.secret)).trim());
+        if (!typed[0]) break;
+      }
+      if (typed[0] && !typed.every(Boolean)) throw failed(`The ${a.label} needs ${a.parts.join(' and ')}. Nothing was saved.`, again(name, atFront));
+      const v = typed.join(':');
       if (/[\s\x00-\x1f\x7f]/.test(v) || v.length > 8192) throw failed(`That is not a ${a.label}: it holds a space or a line break. Nothing was saved.`, again(name, atFront));
       if (v) got[a.key] = v;
-      else if (!env[a.key] && !a.optional) throw failed(`No ${a.label} was given. Nothing was saved.`, again(name, atFront));
+      else if (!env[a.key] && !have(a, name, env)) throw failed(`No ${a.label} was given. Nothing was saved.`, again(name, atFront));
     }
   } finally { inp.close(); }
   return got;
@@ -167,12 +176,13 @@ async function addServerProvider(name, ctx) {
 
 // Everything that does not need the live test: the values, the key check and the consent. Resolves the saved settings, loaded.
 async function connect(name, replace, atFront, ctx, fits) {
-  const { ask, consent, label } = PROVIDERS[name], had = ask.every((a) => a.optional || savedEnv(ctx.env)[a.key]);
+  const { ask, consent, label } = PROVIDERS[name], had = ask.every((a) => have(a, name, savedEnv(ctx.env)));
   let env = loadEnv(ctx.env);
   const set = await askFor(name, env, replace, atFront, ctx);
   env = { ...env, ...set };
-  try { Object.assign(set, await ctx.prepare(name, env, { out: ctx.out })); } catch (e) { throw failed(e.message, again(name, atFront)); }
+  try { Object.assign(set, await ctx.prepare(name, env, { out: ctx.out, typed: { ...set } })); } catch (e) { throw failed(e.message, again(name, atFront)); }
   env = { ...env, ...set };
+  for (const a of ask) if (a.once) { delete set[a.key]; delete env[a.key]; }
   let p = await ctx.load(name, env);
   try { await p.list({ purpose: 'cloudy-cloud' }, { onError: (e) => { throw e; } }); } catch (e) {
     throw failed(e.code === 'no_key' || e.code === 'forbidden' ? `${label} refused the key${Object.keys(set).length ? ', so it was not saved' : ''}.` : `${label} could not be checked, so nothing was changed: ${e.message.split('\n')[0]}`, again(name, atFront));

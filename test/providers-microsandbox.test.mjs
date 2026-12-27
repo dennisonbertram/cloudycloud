@@ -421,7 +421,7 @@ test('forwardPort bridges a local connection through msb exec --stream into the 
 test('loadProvider picks microsandbox; the unknown-provider message lists every provider', async () => {
   const p = await loadProvider({ CLOUDY_CLOUD_PROVIDER: 'microsandbox', CLOUDY_CLOUD_MSB_BIN: BIN });
   assert.equal(p.name, 'microsandbox');
-  await assert.rejects(loadProvider({ CLOUDY_CLOUD_PROVIDER: 'nope' }), { message: 'Unknown CLOUDY_CLOUD_PROVIDER "nope". Known: instabox, self-hosted, microsandbox, host, boat, e2b.' });
+  await assert.rejects(loadProvider({ CLOUDY_CLOUD_PROVIDER: 'nope' }), { message: 'Unknown CLOUDY_CLOUD_PROVIDER "nope". Known: instabox, self-hosted, microsandbox, host, boat, e2b, vercel, daytona, blaxel, modal, cloudflare.' });
 });
 
 test('missingSetup: the msb binary counts, from env or unset', () => {

@@ -6,6 +6,8 @@ import { PROVIDERS } from './providers/facts.mjs';
 const DEFAULT_SIZE = '4x8';
 export const PRICES = {
   instabox: { usd: (size) => Number(hourly(size)), source: 'https://instabox.sh/docs/account/pricing.md', read: '2026-11-09' },
+  // One size: 2 vCPU, 8 GB and 10 GB of disk.
+  daytona: { usd: () => 0.166, source: 'https://www.daytona.io/pricing', read: '2026-12-27' },
   // The user's own machines.
   ...Object.fromEntries(Object.entries(PROVIDERS).filter(([, p]) => p.kind === 'own').map(([name]) => [name, { usd: () => 0 }])),
 };

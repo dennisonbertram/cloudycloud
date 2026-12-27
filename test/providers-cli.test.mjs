@@ -240,3 +240,39 @@ test('add a server provider: asks for every value, saves the key without joining
   r = await run(t, ['add', 'phoenixnap'], { driver, ...typed('id1', 'bad'), driver: async () => ({ check: async () => { throw new Error('No.'); } }) });
   assert.equal(r.code, 1); assert.equal(t.read(), boatOnly);
 });
+
+test('add modal and add ovh: the parts of one key are asked one by one and saved as one line', async () => {
+  const load = async (name) => ({ name, keyName: 'MODAL_API_KEY', caps: { hasConsentedSecrets: true }, list: async () => [] });
+  let t = setup('GH_TOKEN=' + GH + '\n'), r = await run(t, ['add', 'modal'], { load, ...typed('ak-1', 'as-2', '') });
+  assert.equal(r.code, 0, r.err); assert.match(t.read(), /^MODAL_API_KEY=ak-1:as-2$/m); assert.doesNotMatch(t.read(), /MODAL_ENVIRONMENT/);
+  t = setup(boatOnly); r = await run(t, ['add', 'ovh'], { driver: async () => ({ check: async () => ({ account: 'Ada' }) }), ...typed('a', 'b', 'c', '') });
+  assert.equal(r.code, 0, r.err); assert.match(t.read(), /^OVH_API_KEY=a:b:c$/m);
+  t = setup(boatOnly); r = await run(t, ['add', 'ovh'], { ...typed('a', '', 'c', '') });
+  assert.equal(r.code, 1); assert.match(r.err, /application key and application secret and consumer key/); assert.equal(t.read(), boatOnly);
+});
+
+test('add vercel: the one project a token reaches is used, and several are named instead of guessed', async () => {
+  const load = async (name) => ({ name, keyName: 'VERCEL_SANDBOX_API_KEY', caps: { hasProxySecrets: true }, list: async () => [] });
+  const go = async (projects) => {
+    const t = setup('GH_TOKEN=' + GH + '\n'), fetchFn = async () => new Response(JSON.stringify({ projects, pagination: {} }), { status: 200 });
+    return { t, r: await run(t, ['add', 'vercel'], { load, ...typed('vcp_x', ''), prepare: (n, e, d) => prepare(n, e, { ...d, fetchFn }) }) };
+  };
+  const one = await go([{ id: 'prj_1', name: 'agents' }]);
+  assert.equal(one.r.code, 0, one.r.err); assert.match(one.t.read(), /^VERCEL_SANDBOX_PROJECT_ID=prj_1$/m);
+  const two = await go([{ id: 'prj_1', name: 'agents' }, { id: 'prj_2', name: 'site' }]);
+  assert.equal(two.r.code, 1); assert.match(two.r.err, /site \(prj_2\)/); assert.doesNotMatch(two.t.read(), /VERCEL/);
+});
+
+test('add cloudflare: deploys with the token, saves only what the deploy returned, and Enter keeps the Worker', async () => {
+  const load = async (name) => ({ name, keyName: 'CLOUDFLARE_SANDBOX_API_KEY', caps: { hasProxySecrets: true }, list: async () => [] });
+  const t = setup('GH_TOKEN=' + GH + '\n'), seen = [], account = 'a'.repeat(32);
+  const deploy = async (env) => { seen.push(env.CLOUDFLARE_API_TOKEN, env.CLOUDFLARE_ACCOUNT_ID); return { url: 'https://w.x.workers.dev', key: 'workerkey' }; };
+  const ctx = (...lines) => ({ load, ...typed(...lines), prepare: (n, e, d) => prepare(n, e, { ...d, deploy }) });
+  let r = await run(t, ['add', 'cloudflare'], ctx('cfat_secret', account));
+  assert.equal(r.code, 0, r.err); assert.deepEqual(seen, ['cfat_secret', account]);
+  assert.match(t.read(), /CLOUDFLARE_SANDBOX_URL=https:\/\/w\.x\.workers\.dev/); assert.doesNotMatch(t.read() + r.out, /cfat_secret|CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID/);
+  r = await run(t, ['add', 'cloudflare'], ctx('', '')); assert.equal(r.code, 0, r.err); assert.equal(seen.length, 2);
+  const bad = setup(boatOnly);
+  r = await run(bad, ['add', 'cloudflare'], { ...ctx('cfat_secret', account), prepare: async () => { throw Object.assign(new Error('Refused.\nNext step: retry'), { code: 'no_permission' }); } });
+  assert.equal(r.code, 1); assert.equal(bad.read(), boatOnly);
+});
