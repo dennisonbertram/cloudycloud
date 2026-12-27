@@ -191,3 +191,13 @@ test("a used-up Claude account is named, with its reset, and the advice is not t
   assert.match(text, /resets 10pm \(UTC\)/);
   assert.match(text, /Next step: Do not retry on this account[\s\S]*another key[\s\S]*Tell the user: /);
 });
+
+test('plan-limit guidance for another provider never gives Instabox upgrade commands', () => {
+  const plan = { tier: 'box_20', startsPerMinute: 10, maxRunning: 5, maxMachines: 5 };
+  for (const code of ['rate_limited', 'quota_exceeded', 'concurrency_limit']) {
+    const t = guide(code, { plan, provider: 'boat' });
+    assert.doesNotMatch(t, /instabox/i, code);
+    assert.match(t, /Upgrade your Boat plan/, code);
+    assert.match(guide(code, { plan: { ...plan, tier: 'pro' }, provider: 'instabox' }), /instabox@latest workspace plan/, code);
+  }
+});

@@ -1,13 +1,13 @@
 import { hourly } from './machine.mjs';
+import { PROVIDERS } from './providers/facts.mjs';
 
 // Hourly prices used by CLOUDY_CLOUD_ROUTE=cheapest. Only prices recorded in docs/research/sandbox-providers.md are listed.
 // Boat has none, and E2B's is for a size its adapter cannot request, so both count as unknown.
 const DEFAULT_SIZE = '4x8';
 export const PRICES = {
   instabox: { usd: (size) => Number(hourly(size)), source: 'https://instabox.sh/docs/account/pricing.md', read: '2026-11-09' },
-  'self-hosted': { usd: () => 0 }, // runs on the user's own machine
-  microsandbox: { usd: () => 0 },
-  host: { usd: () => 0 },
+  // The user's own machines.
+  ...Object.fromEntries(Object.entries(PROVIDERS).filter(([, p]) => p.kind === 'own').map(([name]) => [name, { usd: () => 0 }])),
 };
 
 export function routeMode(env = {}) {

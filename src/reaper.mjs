@@ -4,6 +4,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from './config.mjs';
+import { PROVIDERS } from './providers/facts.mjs';
 import { loadProvider } from './providers/index.mjs';
 import { resolveMsbBin } from './providers/microsandbox.mjs';
 
@@ -18,7 +19,7 @@ const REAPER = fileURLToPath(import.meta.url);
 // "key" is its binary, also found at ~/.local/bin/msb or on PATH, not only via the variable.
 export const providerKey = (env, provider) =>
   env[provider.keyName]
-  || (provider.name === 'instabox' && env.CLOUDY_CLOUD_INSTABOX_API_KEY)
+  || (PROVIDERS[provider.name]?.altKeys ?? []).map((name) => env[name]).find(Boolean)
   || (provider.name === 'microsandbox' && resolveMsbBin(env))
   || '';
 

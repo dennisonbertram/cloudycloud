@@ -1,7 +1,10 @@
 // Help for `cloudy-cloud` subcommands.
 import { fileURLToPath } from 'node:url';
+import { sandboxNames } from './providers/facts.mjs';
 // Every line is at most 80 columns. The top-level help lives in bin/cloudy-cloud (it must work without node).
 const WIDTH = 80;
+const PROVIDER_NAMES = sandboxNames();
+const ONE_OF = `${PROVIDER_NAMES.slice(0, -1).join(', ')} or ${PROVIDER_NAMES.at(-1)}`;
 
 // Wraps words to WIDTH; later lines start with `indent`.
 function wrap(text, first = '', indent = '') {
@@ -50,16 +53,16 @@ const cmds = {
   on: { desc: 'Turn on cloud agents in every session of your coding agents, so plain `claude`, `codex`, `opencode`, `pi` and `omp` can use them.', usages: [['on', '[claude] [codex] [opencode] [pi] [omp]'], ['on', '--status']], rows: [['--status', 'Print which installed agents have cloud agents on']], note: 'With no name it covers every one of these agents that is installed. It adds the MCP server `cloud` to the agent\'s own user settings and lets the agent use its tools without asking. It also installs the Cloudy Cloud skills (~/.claude/skills for Claude Code, ~/.agents/skills for the others), which later versions keep current. The agent\'s built-in subagents stay available. Restart open sessions afterwards. Undo: cloudycloud off' },
   off: { desc: 'Turn off cloud agents in ordinary sessions of your coding agents.', usages: [['off', '[claude] [codex] [opencode] [pi] [omp]']], note: 'With no name it covers every agent that is installed. Removes only what `cloudycloud on` added, and the Cloudy Cloud skills unless you edited them. Your keys stay saved, and `cloudycloud` still starts a session with cloud agents. OMP also reads the MCP servers of Claude Code, Codex and opencode, so turn those off too if OMP should not have cloud agents.' },
   ls: { desc: 'List your Cloudy Cloud machines (short for `machines ls`).', usages: [['ls', '[--json]']] },
-  setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', '--provider instabox|self-hosted|microsandbox|host|boat|e2b']], rows: [
+  setup: { desc: 'Check your tools and save your keys.', usages: [['setup', '[--more]', '[--check-only]', '[--default-profile NAME]'], ['setup', `--provider ${PROVIDER_NAMES.join('|')}`]], rows: [
     ['--more', 'Add coordinators, usage alerts and other model keys'],
     ['--check-only', 'Check everything and change nothing'],
-    ['--provider NAME', 'Check or configure one provider: instabox, self-hosted, microsandbox, host, boat or e2b'],
+    ['--provider NAME', `Check or configure one provider: ${ONE_OF}`],
     ['--default-profile NAME', 'Set the profile used when a request omits profile'],
     ['CLOUDY_CLOUD_PROVIDERS', 'Set a comma-separated provider list to check readiness for every configured provider'],
   ], note: 'Run it in a terminal: it asks for your keys.' },
   providers: { desc: 'List, add or remove the sandbox providers that run your cloud agents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'rm', '<name>']], rows: [
     ['(no command)', 'Each provider: key present or missing, where your keys go, and what would stop it'],
-    ['add <name>', 'Add instabox, self-hosted, microsandbox, host, boat or e2b and keep the others'],
+    ['add <name>', `Add ${ONE_OF} and keep the others`],
     ['--first', 'Try the added provider before the others'],
     ['rm <name>', 'Take a provider off the list; its key stays saved'],
   ], note: 'All providers in one list must handle your keys the same way. No key value is printed.' },

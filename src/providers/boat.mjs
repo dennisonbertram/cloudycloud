@@ -304,7 +304,7 @@ export function createProvider(env = process.env, deps = {}) {
       get hasConsentedSecrets() { return consented(); }, // live: consent is read again on every create
     },
 
-    async create({ envs = {}, labels = {}, name, ttlSeconds, secrets = [], image: _ignored, role = labels.role, kind, size, egress, includeGithubToken = true } = {}) {
+    async create({ envs = {}, labels = {}, name, ttlSeconds, secrets = [], image: _ignored, role = labels.role, kind, size, egress, signal, includeGithubToken = true } = {}) {
       if (egress) throw fail('egress_unsupported', 'boat cannot limit where a machine connects.');
       if (kind && kind.name !== 'linux') throw fail('machine_kind_unsupported', `boat runs only linux machines, not ${kind.name}. Use machine "linux".`);
       if (role === 'coordinator') throw new Error(api.text.coordinatorRefusal);
@@ -346,6 +346,8 @@ export function createProvider(env = process.env, deps = {}) {
         const rows = await ctl('GET', `/sandboxes?label=${encodeURIComponent('purpose=cloudy-cloud')}&label=${encodeURIComponent(`ccid=${idem}`)}&limit=10`).then((r) => r?.sandboxes ?? []).catch(() => []);
         return rows.find((f) => f.labels?.purpose === 'cloudy-cloud' && f.labels?.ccid === idem && f.labels?.install === all.install);
       };
+      // A cancelled job starts nothing. The POST itself is not aborted: its answer is what names the sandbox to delete.
+      signal?.throwIfAborted();
       let rec;
       try {
         rec = (await ctl('POST', '/sandboxes', body, { idem }))?.sandbox;
@@ -364,6 +366,7 @@ export function createProvider(env = process.env, deps = {}) {
       // Everything after the create is covered by cleanup: a failure deletes the sandbox.
       try {
         for (const deadline = t0 + 240_000; !READY.has(rec?.state); ) {
+          signal?.throwIfAborted();
           if (['error', 'cancelled'].includes(rec?.state)) throw fail('transient', `the Boat sandbox failed while starting (${scrub(rec?.error ?? rec.state)})`);
           if (now() >= deadline) throw fail('transient', 'the Boat sandbox did not become ready within 240 s');
           await sleep(1000);
@@ -377,7 +380,8 @@ export function createProvider(env = process.env, deps = {}) {
         await sb.files.write(ENVFILE, envText);
         await sb.commands.run(`chmod 600 ${ENVFILE} && [ "$(stat -c %a ${ENVFILE})" = 600 ]`, { timeoutMs: 30_000 })
           .catch((e) => { throw fail('transient', `the env file on the Boat sandbox could not be locked to mode 600 (${e.message})`); });
-        await sb.commands.run(PROVISION, { timeoutMs: 600_000 });
+        await sb.commands.run(PROVISION, { timeoutMs: 600_000, signal });
+        signal?.throwIfAborted();
         return sb;
       } catch (e) {
         try { await api.delete(id); }
