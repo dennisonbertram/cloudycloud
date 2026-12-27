@@ -6,15 +6,15 @@ export const MARKER = /^cc-[0-9a-f]{8}-[0-9a-f]{8}$/;
 const CODES = { 401: 'no_key', 402: 'payment_required', 403: 'forbidden', 404: 'not_found', 429: 'rate_limited' };
 
 /**
- * @param {{ name: string, base: string, headers: (req: { method: string, url: string, body?: string }) => Promise<object> | object, secrets?: () => string[], fetchFn?: typeof fetch, sleep?: (ms: number) => Promise<void>, signal?: AbortSignal, timeoutMs?: number, codeOf?: (status: number, body: any) => string | undefined }} o
- *   `headers` signs one request. `codeOf` reads a provider's own error body, for example to tell "out of stock" from "bad request".
+ * @param {{ name: string, base: string, headers: (req: { method: string, url: string, body?: string }) => Promise<object> | object, secrets?: () => string[], fetchFn?: typeof fetch, sleep?: (ms: number) => Promise<void>, signal?: AbortSignal, timeoutMs?: number, encode?: (body: any) => string, parse?: (raw: string) => any, codeOf?: (status: number, body: any) => string | undefined }} o
+ *   `headers` signs one request. `encode` and `parse` replace JSON for an API that speaks forms and XML. `codeOf` reads a provider's own error body, for example to tell "out of stock" from "bad request".
  * @returns {(method: string, path: string, body?: any) => Promise<any>} resolves the parsed JSON, or undefined for an empty answer
  */
-export function client({ name, base, headers, secrets = () => [], fetchFn = fetch, sleep = nap, signal, timeoutMs = 30_000, codeOf }) {
+export function client({ name, base, headers, secrets = () => [], fetchFn = fetch, sleep = nap, signal, timeoutMs = 30_000, codeOf, encode = JSON.stringify, parse = JSON.parse }) {
   const hide = (s) => secrets().filter(Boolean).reduce((t, k) => t.replaceAll(k, '[hidden]'), String(s ?? ''));
   return async function request(method, path, body) {
     const url = base + path;
-    const data = body === undefined ? undefined : JSON.stringify(body);
+    const data = body === undefined ? undefined : encode(body);
     for (let n = 0; ; n++) {
       const again = method === 'GET' && n < 3;
       let sent = false, res, raw;
@@ -31,9 +31,9 @@ export function client({ name, base, headers, secrets = () => [], fetchFn = fetc
         throw fail('transient', `The connection to ${name} failed: ${hide(e.cause?.code ?? e.message)}.`);
       }
       let json;
-      try { json = raw ? JSON.parse(raw) : undefined; } catch { /* handled below */ }
+      try { json = raw ? parse(raw) : undefined; } catch { /* handled below */ }
       if (res.ok) {
-        if (raw && json === undefined) throw fail('transient', `${name} sent an answer that is not JSON.`);
+        if (raw && json === undefined) throw fail('transient', `${name} sent an answer that ${parse === JSON.parse ? 'is not JSON' : 'cannot be read'}.`);
         return json;
       }
       if (again && (res.status === 429 || res.status >= 500)) {
