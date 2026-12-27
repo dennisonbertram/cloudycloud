@@ -1,4 +1,3 @@
-import { checkText } from '../src/check.mjs';
 import { PRICE } from '../src/machine.mjs';
 import { checkText } from '../src/check.mjs';
 import './tmp-cleanup.mjs';
