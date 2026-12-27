@@ -30,6 +30,8 @@ const STATUS = {
 const GONE = new Set(['destroying', 'destroyed']);
 // Essential services that stay reachable when Daytona does not enforce a list; each URL answers 200.
 const PROBES = [['registry.npmjs.org', '/-/ping'], ['pypi.org', '/simple/pip/'], ['proxy.golang.org', '/']];
+const CONTROL_PORTS = new Set(['2280', '22222', '33333']); // toolbox API, web terminal, recordings: a link to one gives the whole sandbox
+const MAX_WAIT_S = 60; // longest Retry-After waited for here; a longer one goes to the caller
 const CHUNK = 262144; // most output bytes of one stream read by one poll
 const REF = /\$\{([A-Z][A-Z0-9_]*)\}/g;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
@@ -42,7 +44,8 @@ const portOf = (port) => {
   if (!/^\d+$/.test(p) || Number(p) < 1 || Number(p) > 65535) throw new Error(`port must be a number from 1 to 65535, not "${p.slice(0, 30)}"`);
   return p;
 };
-const covered = (host, list) => list.some((h) => h === host || (h.startsWith('*.') && host.endsWith(h.slice(1))));
+// Daytona's '*.example.com' also covers example.com itself.
+const covered = (host, list) => list.some((h) => h === host || (h.startsWith('*.') && `.${host}`.endsWith(h.slice(1))));
 const aborted = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
 const notify = (callback, text) => { try { callback?.(text); } catch { /* a bad callback must not kill the call */ } };
 
@@ -112,7 +115,7 @@ export function createProvider(env = process.env, deps = {}) {
       return say('rate_limited', 'the request was rate-limited.', 'wait, then call cloud_agent again.', { retryAfterSeconds: Math.max(1, Math.ceil(wait)) });
     }
     if (path.startsWith('/secret') && status >= 400 && status < 500 && /quota|limit/i.test(msg)) return say('quota_exceeded', `${msg}. The Secret limit of your organization is full.`, 'delete unused Secrets at https://app.daytona.io/dashboard/secrets, then call cloud_agent again.');
-    if (status === 400 && /limit/i.test(msg) && /exceed/i.test(msg)) return say('concurrency_limit', `${msg}. The CPU, memory or disk limit of your account is full; a higher Daytona tier raises it.`, 'cloudycloud ls');
+    if (status === 400 && /limit|quota/i.test(msg) && /exceed/i.test(msg)) return say('concurrency_limit', `${msg}. The CPU, memory or disk limit of your account is full; a higher Daytona tier raises it.`, 'cloudycloud ls');
     if (status === 408 || status >= 500) return say('transient', msg || `HTTP ${status}`, 'call cloud_agent again.');
     return say('invalid_request', msg || `HTTP ${status}`, 'run cloudycloud providers test daytona.');
   };
@@ -155,7 +158,7 @@ export function createProvider(env = process.env, deps = {}) {
         clearTimeout(timer);
         signal?.removeEventListener('abort', cancel);
       }
-      if (read && attempt < 3 && ['rate_limited', 'transient'].includes(error.code)) {
+      if (read && attempt < 3 && ['rate_limited', 'transient'].includes(error.code) && !(error.retryAfterSeconds > MAX_WAIT_S)) {
         await sleep((error.retryAfterSeconds ?? attempt + 1) * 1000);
         continue;
       }
@@ -184,7 +187,7 @@ export function createProvider(env = process.env, deps = {}) {
   };
   const deleteSecrets = async (rows, log) => {
     const left = [];
-    for (const s of rows) await ctl('DELETE', `/secret/${enc(s.id)}`).catch((e) => { if (e.code !== 'not_found') left.push(s.name); });
+    for (const s of rows) await ctl('DELETE', `/secret/${enc(s.id)}`, { read: true }).catch((e) => { if (e.code !== 'not_found') left.push(s.name); });
     if (left.length) log(`Daytona Secrets with your keys could not be deleted: ${left.join(', ')}.\nNext step: delete them at https://app.daytona.io/dashboard/secrets`);
   };
   // A sandbox its TTL destroyed leaves its Secrets behind. Only ours whose named deadline passed are deleted.
@@ -226,16 +229,17 @@ export function createProvider(env = process.env, deps = {}) {
       const dir = `/tmp/${session}`;
       const env_ = envFile();
       const script = `umask 077; mkdir -p ${dir}; echo $$ > ${dir}/pid; umask 022; set -a; [ ! -f ${q(env_)} ] || . ${q(env_)}; set +a; ${cwd ? `cd -- ${q(cwd)} || exit 1; ` : ''}exec sh -c ${q(cmd)} > ${dir}/out 2> ${dir}/err`;
-      // TERM the whole process group, then KILL what is left after 5 s.
+      // TERM the whole process group, then KILL what is left after 5 s. A command just started gets 3 s to name its pid.
       const stop = async () => {
-        const kill = `p=$(cat ${dir}/pid) || exit 0; kill -s TERM -- -$p; for i in 1 2 3 4 5; do kill -s 0 -- -$p || exit 0; sleep 1; done; kill -s KILL -- -$p; true`;
+        const kill = `for i in 1 2 3; do [ -s ${dir}/pid ] && break; sleep 1; done; p=$(cat ${dir}/pid) || exit 0; kill -s TERM -- -$p; for i in 1 2 3 4 5; do kill -s 0 -- -$p || exit 0; sleep 1; done; kill -s KILL -- -$p; true`;
         await execute(kill, { read: true }).catch((e) => warn(`A command on Daytona sandbox ${id} may still be running (${e.message})`));
         await tool('DELETE', `/process/session/${session}`).catch(() => {});
       };
       let stdout = '', stderr = '';
       const partial = () => ({ stdout: scrub(stdout), stderr: scrub(stderr) });
       try {
-        await tool('POST', '/process/session', { body: { sessionId: session }, signal });
+        // Safe to send again: the name is ours, so 409 means an earlier attempt made it.
+        await tool('POST', '/process/session', { body: { sessionId: session }, signal, read: true }).catch((e) => { if (e.status !== 409) throw e; });
         let cmdId;
         try {
           cmdId = (await tool('POST', `/process/session/${session}/exec`, { body: { command: `setsid -w sh -c ${q(script)}`, runAsync: true }, signal }))?.cmdId;
@@ -257,17 +261,26 @@ export function createProvider(env = process.env, deps = {}) {
           try {
             // Status first: output read after an exit code is seen is complete.
             status = await tool('GET', `/process/session/${session}/command/${enc(cmdId)}`, { signal });
-            chunks = (await execute(['out', 'err'].map((f, i) => `tail -c +${offsets[i] + 1} ${dir}/${f} 2>/dev/null | head -c ${CHUNK} | base64 | tr -d '\\n'; echo`).join('; '), { signal, read: true })).split('\n');
+            chunks = (await execute(['out', 'err'].map((f, i) => `tail -c +${offsets[i] + 1} ${dir}/${f} 2>/dev/null | head -c ${CHUNK} | base64 | tr -d '\\n'; echo`).join('; ')
+              .concat('; echo end'), { signal, read: true })).split('\n');
+            // A cut or empty answer must not read as "no more output".
+            if (chunks[2]?.trim() !== 'end') throw fail('transient', 'the Daytona sandbox returned incomplete command output\nNext step: call cloud_agent again.');
             failures = 0;
           } catch (e) {
-            if (!['transient', 'rate_limited'].includes(e.code) || ++failures >= 10 || now() >= deadline) throw Object.assign(e, partial());
-            await sleep((e.retryAfterSeconds ?? 3) * 1000);
+            if (e?.name === 'AbortError') throw e;
+            if (['transient', 'rate_limited'].includes(e.code) && now() >= deadline) {
+              await stop();
+              throw fail('timeout', `timed out after ${Math.ceil(timeoutMs / 1000)} s`, partial());
+            }
+            if (!['transient', 'rate_limited'].includes(e.code) || ++failures >= 10) throw Object.assign(e, partial());
+            await sleep(Math.min((e.retryAfterSeconds ?? 3), MAX_WAIT_S) * 1000);
             continue;
           }
           const got = [0, 1].map((i) => Buffer.from(chunks[i] ?? '', 'base64'));
+          const last = typeof status?.exitCode === 'number' && got.every((b) => b.length < CHUNK);
           got.forEach((bytes, i) => {
             offsets[i] += bytes.length;
-            const text = decoders[i].decode(bytes, { stream: true });
+            const text = decoders[i].decode(bytes, { stream: !last });
             if (!text) return;
             if (i) { stderr += text; notify(onStderr, text); } else { stdout += text; notify(onStdout, text); }
           });
@@ -276,7 +289,7 @@ export function createProvider(env = process.env, deps = {}) {
             throw fail('timeout', `timed out after ${Math.ceil(timeoutMs / 1000)} s`, partial());
           }
           if (got.some((b) => b.length === CHUNK)) continue; // more is waiting
-          if (typeof status?.exitCode === 'number') {
+          if (last) {
             const exitCode = status.exitCode;
             if (exitCode !== 0) throw Object.assign(new Error(scrub(stderr.trim()).slice(-300) || `exit ${exitCode}`), { ...partial(), exitCode });
             return { stdout, stderr, exitCode };
@@ -425,6 +438,7 @@ export function createProvider(env = process.env, deps = {}) {
       // Until the sandbox is asked for, nothing bills: `cleaned` stops the core from searching for a lost machine.
       const before = async (e) => {
         await dropSecrets();
+        if (e.unsent) return fail('provider_unreachable', e.message, { cause: e.unsent }); // no sandbox was asked for: the next provider may run
         return e.code === 'transient' ? Object.assign(e, { cleaned: true }) : e;
       };
       try {
@@ -463,14 +477,20 @@ export function createProvider(env = process.env, deps = {}) {
       const unconfirmed = (id) => fail('cleanup_unconfirmed', `Daytona sandbox ${id} failed during setup and could not be confirmed deleted. It may bill until ${all.deleteAt}.\nNext step: cloudycloud ls`, { provider: 'daytona', machineId: id, allocated: true });
       const remove = async (id) => { try { await api.delete(id); } catch { throw unconfirmed(id); } await dropSecrets(); };
 
-      let rec, error;
+      let rec, error, asked = false;
       try {
         signal?.throwIfAborted();
+        asked = true;
         rec = await ctl('POST', '/sandbox', { body, signal, timeoutMs: 120_000 });
       } catch (e) { error = e; }
       if (signal?.aborted) {
-        const found = rec?.id ? rec : await recover();
-        if (found) await remove(found.id); else await dropSecrets();
+        const found = rec?.id ? rec : asked && !error?.unsent ? await recover() : undefined;
+        if (found) await remove(found.id);
+        else {
+          await dropSecrets();
+          // A definite refusal created nothing; a lost answer may have, and an abort carries no message of its own.
+          if (asked && !error?.unsent && !error?.status) warn(`The start was cancelled before Daytona answered. If the sandbox ${boxName} exists, it may bill until ${all.deleteAt}.\nNext step: cloudycloud ls`);
+        }
         throw aborted();
       }
       if (error?.unsent) { await dropSecrets(); throw fail('provider_unreachable', error.message, { cause: error.unsent }); }
@@ -493,12 +513,17 @@ export function createProvider(env = process.env, deps = {}) {
           signal?.throwIfAborted();
           rec = await getSandbox(id);
         }
+        // Auto-stop is off, so this deadline is all that ends the sandbox if this computer never comes back.
+        if (!rec.autoDestroyAt) rec = await getSandbox(id);
+        if (!Date.parse(rec.autoDestroyAt ?? '')) throw fail('provision_failed', 'Daytona did not confirm a deadline for the sandbox, so it was deleted.\nNext step: run cloudycloud providers test daytona.');
         const sb = await open(rec, signal);
         if (allow.length) {
           if (rec.networkPolicyError) throw noEgress(`Daytona did not apply the network allow list, so the sandbox was deleted.`);
-          // An HTTP success from a host outside the list means the list is not enforced. A block page is not a success.
           const [host, path] = probe;
-          const said = (await sb.commands.run(`command -v curl >/dev/null || exit 3; c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --retry 2 https://${host}${path}); case "$c" in [23]*) echo open;; *) echo closed;; esac`, { timeoutMs: 60_000, signal })
+          // An HTTP success from a host outside the list means the list is not enforced; a block page is not a
+          // success. No answer proves a block only if a listed host does answer: else the network may just be down.
+          const listed = allow.slice(0, 5).map((h) => q(`https://${h.replace(/^\*\./, '')}/`)).join(' ');
+          const said = (await sb.commands.run(`command -v curl >/dev/null || exit 3; get() { curl -sk -o /dev/null -w '%{http_code}' --max-time 10 "$1"; }; for i in 1 2 3; do case "$(get https://${host}${path})" in [23]*) echo open; exit 0;; esac; sleep 1; done; for u in ${listed}; do case "$(get "$u")" in [1-5]*) echo closed; exit 0;; esac; done; echo unknown`, { timeoutMs: 120_000, signal })
             .catch((e) => { if (e.name === 'AbortError') throw e; return { stdout: '' }; })).stdout.trim();
           if (said !== 'closed') throw noEgress(said === 'open' ? 'Daytona did not enforce the network allow list, so the sandbox was deleted.' : 'Whether Daytona enforces the network allow list could not be checked, so the sandbox was deleted.');
         }
@@ -538,7 +563,7 @@ export function createProvider(env = process.env, deps = {}) {
       const filter = { ...labels, purpose: 'cloudy-cloud', install: installId(env) };
       const rows = [], seen = new Set();
       for (let cursor = ''; ;) {
-        const page = await ctl('GET', `/sandbox?labels=${enc(JSON.stringify(filter))}&limit=200${cursor && `&cursor=${enc(cursor)}`}`);
+        const page = await ctl('GET', `/sandbox?labels=${enc(JSON.stringify(filter))}&includeErroredDeleted=true&limit=200${cursor && `&cursor=${enc(cursor)}`}`); // a failed delete is hidden without it
         if (!Array.isArray(page?.items)) throw fail('transient', 'the Daytona list answer carried no items\nNext step: cloudycloud ls'); // not an empty list
         for (const rec of page.items) {
           if (!ours(rec) || GONE.has(rec.state) || !Object.entries(labels).every(([k, v]) => rec.labels[k] === v)) continue;
@@ -552,24 +577,20 @@ export function createProvider(env = process.env, deps = {}) {
       return rows;
     },
 
-    async delete(id, { retries = 2, log = warn } = {}) {
+    async delete(id, { log = warn } = {}) {
       let rec;
       try { rec = await owned(id); } catch (e) { if (e.code === 'not_found' && !e.foreign) return; throw e; }
-      let refused;
-      for (let attempt = 0; ; attempt++) {
-        try { await ctl('DELETE', `/sandbox/${enc(rec.id)}`); break; }
-        catch (e) {
-          refused = e;
-          if (e.code !== 'rate_limited' || attempt >= retries) break; // whether it happened is read below
-          await sleep(e.retryAfterSeconds * 1000);
-        }
-      }
-      // Daytona answers when the request is accepted: confirm before the Secrets go.
+      // Daytona answers when the request is accepted, so the state is read until it is gone, before the Secrets go.
+      // A refused DELETE (a rate limit, a 5xx, a state change in progress) is sent again: it is safe to repeat.
+      let refused, ask = true;
       for (const until = now() + 60_000; ; ) {
+        if (ask) {
+          try { await ctl('DELETE', `/sandbox/${enc(rec.id)}`); refused = undefined; ask = false; } catch (e) { refused = e; }
+        }
         const state = await getSandbox(rec.id).then((r) => r.state, (e) => (e.code === 'not_found' ? 'destroyed' : undefined));
         if (GONE.has(state)) break;
-        if (now() >= until) throw fail(refused?.code ?? 'transient', `Daytona sandbox ${rec.id} is not confirmed deleted${refused ? ` (${refused.message})` : ''}. It may bill until ${rec.autoDestroyAt ?? rec.labels.deleteAt}.\nNext step: cloudycloud ls`);
-        await sleep(2000);
+        if (now() >= until || ['no_key', 'forbidden'].includes(refused?.code)) throw fail(refused?.code ?? 'transient', `Daytona sandbox ${rec.id} is not confirmed deleted${refused ? ` (${refused.message.split('\n')[0]})` : ''}. It may bill until ${rec.autoDestroyAt ?? rec.labels.deleteAt}.\nNext step: cloudycloud ls`);
+        await sleep(Math.min(refused?.retryAfterSeconds ?? 2, 30) * 1000);
       }
       if (!String(rec.name).startsWith(mine())) return;
       await secretsNamed(`${rec.name}-`).then((rows) => deleteSecrets(rows, log))
@@ -583,23 +604,31 @@ export function createProvider(env = process.env, deps = {}) {
     // A signed URL carries its own token and opens one port, unlike the standard preview token.
     async publishPort(id, port) {
       const p = portOf(port);
+      if (CONTROL_PORTS.has(p)) throw fail('invalid_request', `Port ${p} controls the whole Daytona sandbox, so it is not shared.\nNext step: run your server on another port and share that one.`);
       const sb = await api.connect(id);
       const left = sb.deleteAt ? Math.floor((sb.deleteAt - now()) / 1000) : 86400;
       const r = await ctl('GET', `/sandbox/${enc(id)}/ports/${p}/signed-preview-url?expiresInSeconds=${Math.min(86400, Math.max(1, left))}`);
       if (!r?.url || !r.token) throw fail('transient', 'the Daytona preview answer carried no URL\nNext step: share the port again.');
       sensitive.add(r.url);
       sensitive.add(r.token);
-      await sb.files.write(`${sb.home}/.cc-preview-${p}`, r.token); // unpublish needs it, from any process
+      // unpublish needs every token of the port, from any process: an earlier link stays valid until it is expired.
+      const file = `${sb.home}/.cc-preview-${p}`;
+      const earlier = await sb.files.read(file).then(String, (e) => { if (e.code === 'not_found') return ''; throw e; });
+      await sb.files.write(file, `${earlier}${r.token}\n`);
       return { url: r.url };
     },
     async unpublishPort(id, port) {
       const p = portOf(port);
       const sb = await api.connect(id);
-      let token;
-      try { token = String(await sb.files.read(`${sb.home}/.cc-preview-${p}`)).trim(); }
-      catch (e) { if (e.code === 'not_found') return 1; throw e; }
-      sensitive.add(token);
-      await ctl('POST', `/sandbox/${enc(id)}/ports/${p}/signed-preview-url/${enc(token)}/expire`, { read: true }); // expiring twice is harmless
+      const file = `${sb.home}/.cc-preview-${p}`;
+      const tokens = await sb.files.read(file).then((b) => String(b).split('\n').filter(Boolean), (e) => { if (e.code === 'not_found') return []; throw e; });
+      if (!tokens.length) return 1;
+      for (const token of tokens) {
+        sensitive.add(token);
+        // Expiring twice is harmless; a token Daytona no longer knows is already expired.
+        await ctl('POST', `/sandbox/${enc(id)}/ports/${p}/signed-preview-url/${enc(token)}/expire`, { read: true }).catch((e) => { if (e.code !== 'not_found') throw e; });
+      }
+      await sb.files.write(file, '\n');
       return 0;
     },
 

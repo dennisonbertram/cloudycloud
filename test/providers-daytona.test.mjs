@@ -1,7 +1,8 @@
 import './tmp-cleanup.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { contractSuite } from './provider-contract.mjs';
@@ -18,7 +19,7 @@ const API = 'https://app.daytona.io/api';
 function fakeDaytona() {
   const log = [], boxes = new Map(), secrets = new Map(), files = new Map(), sessions = new Map(), expired = [];
   const fail = []; // { match: RegExp over "METHOD url", times, reply: () => response, or throws }
-  const z = { t: Date.parse('2026-12-27T10:00:00Z'), startState: 'started', exec: () => undefined, kills: 0 };
+  const z = { t: Date.parse('2026-12-27T10:00:00Z'), startState: 'started', exec: () => undefined, kills: 0, cut: 0 };
   let n = 0;
   const reply = (status, body, headers = {}) => new Response(body === undefined || status === 204 ? null : Buffer.isBuffer(body) ? body : JSON.stringify(body), { status, headers });
   const nope = (status, message, headers) => reply(status, { statusCode: status, message, error: 'x' }, headers);
@@ -32,7 +33,7 @@ function fakeDaytona() {
         boxes.set(id, {
           id, name: body.name, state: z.startState, labels: body.labels, env: {}, user: 'daytona', public: false,
           toolboxProxyUrl: 'https://proxy.app.daytona.io/toolbox', createdAt: new Date(z.t).toISOString(),
-          autoDestroyAt: new Date(z.t + body.ttlMinutes * 60_000).toISOString(),
+          autoDestroyAt: z.noTtl ? undefined : new Date(z.t + body.ttlMinutes * 60_000).toISOString(),
         });
         return reply(200, boxes.get(id));
       }
@@ -68,6 +69,20 @@ function fakeDaytona() {
     } else {
       const [, id, path] = u.pathname.match(/^\/toolbox\/([^/]+)(\/.*)$/);
       if (!boxes.has(id)) return nope(404, 'Sandbox not found');
+      if (z.shell) { // the commands of the adapter run in a real shell on this computer
+        if (path === '/user-home-dir') return reply(200, { dir: z.shell });
+        if (path.endsWith('/exec')) {
+          const s = sessions.get(path.split('/')[3]);
+          s.commands.push({ id: 'cmd-1', command: body.command });
+          spawn('sh', ['-c', body.command], { stdio: 'ignore' }).on('exit', (code, sig) => { s.commands[0].exitCode = code ?? (sig ? 137 : 0); });
+          return reply(202, { cmdId: 'cmd-1' });
+        }
+        if (path.includes('/command/')) return reply(200, sessions.get(path.split('/')[3]).commands[0]);
+        if (path === '/process/execute') {
+          const r = spawnSync('sh', ['-c', body.command], { encoding: 'utf8', maxBuffer: 1 << 26 });
+          return reply(200, { exitCode: r.status, result: r.stdout + r.stderr });
+        }
+      }
       if (path === '/user-home-dir') return reply(200, { dir: '/home/daytona' });
       if (path === '/files/upload-v2') { files.set(`${id}:${u.searchParams.get('path')}`, Buffer.from(init.body)); return reply(200, {}); }
       if (path === '/files/download') {
@@ -93,7 +108,7 @@ function fakeDaytona() {
         if (body.command.includes('kill -s TERM')) { z.kills++; return reply(200, { exitCode: 0, result: '' }); }
         const parts = [...body.command.matchAll(/tail -c \+(\d+) \/tmp\/(cc-[0-9a-f]+)\/(out|err)/g)];
         const result = parts.map(([, from, sid, stream]) => `${sessions.get(sid)[stream].subarray(from - 1).toString('base64')}\n`).join('');
-        return reply(200, { exitCode: 0, result });
+        return reply(200, { exitCode: 0, result: z.cut-- > 0 ? '' : `${result}end\n` });
       }
     }
     return nope(404, `unknown route ${method} ${u.pathname}`);
@@ -365,4 +380,111 @@ test('daytona: a preview is signed, ends with the sandbox and can be revoked', a
   assert.equal(await p.unpublishPort(s.id, 3000), 0);
   assert.deepEqual(z.expired, ['previewtoken123']);
   assert.equal(await p.unpublishPort(s.id, 3001), 1);
+});
+
+test('daytona: a sandbox without a server deadline is deleted, not left to bill', async () => {
+  const z = fakeDaytona();
+  z.noTtl = true;
+  await assert.rejects(create(mk(z)), (e) => e.code === 'provision_failed' && /deadline/.test(e.message));
+  assert.equal(z.boxes.size, 0);
+});
+
+test('daytona: a refused delete is sent again until the sandbox is gone', async () => {
+  for (const [status, message] of [[400, 'Sandbox state change in progress'], [500, 'boom']]) {
+    const z = fakeDaytona(), p = mk(z);
+    const s = await create(p);
+    z.fail.push({ match: /^DELETE \S+\/api\/sandbox\//, times: 2, reply: () => z.nope(status, message) });
+    await p.delete(s.id);
+    assert.equal(z.boxes.size, 0);
+  }
+});
+
+test('daytona: a sandbox whose deletion failed on the server is asked for in the list', async () => {
+  const z = fakeDaytona();
+  await mk(z).list();
+  assert.ok(z.log.some((r) => /\/sandbox\?.*includeErroredDeleted=true/.test(r.url)));
+});
+
+test('daytona: a cancelled create whose sandbox cannot be found is reported, not silent', async () => {
+  const z = fakeDaytona(), warnings = [], p = mk(z, { warnings }), stop = new AbortController();
+  z.fail.push({ match: /^POST \S+\/api\/sandbox$/, times: 1, reply: () => { stop.abort(); throw new DOMException('aborted', 'AbortError'); } });
+  await assert.rejects(create(p, { signal: stop.signal }), (e) => e.name === 'AbortError');
+  assert.match(warnings.join('\n'), /may bill until 2026-12-27T11:00/);
+});
+
+test('daytona: a Secret request that never left lets the next provider run', async () => {
+  const z = fakeDaytona();
+  z.fail.push({ match: /^POST \S+\/api\/secret$/, reply: () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); } });
+  await assert.rejects(create(mk(z, { settings: PROXY })), (e) => e.code === 'provider_unreachable' && classifyCreateFailure(e) === 'next');
+});
+
+test('daytona: an hour-long Retry-After is not waited out', async () => {
+  const z = fakeDaytona(), p = mk(z), t0 = z.t;
+  z.fail.push({ match: /GET \S+\/api\/sandbox\?/, reply: () => z.nope(429, 'Rate limit exceeded', { 'Retry-After-authenticated': '3600' }) });
+  await assert.rejects(p.list(), (e) => e.code === 'rate_limited' && e.retryAfterSeconds === 3600);
+  assert.ok(z.t - t0 < 60_000);
+});
+
+test('daytona: an incomplete output answer after the exit loses nothing', async () => {
+  const z = fakeDaytona(), p = mk(z);
+  const s = await create(p);
+  z.exec = () => ({ out: 'all of it' });
+  z.cut = 2;
+  assert.equal((await s.commands.run('make')).stdout, 'all of it');
+});
+
+test('daytona: a command past its time is stopped even while Daytona does not answer', async () => {
+  const z = fakeDaytona(), p = mk(z);
+  const s = await create(p);
+  z.exec = () => ({ running: Infinity });
+  z.fail.push({ match: /\/command\// });
+  await assert.rejects(s.commands.run('x', { timeoutMs: 5000 }), (e) => e.code === 'timeout');
+  assert.equal(z.kills, 1);
+});
+
+test('daytona: a lost session answer is sent again and its conflict is ours', async () => {
+  const z = fakeDaytona(), p = mk(z);
+  const s = await create(p);
+  z.exec = () => ({ out: 'done' });
+  z.fail.push({ match: /^POST \S+\/process\/session$/, after: true, times: 1 }, { match: /^POST \S+\/process\/session$/, times: 1, reply: () => z.nope(409, 'session already exists') });
+  assert.equal((await s.commands.run('make')).stdout, 'done');
+});
+
+test('daytona: the egress check needs an answer from a listed host and knows what a wildcard covers', async () => {
+  const z = fakeDaytona();
+  let script = '';
+  z.exec = (cmd) => { if (cmd.includes('%{http_code}')) { script = cmd; return { out: 'unknown\n' }; } };
+  await assert.rejects(create(mk(z), { egress: { allow: ['*.npmjs.org', '*.pypi.org', 'github.com'] } }), (e) => e.code === 'egress_unsupported');
+  assert.equal(z.boxes.size, 0);
+  assert.match(script, /https:\/\/proxy\.golang\.org\//); // '*.pypi.org' covers pypi.org too
+  assert.match(script, /https:\/\/github\.com\//);
+});
+
+test('daytona: unpublish ends every link of the port, and control ports are never shared', async () => {
+  const z = fakeDaytona(), p = mk(z);
+  const s = await create(p);
+  await p.publishPort(s.id, 3000);
+  await p.publishPort(s.id, 3000);
+  assert.equal(await p.unpublishPort(s.id, 3000), 0);
+  assert.equal(z.expired.length, 2);
+  assert.equal(await p.unpublishPort(s.id, 3000), 1);
+  for (const port of [2280, 22222, 33333]) await assert.rejects(p.publishPort(s.id, port), (e) => e.code === 'invalid_request');
+});
+
+test('daytona: the command wrapper works in a real shell', { skip: spawnSync('sh', ['-c', 'command -v setsid']).status !== 0 && 'no setsid here' }, async () => {
+  const z = fakeDaytona(), env = { CLOUDY_CLOUD_CONFIG: cfg('') };
+  const { id } = await create(mk(z, { env }));
+  z.shell = mkdtempSync(join(tmpdir(), "cc-daytona-it's-"));
+  writeFileSync(join(z.shell, '.cloudy-cloud-env'), "A_VALUE='it'\\''s \"$HOME\"'\n");
+  z.boxes.get(id).autoDestroyAt = new Date(Date.now() + 3600_000).toISOString();
+  const s = await createProvider({ DAYTONA_API_KEY: KEY, ...env }, { fetchFn: z.fetch, baseEnv: {}, sleep: (ms) => new Promise((r) => { setTimeout(r, Math.min(ms, 50)); }) }).connect(id);
+  const r = await s.commands.run('pwd; printf "%s\\n" "$A_VALUE"; echo oops >&2', { cwd: z.shell });
+  assert.deepEqual([r.stdout, r.stderr, r.exitCode], [`${z.shell}\nit's "$HOME"\n`, 'oops\n', 0]);
+  const big = await s.commands.run('head -c 700000 /dev/zero | tr "\\0" x; printf é; exit 0');
+  assert.equal(big.stdout, `${'x'.repeat(700_000)}é`);
+  await assert.rejects(s.commands.run('echo no >&2; exit 7'), (e) => e.exitCode === 7 && e.stderr === 'no\n');
+  const pidFile = join(z.shell, 'child');
+  await assert.rejects(s.commands.run(`sleep 300 & echo $! > ${JSON.stringify(pidFile)}; wait`, { timeoutMs: 1500 }), (e) => e.code === 'timeout');
+  assert.ok(existsSync(pidFile));
+  assert.notEqual(spawnSync('sh', ['-c', `s=$(ps -o stat= -p ${readFileSync(pidFile, 'utf8').trim()}); case "$s" in ''|Z*) exit 1;; esac`]).status, 0); // the grandchild is gone too
 });
