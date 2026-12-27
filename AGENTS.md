@@ -33,6 +33,12 @@ For an npm release, check all of these first and report any that fail:
 The same applies to any other handed-over step (a sign-in, a deploy, a credential):
 verify what it needs before asking, and give the full command, never "as above".
 
+## Words and films
+
+Read `.claude/skills/brand-voice/SKILL.md` before writing anything a user or their agent reads, and
+`.claude/skills/launch-film/SKILL.md` before making a film or a launch image. They are for this repository only:
+`skills/` holds the ones that ship to users.
+
 ## Where to run tests
 
 Run test suites on the Mac Studio, not the laptop, one focused file per run, with one
