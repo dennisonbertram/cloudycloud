@@ -4018,6 +4018,24 @@ test('a used-up Claude account is reported as usage_limit, also when the limit i
   assert.match(r, /Next step: Do not retry on this account/);
 });
 
+test('a rejected or limited saved Claude account gets its own cause, not the turn-limit one', async () => {
+  for (const [status, expected] of [[403, /account saved for cloud agents was rejected \(HTTP 403\)[\s\S]*cloudycloud setup/], [429, /has reached its usage limit[\s\S]*cloudycloud setup/]]) {
+    const { start, wait } = await setup({ createSandbox: async () => {
+      const sbx = await timeoutSandbox()(), real = sbx.commands.run;
+      sbx.commands.run = async (cmd, o = {}) => {
+        if (!/(claude|bin\/cloudy-cloud) -p /.test(cmd)) return real(cmd, o);
+        const stdout = `${INIT}\n${JSON.stringify({ type: 'result', is_error: true, api_error_status: status, result: 'API Error', session_id: SID })}\n`;
+        await o.onStdout?.(stdout);
+        throw Object.assign(new Error('exit status 1'), { exitCode: 1, stdout, stderr: '' });
+      };
+      return sbx;
+    } });
+    const r = await wait([await start()]);
+    assert.match(r, expected);
+    assert.doesNotMatch(r, /minute limit \(CLOUDY_CLOUD_TURN_MINUTES\)/);
+  }
+});
+
 test('a rate limit on a Boat account never tells the user to run Instabox commands', async () => {
   const provider = { ...createFakeProvider(undefined, { hasProxySecrets: false, hasConsentedSecrets: true }), name: 'boat', plan: async () => ({ tier: 'box_20', specs: [], startsPerMinute: 10, maxRunning: 5, maxMachines: 5 }) };
   const queue = startQueue({}, provider, () => [].values(), { sleep: async () => {} });

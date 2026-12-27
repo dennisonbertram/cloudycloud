@@ -233,6 +233,8 @@ test('claude_check: ok, rejected, no network and timeout; token only in the envi
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(bad))), /^fail 401 invalid/);
   const net = claudeStub({ fail: 'getaddrinfo ENOTFOUND api.anthropic.com\n' });
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(net))), /^unrun /);
+  const full = claudeStub({ fail: "You've hit your weekly limit · resets 12am (UTC)\n" });
+  assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(full))), /^limit You've hit your weekly limit/);
   const slow = claudeStub({ sleep: '1' });
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(slow, { CLOUDY_CLOUD_CHECK_SECONDS: '1' }))), /^unrun it took longer than 1 seconds/);
 });
@@ -462,10 +464,22 @@ test('pty: pressing Enter gets the token from claude setup-token, with no copyin
   const g = rig({ saved: `INSTABOX_API_KEY=${KEY}\n`, claudeExtra: { 'setup-out': `Open the browser...\n${ESC}[2K\nYour token:\n${TOKEN}\nStore it safely\n` } });
   const r = g.run([['Replace it\\? \\[y/N\\]', 'n\n'], ['Enter, or paste', '\n'], ...tail]);
   assert.equal(r.code, 0, r.text);
-  assert.ok(!existsSync(join(g.cl, 'seen'))); // no test request: Claude issued it a moment ago
+  assert.equal(readFileSync(join(g.cl, 'seen'), 'utf8').trim(), TOKEN); // a fresh token is tested too
   assert.match(r.text, /Saved the Claude token/);
   assert.match(readFileSync(g.cfg, 'utf8'), /CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n/);
   assert.deepEqual(readdirSync(g.tdir).filter((f) => !f.startsWith('.')), []);
+});
+
+test('pty: a fresh token that Claude rejects, or a limited one, is not saved and the saved token stays', () => {
+  const fresh = `sk-ant-oat01-${'Z'.repeat(95)}`;
+  for (const [said, extra] of [['403 organization has disabled Claude subscription access', []], ["You've hit your weekly limit", [['Save it anyway\\?', 'n\n']]]]) {
+    const g = rig({ saved: savedBoth, claudeExtra: { 'setup-out': `${fresh}\n`, fail: `${said}\n` } });
+    const r = g.run([['Replace it\\? \\[y/N\\]', 'n\n'], MOVE, ['Replace it\\? \\[y/N\\]', 'y\n'], ['Enter, or paste', '\n'], ...extra, ['Sign in again\\?', 'y\n'], ...extra, ['Sign in again\\?', 'n\n'], ...tail]);
+    assert.equal(r.code, 0, r.text);
+    assert.match(r.text, /another Claude account/);
+    assert.match(r.text, /Kept the saved token/);
+    assert.equal(readFileSync(g.cfg, 'utf8'), savedBoth);
+  }
 });
 
 // ---- how it looks ----

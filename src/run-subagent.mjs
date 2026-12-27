@@ -709,7 +709,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
       ? '\nThe sandbox is retained because workspace or push state may be uncommitted or unconfirmed. No session ID was reported, so this conversation cannot be resumed. Inspect the workspace or explicitly stop the agent.'
       : '';
     const last = t.progress.final ?? PARSE[h](failure.stdout ?? '').final;
-    return { error: true, ...(h === 'claude' && last?.is_error && { limitText: pat(scrub(String(last.result ?? ''))) }), modelError: pat(scrub(providerErrorOf(h, last))), sessionId: last?.session_id, gone: turnGone, ...(unreachable && { unreachable }), preserve_worker: !!preserve_worker, workspace_dirty, push_status, uncertainExecution: !turnGone && (failure.exitCode === undefined || commandNotFound), ...(checkpointSha && { checkpointSha }), text: pat(`Subagent failed, exit code ${code}.${limit}\n${stderr}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`),
+    return { error: true, ...(h === 'claude' && last?.is_error && { limitText: pat(scrub(String(last.result ?? ''))), apiStatus: last.api_error_status }), modelError: pat(scrub(providerErrorOf(h, last))), sessionId: last?.session_id, gone: turnGone, ...(unreachable && { unreachable }), preserve_worker: !!preserve_worker, workspace_dirty, push_status, uncertainExecution: !turnGone && (failure.exitCode === undefined || commandNotFound), ...(checkpointSha && { checkpointSha }), text: pat(`Subagent failed, exit code ${code}.${limit}\n${stderr}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`),
       classText: pat(`Subagent failed, exit code ${code}.${limit}\n${classified}\n${failureWhere}${noSessionNote}\n${totals(a, t)}`) };
   }
   // A sandbox that does not stream still returns the whole output; parse that instead.
@@ -735,7 +735,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     }
   }
   const resultError = !!(error || failed || gone || pushError);
-  return { text: pat(`${text}\n\n${where}\n${totals(a, t)}`), error: resultError, ...(error && { modelError: pat(scrub(providerErrorOf(harnessOf(a), j))) }), gone, ...(unreachable && { unreachable }), pushed: where.startsWith('Pushed to'), preserve_worker, workspace_dirty, push_status, ...(checkpointSha && { checkpointSha }), ...(!error && (failed || gone || pushError) ? { pushOnly: true } : {}) };
+  return { text: pat(`${text}\n\n${where}\n${totals(a, t)}`), error: resultError, ...(error && { modelError: pat(scrub(providerErrorOf(harnessOf(a), j))), ...(harnessOf(a) === 'claude' && { apiStatus: j?.api_error_status }) }), gone, ...(unreachable && { unreachable }), pushed: where.startsWith('Pushed to'), preserve_worker, workspace_dirty, push_status, ...(checkpointSha && { checkpointSha }), ...(!error && (failed || gone || pushError) ? { pushOnly: true } : {}) };
 }
 
 // Stay 1 MiB under the provider's upload limit. Over that, upload only the commits GitHub lacks.
@@ -1579,9 +1579,12 @@ async function work(a, message, first, ctx, t) {
   // A failed turn fails the agent only when it cannot be resumed: its sandbox is gone, or the first turn never announced a session id.
   const fresh = first || onReplacement(a, t);
   const dead = r.capped ? false : fresh ? r.error && !r.retryableTransport && !r.uncertainExecution && !r.pushOnly && (r.gone || !a.sessionId) : r.gone;
-  const limit = r.error && !dead && !r.capped && !r.pushOnly ? accountLimit(r.text) ?? accountLimit(r.limitText) : undefined;
+  // Only a plain Claude worker runs on the saved Claude account: a profile has its own key, a coordinator its own sign-in.
+  const apiStatus = !a.profile && a.role === 'worker' && r.error && !r.capped && !r.pushOnly ? r.apiStatus : undefined;
+  const rejected = apiStatus === 401 || apiStatus === 403;
+  const limit = r.error && !dead && !r.capped && !r.pushOnly ? accountLimit(r.text) ?? accountLimit(r.limitText) ?? (apiStatus === 429 ? {} : undefined) : undefined;
   if (limit) r = { ...r, usageLimit: true };
-  if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(limit ? 'usage_limit' : dead ? 'agent_failed' : fresh ? 'turn_failed_open' : 'worker_error', { ...limit, id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
+  if (r.error && !/Next step:/.test(r.text)) r = { ...r, text: `${r.text}\n${guide(rejected ? 'account_rejected' : limit ? 'usage_limit' : dead ? 'agent_failed' : fresh ? 'turn_failed_open' : 'worker_error', { ...limit, status: apiStatus, id: a.id, branch: a.branch, minutes: turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes })}` };
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
   if (a.check && fresh && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
   if (r.check) r = { ...r, text: `${checkText(a, r)}\n\n${r.text}` }; // the outcome is the first line

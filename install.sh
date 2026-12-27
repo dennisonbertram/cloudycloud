@@ -1064,7 +1064,7 @@ claude_account() {
     const e=j.email||(j.account&&j.account.email)||j.emailAddress||"";console.log(/^[^\s@]+@[^\s@]+$/.test(e)?e:"")}catch{console.log("")}})' 2>/dev/null || true
 }
 
-# claude_check TOKEN: one tiny request. Prints "ok", "fail REASON" or "unrun REASON". The token goes in the environment only.
+# claude_check TOKEN: one tiny request. Prints "ok", "limit REASON", "fail REASON" or "unrun REASON". The token goes in the environment only.
 claude_check() {
   local f rc pid wd out reason secs=${CLOUDY_CLOUD_CHECK_SECONDS:-60}
   f=$(mktemp) || { echo "unrun could not create a temporary file"; return; }
@@ -1079,6 +1079,7 @@ claude_check() {
   reason=$(printf '%s' "$out" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-120)
   if [ "$rc" -eq 0 ]; then echo ok
   elif [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then echo "unrun it took longer than $secs seconds"
+  elif printf '%s' "$out" | grep -qiE "(hit|reached) your [a-z0-9 -]*limit|usage limit"; then echo "limit ${reason:-usage limit reached}"
   elif printf '%s' "$out" | grep -qiE 'enotfound|econn|network|fetch failed|timed out|offline|could not resolve|unable to connect'; then echo "unrun ${reason:-no network}"
   elif printf '%s' "$out" | grep -qiE '401|authenticat|invalid|expired|unauthori|log ?in|oauth|revoked'; then echo "fail ${reason:-the token was rejected}"
   else echo "fail ${reason:-claude exited with code $rc}"; fi
@@ -1422,7 +1423,7 @@ setup_gh_on_box() {
 }
 
 setup_claude() {
-  local saved key tries=0 auto=1 acct marker result reason shown fresh captured=""
+  local saved key tries=0 auto=1 acct marker result reason shown fresh captured="" again=0 rejected
   migrate_key CLAUDE_CODE_OAUTH_TOKEN || true
   migrate_key ANTHROPIC_API_KEY || true
   saved=$(get_saved CLAUDE_CODE_OAUTH_TOKEN)
@@ -1456,14 +1457,14 @@ setup_claude() {
   fi
   while [ "$tries" -lt 3 ]; do
     drain_tty
-    if [ "$EXPRESS" = 1 ] && [ "$auto" = 1 ]; then :
+    if [ "$auto" = 1 ] && { [ "$EXPRESS" = 1 ] || [ "$again" = 1 ]; }; then :
     elif [ "$auto" = 1 ]; then
       ask "Claude token for cloud agents" "Press Enter to sign in now (a browser opens), or paste a token." "Cloud agents use the account you sign in with. Your own claude login is not changed."
       ask_line "Enter, or paste a token (nothing shows as you paste):"
     else
       ask_line "Paste the token (starts with sk-ant-oat01-; nothing shows as you paste${saved:+; Enter keeps the saved token}):"
     fi
-    if [ "$EXPRESS" = 1 ] && [ "$auto" = 1 ]; then key=""; else read_secret key; fi
+    if [ "$auto" = 1 ] && { [ "$EXPRESS" = 1 ] || [ "$again" = 1 ]; }; then again=0; key=""; else read_secret key; fi
     if [ -z "$key" ]; then
       if [ "$auto" = 1 ]; then
         auto=0
@@ -1482,19 +1483,28 @@ setup_claude() {
     if ! parse_claude "$key"; then tries=$((tries + 1)); continue; fi
     key=$PARSED
     [ "${#key}" -eq "$TOKLEN" ] || warn "This token is ${#key} characters; tokens from claude setup-token are usually $TOKLEN" "the check below decides"
-    if [ "$fresh" = 1 ]; then result=fresh # Claude issued it a moment ago, so there is nothing to test
-    else
-      hint "One tiny Claude request; this uses a very small amount of Claude usage."
-      spin_start "Checking the token"
-      result=$(claude_check "$key"); reason=${result#* }
-      spin_stop
-    fi
+    hint "One tiny Claude request; this uses a very small amount of Claude usage."
+    spin_start "Checking the token"
+    result=$(claude_check "$key"); reason=${result#* }
+    spin_stop
+    rejected=0
     case $result in
-      fresh) ;;
       ok) ok "Claude token works" "$SPIN_T" ;;
-      fail*) bad "Claude rejected this token: $reason"; hint "Make a fresh one with claude setup-token and try again."; tries=$((tries + 1)); continue ;;
-      *) yn "Could not check the token ($reason). Save it anyway?" || { tries=$((tries + 1)); continue; } ;;
+      limit*) warn "That Claude account is at its usage limit: $reason"
+        yn "Save it anyway? Cloud agents cannot run on it until the limit resets." || rejected=1 ;;
+      fail*) bad "Claude rejected this token: $reason"; rejected=1 ;;
+      *) if [ "$fresh" = 1 ]; then warn "Could not check the token ($reason)" "saving it, since Claude issued it a moment ago"
+        else yn "Could not check the token ($reason). Save it anyway?" || { tries=$((tries + 1)); continue; }; fi ;;
     esac
+    if [ "$rejected" = 1 ]; then
+      tries=$((tries + 1))
+      if [ "$fresh" = 0 ]; then hint "Make a fresh one with claude setup-token (another Claude account if this one cannot be used) and try again."; continue; fi
+      [ "$tries" -lt 3 ] || continue
+      hint "Sign in with another Claude account: first switch accounts on claude.ai in your browser."
+      if yn "Sign in again?"; then auto=1; again=1; continue; fi
+      [ -z "$saved" ] || ok "Kept the saved token"
+      return 0
+    fi
     keep_key CLAUDE_CODE_OAUTH_TOKEN "$key"
     acct=$(claude_account "$key")
     if [ -n "$acct" ]; then write_env CLOUDY_CLOUD_TOKEN_ACCOUNT "$acct"; else del_env CLOUDY_CLOUD_TOKEN_ACCOUNT; fi
