@@ -537,3 +537,17 @@ test('run --files-in and --files-out copy files both ways, and a failed copy kee
   const stopped = await mcp.request('tools/call', { name: 'cloud_agent_stop', arguments: { agent_ids: [failed.agent_id] } });
   assert.equal(stopped.result.structuredContent.agents[0].status, 'stopped', 'the machine was still there');
 });
+
+test('cloud_agent ignores files folders in its arguments, so an agent cannot reach outside its repo', async (t) => {
+  const f = await fixture(t);
+  await mkdir(join(f.home, 'in'));
+  await writeFile(join(f.home, 'in', 'private.txt'), 'x');
+  t.after(() => stopOwner(f.session, f.repo, f.home));
+  const mcp = rpcProcess(process.execPath, [resolve(root, 'src/server.mjs'), '--session', f.session, '--repo', f.repo], f.repo, f.env);
+  t.after(() => mcp.child.kill());
+  await mcp.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'files-test', version: '1' } });
+  const r = await mcp.request('tools/call', { name: 'cloud_agent', arguments: { prompt: 'OK', description: 'x', files_in: join(f.home, 'in'), files_out: join(f.home, 'out') } });
+  const started = r.result.structuredContent;
+  assert.equal(started?.files, undefined);
+  if (started?.agent_id) await mcp.request('tools/call', { name: 'cloud_agent_stop', arguments: { agent_ids: [started.agent_id] } });
+});

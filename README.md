@@ -174,8 +174,8 @@ Give `cloud_agent` a task and a check command. Cloudy Cloud picks a machine, kee
 | `check` | Runs your command after the push. A failure goes back to the worker, 2 rounds by default. | `--check` |
 | `on_loss: "continue"` | Moves the job once to a new machine when its machine is confirmed gone, from the last pushed commit. | `--on-loss continue` |
 | `max_minutes` | Caps the whole job. The work is pushed before the machine is deleted. | `--max-minutes` |
-| `files_in` | Copies a folder to the machine, outside the repo, before the agent starts. | `--files-in` |
-| `files_out` | Copies the files the agent made for you into a new folder before the machine is deleted. | `--files-out` |
+|  | Copies a folder to the machine, outside the repo, before the agent starts. | `--files-in` |
+|  | Copies the files the agent made for you into a new folder before the machine is deleted. | `--files-out` |
 | `fallback` | Uses another model when the first one fails before or during the job. | |
 | `request_id` | Two calls with the same id start one job. | |
 

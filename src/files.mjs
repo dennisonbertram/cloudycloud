@@ -1,4 +1,5 @@
-// Files that travel beside the repo: `run --files-in DIR` and `--files-out DIR` (files_in and files_out of cloud_agent).
+// Files that travel beside the repo: `run --files-in DIR` and `--files-out DIR` (`cloudycloud run` only).
+// The command passes the folders in the request's _meta, because cloud_agent may only touch the repo it is bound to.
 // They move in parts of PART bytes, so nothing large is held in memory.
 // What comes from the machine is untrusted: only plain files are made, in a new folder, under paths checked here.
 import { createHash, randomBytes } from 'node:crypto';
@@ -6,6 +7,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+export const FILES_META = 'cloudycloud/files';
 export const FILES_MAX = 500 * 2 ** 20, FILES_COUNT = 2000, PART = 4 * 2 ** 20; // Blaxel and Boat take at most 5 MB a file
 const MOVE_MS = 10 * 60_000, SKIPS = 100;
 export const filesIn = (home) => `${home}/files-in`;
@@ -129,10 +131,10 @@ function emptyFolder(dir) {
   return fs.realpathSync(dir);
 }
 
-// The files_in and files_out arguments of cloud_agent. Returns { files } or { error }.
+// Checks the two folders of the command. Returns { files } or { error }.
 export function filesArg({ files_in: from, files_out: to } = {}) {
   if (from === undefined && to === undefined) return {};
-  for (const [name, dir] of [['files_in', from], ['files_out', to]]) {
+  for (const [name, dir] of [['--files-in', from], ['--files-out', to]]) {
     if (dir !== undefined && (typeof dir !== 'string' || !path.isAbsolute(dir))) return { error: `invalid ${name}: pass the absolute path of a folder on this computer.` };
   }
   if (from !== undefined) {
@@ -218,7 +220,10 @@ export async function fetchFiles(a, ctx, until = Infinity) {
         left -= data.length;
       }
       unpack(deps, badPath, path.join(work, 'parts'), path.join(work, 'out'), list);
-      if (fs.existsSync(target)) fs.rmdirSync(target); // refuses a folder that got a file meanwhile
+      if (fs.existsSync(target)) { // keep who may read it; rmdir refuses a folder that got a file meanwhile
+        fs.chmodSync(path.join(work, 'out'), fs.statSync(target).mode & 0o777);
+        fs.rmdirSync(target);
+      }
       fs.renameSync(path.join(work, 'out'), target);
     }
     a.files.out = { dir: to.dir, status: 'copied', machine_dir: filesOut(a.home), files: list.files, skipped: list.skipped };
@@ -233,7 +238,7 @@ export async function fetchFiles(a, ctx, until = Infinity) {
 
 // The step that saves files the copy could not bring back.
 // The host provider passes the shell's output as text, which would break an archive.
-const filesNext = (a) => `Fix the cause (the folder must be empty or new), then call cloud_agent_message with agent_id ${a.id} and any short message: the copy is tried again when that turn ends.${a.provider?.caps?.hasShell && a.provider.name !== 'host' ? `\nOr save the files by hand: cloudycloud shell ${a.id} -- tar -C ${filesOut(a.home)} -cf - . > files-${a.id}.tar` : ''}\nStop the agent only when its files and its other work are safe`;
+const filesNext = (a) => `Fix the cause (the folder must be empty or new)${a.capAt && Date.now() >= a.workUntil ? `; the copy is tried once more before the machine is deleted at ${new Date(a.capAt).toISOString()}.` : `, then call cloud_agent_message with agent_id ${a.id} and any short message: the copy is tried again when that turn ends.`}${a.provider?.caps?.hasShell && a.provider.name !== 'host' ? `\nOr save the files by hand: cloudycloud shell ${a.id} -- tar -C ${filesOut(a.home)} -cf - . > files-${a.id}.tar` : ''}\nStop the agent only when its files and its other work are safe`;
 
 // What the result text says about the files that came back.
 export function filesText(a) {

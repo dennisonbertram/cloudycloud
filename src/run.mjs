@@ -10,6 +10,7 @@ import { createNamedSessionTransport } from './session-transport.mjs';
 import { currentRepo, loadEnv } from './config.mjs';
 import { combine, loadProviders } from './providers/index.mjs';
 import { explainSubagent } from './run-subagent.mjs';
+import { FILES_META } from './files.mjs';
 import { CONDITIONAL_STOP_EXTENSION } from './mcp.mjs';
 
 const usage = 'Usage: cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--files-in DIR] [--files-out DIR] [--json] [--explain] -- PROMPT';
@@ -113,7 +114,7 @@ function rpcClient(transport) {
   return { request, notify };
 }
 
-const toolCall = async (client, name, args) => client.request('tools/call', { name, arguments: args }, name === 'cloud_agent_wait' ? ((args.timeout_seconds ?? 600) * 1000 + 5000) : 15_000);
+const toolCall = async (client, name, args, more) => client.request('tools/call', { name, arguments: args, ...more }, name === 'cloud_agent_wait' ? ((args.timeout_seconds ?? 600) * 1000 + 5000) : 15_000);
 const outputText = (result) => result?.content?.find((block) => block.type === 'text')?.text ?? '';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -144,7 +145,8 @@ const applyStopOutcomeCheckpoint = (record, outcome) =>
     ? { ...record, cached_result: { ...record.cached_result, checkpoint_sha: outcome.checkpoint_sha } }
     : record;
 
-const jobOptions = (o) => ({ ...(o.files_in && { files_in: o.files_in }), ...(o.files_out && { files_out: o.files_out }), ...(o.max_minutes !== undefined && { max_minutes: o.max_minutes }), ...checkOptions(o) });
+const filesMeta = (o) => (o.files_in || o.files_out ? { _meta: { [FILES_META]: { files_in: o.files_in, files_out: o.files_out } } } : {});
+const jobOptions = (o) => ({ ...(o.max_minutes !== undefined && { max_minutes: o.max_minutes }), ...checkOptions(o) });
 const checkOptions = (o) => (o.check ? { check: o.check, ...(o.check_rounds !== undefined && { check_rounds: o.check_rounds }), ...(o.check_timeout_minutes !== undefined && { check_timeout_minutes: o.check_timeout_minutes }) } : {});
 // A check that failed or did not run makes the command exit non-zero, even though the worker itself succeeded.
 const checkBad = (result) => Boolean(result.check && result.check.status !== 'passed');
@@ -165,7 +167,7 @@ async function run(options, resumeRecord) {
       ...(options.base && { base: options.base }),
       ...jobOptions(options),
       ...(options.on_loss && { on_loss: options.on_loss }),
-    }, { env, cwd: repo, provider, providers, open: new Map(), tasks: new Map() });
+    }, { env, cwd: repo, provider, providers, open: new Map(), tasks: new Map(), mcpReq: filesMeta(options) });
     return explained.structuredContent ?? { status: 'failed', error: true, message: outputText(explained) || 'No explanation was returned.' };
   }
   if (resumeRecord && repo !== resumeRecord.repo) throw new Error(`Run ${resumeRecord.id} belongs to ${resumeRecord.repo}; resume it from that repository.`);
@@ -208,7 +210,7 @@ async function run(options, resumeRecord) {
         if (!record.agent_id) throw new Error('The worker start was not confirmed before the original terminal disconnected; refusing to start a duplicate worker.');
         agentId = record.agent_id;
         started = { structuredContent: { agent_id: agentId, branch: record.branch, provider: record.provider, profile: record.profile } };
-      } else started = await toolCall(client, 'cloud_agent', args);
+      } else started = await toolCall(client, 'cloud_agent', args, filesMeta(options));
     }
     catch (error) {
       final = {

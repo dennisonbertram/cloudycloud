@@ -36,7 +36,7 @@ import { byPrice, routeMode } from './pricing.mjs';
 import { continueOnFallback, definiteModelError, providerErrorOf } from './model-fallback.mjs';
 import { saveWork, savedText } from './rescue.mjs';
 import { capArg, capFits, capTooLong, machineSeconds, countLostMachine, startCap, carryCap, workLeft, capDue, capWhy, capRefusal, capText } from './job-cap.mjs';
-import { fetchFiles, filesArg, filesHint, filesText, sendFiles } from './files.mjs';
+import { FILES_META, fetchFiles, filesArg, filesHint, filesText, sendFiles } from './files.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
 
 const run = promisify(execFile);
@@ -1566,7 +1566,7 @@ async function work(a, message, first, ctx, t) {
   const files = a.files?.out && (first || a.filesUnsaved); // a later turn tries a failed copy again
   if (files && ready && a.filesReady && !r.gone) {
     if (capDue(a)) a.filesUnsaved = true; // endWork copies them, after it saved the work in the repo
-    else await fetchFiles(a, ctx, (a.capAt ?? (a.deleteAt ? new Date(a.deleteAt).getTime() : Infinity)) - 3 * 60_000);
+    else await fetchFiles(a, ctx, a.capAt ? a.capAt - 3 * 60_000 : a.deleteAt ? new Date(a.deleteAt).getTime() - 30_000 : Infinity);
   }
   if (a.status === 'stopped' || a.stopPending) return;
   if (ready && a.sandbox && !r.gone && capDue(a)) { // the job's cap: save what is left, delete the machine, and lead the result with that
@@ -1797,7 +1797,7 @@ export async function runSubagent(args, deps) {
     const earlier = requestRepo && ctx.jobs.lookup(requestRepo, requestId, prompt);
     if (earlier) return repeated(ctx, earlier);
   }
-  const moved = filesArg(args);
+  const moved = filesArg(deps.mcpReq?._meta?.[FILES_META]); // not a tool argument: an agent bound to this repo must not send or write files elsewhere
   if (moved.error) return fail(moved.error, true);
   for (const [name, v] of [['model', model], ['subagent_type', agent]]) {
     if (v === undefined) continue;

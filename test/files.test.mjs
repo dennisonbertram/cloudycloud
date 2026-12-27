@@ -65,6 +65,7 @@ test('the arguments are refused before anything starts', () => {
 
 test('files go to the machine and come back, without links, repos or the executable bit', async () => {
   const from = dir(), to = path.join(dir(), 'new', 'out');
+  fs.mkdirSync(to, { recursive: true, mode: 0o700 });
   put(from, { 'brief.txt': 'read me' });
   const { a, box } = await agent(filesArg({ files_in: from, files_out: to }).files);
   await sendFiles(a);
@@ -79,6 +80,7 @@ test('files go to the machine and come back, without links, repos or the executa
   assert.deepEqual(a.files.out.skipped, [{ path: '.git/config', reason: 'it is in a .git folder' }, { path: 'link', reason: 'it is a link' }].map((s) => (s.path === '.git/config' ? { ...s, path: '.git' } : s)));
   assert.ok(fs.readFileSync(path.join(to, 'big.bin')).equals(Buffer.alloc(9_000_000, 200)));
   assert.equal(fs.statSync(path.join(to, 'site/page.html')).mode & 0o111, 0);
+  assert.equal(fs.statSync(to).mode & 0o777, 0o700, 'a private folder stays private');
   assert.deepEqual(fs.readdirSync(path.dirname(to)), ['out'], 'no work folder is left');
   assert.deepEqual(fs.readdirSync(box).filter((f) => f.startsWith('.cloudy')), []);
   assert.match(filesText(a), /link \(it is a link\)/);
