@@ -233,6 +233,8 @@ test('claude_check: ok, rejected, no network and timeout; token only in the envi
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(bad))), /^fail 401 invalid/);
   const net = claudeStub({ fail: 'getaddrinfo ENOTFOUND api.anthropic.com\n' });
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(net))), /^unrun /);
+  const busy = claudeStub({ fail: 'API Error: 529 overloaded_error\n' });
+  assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(busy))), /^unrun /);
   const full = claudeStub({ fail: "You've hit your weekly limit · resets 12am (UTC)\n" });
   assert.match(out1(fn('claude_check "$1"', [TOKEN], withPath(full))), /^limit You've hit your weekly limit/);
   const slow = claudeStub({ sleep: '1' });

@@ -1080,7 +1080,7 @@ claude_check() {
   if [ "$rc" -eq 0 ]; then echo ok
   elif [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then echo "unrun it took longer than $secs seconds"
   elif printf '%s' "$out" | grep -qiE "(hit|reached) your [a-z0-9 -]*limit|usage limit"; then echo "limit ${reason:-usage limit reached}"
-  elif printf '%s' "$out" | grep -qiE 'enotfound|econn|network|fetch failed|timed out|offline|could not resolve|unable to connect'; then echo "unrun ${reason:-no network}"
+  elif printf '%s' "$out" | grep -qiE 'enotfound|econn|network|fetch failed|timed out|offline|could not resolve|unable to connect|overloaded|api error: (429|5[0-9][0-9])'; then echo "unrun ${reason:-no network}"
   elif printf '%s' "$out" | grep -qiE '401|authenticat|invalid|expired|unauthori|log ?in|oauth|revoked'; then echo "fail ${reason:-the token was rejected}"
   else echo "fail ${reason:-claude exited with code $rc}"; fi
 }

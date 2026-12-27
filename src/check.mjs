@@ -146,7 +146,7 @@ export async function runCheck({ a, ctx, t, r, first, maxRounds, fix, tooSoon })
     const res = await fix(`Check round ${rounds} of ${maxRounds}. ${prompt}`);
     t.prefix = '';
     out = {
-      ...out, error: res.error, pushOnly: res.pushOnly, gone: res.gone, unreachable: res.unreachable, cancelled: res.cancelled, pushed: res.pushed || out.pushed,
+      ...out, error: res.error, apiStatus: res.apiStatus, limitText: res.limitText, pushOnly: res.pushOnly, gone: res.gone, unreachable: res.unreachable, cancelled: res.cancelled, pushed: res.pushed || out.pushed,
       preserve_worker: res.preserve_worker, workspace_dirty: res.workspace_dirty, push_status: res.push_status, checkpointSha: res.checkpointSha ?? was,
       text: `${out.text}\n\nCheck fix round ${rounds}:\n${res.text}`,
     };

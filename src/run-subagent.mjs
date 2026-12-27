@@ -690,7 +690,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     const turnGone = !!gone;
     const commandNotFound = failure?.code === 'not_found' || failure?.status === 404;
     const code = failure.exitCode ?? 'none (timeout or sandbox error)';
-    const limit = failure.exitCode === undefined ? deadline === a.workUntil ? `\nThe turn ended for the job's time cap (max_minutes ${a.maxMinutes}).` : `\nThe turn may have hit its ${turnMs / 60_000}-minute limit (CLOUDY_CLOUD_TURN_MINUTES).` : '';
+    const limit = failure.exitCode === undefined && !t.progress.final?.api_error_status ? deadline === a.workUntil ? `\nThe turn ended for the job's time cap (max_minutes ${a.maxMinutes}).` : `\nThe turn may have hit its ${turnMs / 60_000}-minute limit (CLOUDY_CLOUD_TURN_MINUTES).` : '';
     // omp, codex and opencode exit 1 with the error in their own events; show that rather than an empty stderr.
     const h = harnessOf(a), f = ['omp', 'codex', 'opencode'].includes(h) && (t.progress.final ?? PARSE[h](failure.stdout ?? '').final);
     const said = f?.is_error && typeof f.result === 'string' ? `${f.result}\n${h === 'codex' ? codexNextStep(f.result) : ''}\n` : '';
