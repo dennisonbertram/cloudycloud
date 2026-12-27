@@ -6,7 +6,7 @@ Connect a provider with one command, in a terminal:
 cloudycloud providers add NAME
 ```
 
-It says where to get the key, asks for it, checks it, and saves it in `~/.config/cloudy-cloud/env` on your computer. For a sandbox service it also starts one small sandbox, runs a command, copies a file, clones with git, and deletes the sandbox. The provider joins your list only when all of that worked. `--first` puts it at the front. `cloudycloud providers test NAME` runs the same test again.
+It says where to get the key, asks for it, checks it, and saves it in `~/.config/cloudy-cloud/env` on your computer. For a sandbox service it also starts one small sandbox, runs a command, copies a file, checks git, and deletes the sandbox. The provider joins your list only when all of that worked. `--first` puts it at the front. `cloudycloud providers test NAME` runs the same test again.
 
 You use your own account at each service, and the service bills you directly.
 
