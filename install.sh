@@ -470,7 +470,7 @@ claude_saved() {
   if [ -z "$token" ] || { [ "$provider" = instabox ] && is_proxied "$1"; }; then # agents get the stored secret
     acct=$(get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT)
     ok "A Claude credential is saved" "${acct:+account $acct}"
-    [ -n "$acct" ] || hint "Its account is not known. Setup saves the name when you next replace the token."
+    [ -n "$acct" ] || hint "Its account is not known. Setup saves it with the next token you add."
     hint "Instabox keeps the value, so it cannot be tested from this computer."
     # Job records name no account, so this says "last Claude job", never that it ran on the account above.
     last=$(node --input-type=module -e '
