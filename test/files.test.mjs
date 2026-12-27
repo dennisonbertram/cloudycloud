@@ -33,7 +33,8 @@ test('files survive the split into parts, also empty ones and ones that end on a
   fs.mkdirSync(to);
   unpack(deps, badPath, path.join(work, 'parts'), to, list);
   for (const f of list.files) assert.equal(fs.readFileSync(path.join(to, f.path), 'utf8'), fs.readFileSync(path.join(from, f.path), 'utf8'));
-  assert.throws(() => unpack(deps, badPath, path.join(work, 'parts'), dir(), { ...list, sha256: 'x' }), /does not match/);
+  pack(deps, badPath, from, path.join(work, 'again'), limits);
+  assert.throws(() => unpack(deps, badPath, path.join(work, 'again'), dir(), { ...list, sha256: 'x' }), /does not match/);
 });
 
 test('links are skipped by path and reason, and the limits refuse the folder', () => {
@@ -122,4 +123,22 @@ test('a files-out folder that is a link on the machine is refused with the reaso
   fs.symlinkSync('/etc', path.join(box, 'files-out'));
   await fetchFiles(a, ctx);
   assert.equal(a.files.out.error, 'it is not a folder');
+});
+
+test('a folder that cannot be read fails the copy instead of being skipped', { skip: process.getuid?.() === 0 }, () => {
+  const from = dir();
+  put(from, { 'closed/report': 'x' });
+  fs.chmodSync(path.join(from, 'closed'), 0);
+  try { assert.throws(() => pack(deps, badPath, from, undefined, limits), /closed could not be read/); }
+  finally { fs.chmodSync(path.join(from, 'closed'), 0o755); }
+});
+
+test('a copy with no time left, or a machine that stops answering, fails and keeps the files', async () => {
+  const { a } = await agent(filesArg({ files_out: path.join(dir(), 'out') }).files);
+  await sendFiles(a);
+  await fetchFiles(a, ctx, Date.now() - 1);
+  assert.match(a.files.out.error, /no time left/);
+  a.sandbox.files.write = () => new Promise(() => {});
+  await fetchFiles(a, ctx, Date.now() + 300);
+  assert.deepEqual([a.files.out.error, a.filesUnsaved], ['the copy took too long', true]);
 });

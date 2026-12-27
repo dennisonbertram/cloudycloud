@@ -524,10 +524,16 @@ test('run --files-in and --files-out copy files both ways, and a failed copy kee
   assert.equal(failed.preserve_worker, true);
   assert.equal(failed.files.out.status, 'failed');
   assert.match(failed.message, /could not be copied to/);
-  assert.match(failed.action, /cloudycloud shell [0-9a-f]{8} -- tar -C \/home\/user\/files-out/);
+  assert.match(failed.action, /mcp-server --session[^]*cloud_agent_message[^]*cloudycloud shell [0-9a-f]{8} -- tar -C \/home\/user\/files-out/);
   const mcp = rpcProcess(process.execPath, [resolve(root, 'src/server.mjs'), '--session', session, '--repo', f.repo], f.repo, f.env);
   t.after(() => mcp.child.kill());
   await mcp.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'files-test', version: '1' } });
+  // A follow-up that leaves a good folder brings the files back.
+  await mcp.request('tools/call', { name: 'cloud_agent_message', arguments: { agent_id: failed.agent_id, message: 'FILESFIX the folder' } });
+  const waited = await mcp.request('tools/call', { name: 'cloud_agent_wait', arguments: { agent_ids: [failed.agent_id], timeout_seconds: 9 } });
+  const again = waited.result.structuredContent.agents[0];
+  assert.equal(again.files.out.status, 'copied', again.result);
+  assert.equal(again.error, false);
   const stopped = await mcp.request('tools/call', { name: 'cloud_agent_stop', arguments: { agent_ids: [failed.agent_id] } });
   assert.equal(stopped.result.structuredContent.agents[0].status, 'stopped', 'the machine was still there');
 });

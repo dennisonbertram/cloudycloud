@@ -1,12 +1,12 @@
 // Files that travel beside the repo: `run --files-in DIR` and `--files-out DIR` (files_in and files_out of cloud_agent).
-// They move in parts of PART bytes, because every provider can carry a file of that size and nothing is held in memory.
+// They move in parts of PART bytes, so nothing large is held in memory.
 // What comes from the machine is untrusted: only plain files are made, in a new folder, under paths checked here.
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-export const FILES_MAX = 500 * 2 ** 20, FILES_COUNT = 2000, PART = 8 * 2 ** 20;
+export const FILES_MAX = 500 * 2 ** 20, FILES_COUNT = 2000, PART = 4 * 2 ** 20; // Blaxel and Boat take at most 5 MB a file
 const MOVE_MS = 10 * 60_000, SKIPS = 100;
 export const filesIn = (home) => `${home}/files-in`;
 export const filesOut = (home) => `${home}/files-out`;
@@ -31,12 +31,12 @@ export function pack({ fs, path, createHash }, badPath, root, dest, { max, count
   if (top && !top.isDirectory()) throw new Error('it is not a folder');
   const walk = (rel) => {
     let names;
-    try { names = fs.readdirSync(path.join(root, rel)).sort(); } catch { return skip(rel || '.', 'it could not be read'); }
+    try { names = fs.readdirSync(path.join(root, rel)).sort(); } catch { throw new Error(`its folder ${shown(rel) || '.'} could not be read`); } // never a skip: that would lose files silently
     for (const name of names) {
       const p = rel ? `${rel}/${name}` : name, bad = badPath(p);
       const st = fs.lstatSync(path.join(root, p), { throwIfNoEntry: false });
       if (bad) { skip(p, bad); continue; }
-      if (!st) { skip(p, 'it could not be read'); continue; }
+      if (!st) throw new Error(`${shown(p)} changed while it was copied`);
       if (st.isDirectory()) { walk(p); continue; }
       if (!st.isFile()) { skip(p, st.isSymbolicLink() ? 'it is a link' : 'it is not a plain file'); continue; }
       bytes += st.size;
@@ -51,7 +51,7 @@ export function pack({ fs, path, createHash }, badPath, root, dest, { max, count
   fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
   const hash = createHash('sha256'), buf = Buffer.allocUnsafe(2 ** 20);
   let parts = 0, out, left = 0;
-  for (const f of files) {
+  try { for (const f of files) {
     const fd = fs.openSync(path.join(root, f.path), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     try {
       if (!fs.fstatSync(fd).isFile()) throw new Error(`${shown(f.path)} changed while it was copied`);
@@ -64,12 +64,12 @@ export function pack({ fs, path, createHash }, badPath, root, dest, { max, count
         todo -= n; left -= n;
       }
     } finally { fs.closeSync(fd); }
-  }
-  if (out !== undefined) fs.closeSync(out);
+  } } finally { if (out !== undefined) fs.closeSync(out); }
   return { files, skipped, bytes, parts, sha256: hash.digest('hex') };
 }
 
-// Writes the files of a list out of the part files in `src` into `root`, a folder that only this call fills. Self-contained.
+// Writes the files of a list out of the part files in `src` into `root`, a folder that only this call fills. Deletes each part
+// once it is used, so the disk never holds everything twice. Self-contained.
 export function unpack({ fs, path, createHash }, badPath, src, root, { files, sha256 }) {
   const hash = createHash('sha256'), buf = Buffer.allocUnsafe(2 ** 20);
   let part = 0, fd;
@@ -83,7 +83,7 @@ export function unpack({ fs, path, createHash }, badPath, src, root, { files, sh
         for (let todo = f.size; todo;) {
           fd ??= fs.openSync(path.join(src, String(part++)), 'r');
           const n = fs.readSync(fd, buf, 0, Math.min(buf.length, todo), null);
-          if (!n) { fs.closeSync(fd); fd = undefined; continue; }
+          if (!n) { fs.closeSync(fd); fd = undefined; fs.unlinkSync(path.join(src, String(part - 1))); continue; }
           fs.writeFileSync(out, buf.subarray(0, n));
           hash.update(buf.subarray(0, n));
           todo -= n;
@@ -108,6 +108,14 @@ async function remote(a, dir, what, root, data) {
 }
 // One line that says what went wrong. An error of the script above is on stderr, among the lines of a stack trace.
 const whyOf = (e) => (/^\w*Error: ([^\n]+)/m.exec(String(e?.stderr ?? ''))?.[1] ?? String(e?.message ?? 'the machine could not be reached').split('\n')[0]).slice(0, 300);
+// A provider call that never answers must not hold the job: it gets 5 minutes, and less when `until` comes first.
+const within = async (until, call) => {
+  const ms = Math.min(5 * 60_000, until - Date.now());
+  if (!(ms > 0)) throw new Error('there was no time left to copy them');
+  let timer;
+  try { return await Promise.race([call(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('the copy took too long')), ms); })]); }
+  finally { clearTimeout(timer); }
+};
 const temp = (a) => `${a.home}/.cloudy-cloud-files-${randomBytes(4).toString('hex')}`;
 const makeDirs = (a, ...dirs) => a.sandbox.commands.run(`mkdir -p ${dirs.map(q).join(' ')}`, { cwd: a.home, timeoutMs: 60_000 });
 const clean = (a, dir) => a.sandbox.commands.run(`rm -rf ${q(dir)}`, { cwd: a.home, timeoutMs: 60_000 }).catch(() => {});
@@ -143,7 +151,7 @@ export function filesArg({ files_in: from, files_out: to } = {}) {
 // What the agent is told. It goes into a single-quoted shell string, so it has no apostrophe and no user text.
 export const filesHint = (a) => [
   a.files?.in && ` Files from the user are in ${filesIn(a.home)}, outside the repo. Read them there.`,
-  a.files?.out && a.files.out.status === 'pending' && ` To give the user a file that does not belong in the repo, put it in ${filesOut(a.home)}. When this turn ends, that folder is copied to the user. Do not commit those files. Links are not copied, and the limit is ${FILES_MAX / 2 ** 20} MB and ${FILES_COUNT} files.`,
+  a.files?.out && a.files.out.status !== 'copied' && ` To give the user a file that does not belong in the repo, put it in ${filesOut(a.home)}. When this turn ends, that folder is copied to the user. Do not commit those files. Links are not copied, and the limit is ${FILES_MAX / 2 ** 20} MB and ${FILES_COUNT} files.`,
 ].filter(Boolean).join('');
 
 // During setup: makes the two folders and fills files-in. A failure stops the start, because the task needs its files.
@@ -155,7 +163,7 @@ export async function sendFiles(a) {
     try {
       const list = pack(deps, badPath, fs.realpathSync(a.files.in.dir), path.join(local, 'parts'), limits);
       await makeDirs(a, `${dir}/parts`);
-      for (let n = 0; n < list.parts; n++) await a.sandbox.files.write(`${dir}/parts/${n}`, fs.readFileSync(path.join(local, 'parts', String(n))));
+      for (let n = 0; n < list.parts; n++) await within(Infinity, () => a.sandbox.files.write(`${dir}/parts/${n}`, fs.readFileSync(path.join(local, 'parts', String(n)))));
       await remote(a, dir, 'unpack', filesIn(a.home), { files: list.files, sha256: list.sha256 });
       a.files.in = { dir: a.files.in.dir, status: 'copied', machine_dir: filesIn(a.home), count: list.files.length, skipped: list.skipped };
     } catch (e) {
@@ -187,16 +195,16 @@ function readList(text) {
 }
 
 // After the turn: copies files-out to the user's folder, all of it or nothing. Never throws. a.filesUnsaved says that the
-// machine still holds the only copy, so it must not be deleted.
-export async function fetchFiles(a, ctx) {
+// machine still holds the only copy, so it must not be deleted. `until` is when the copy has to be over.
+export async function fetchFiles(a, ctx, until = Infinity) {
   const to = a.files?.out;
   if (!to || !a.filesReady || !a.sandbox || !['pending', 'failed'].includes(to.status)) return;
   const dir = temp(a);
   let work;
   a.filesUnsaved = true;
   try {
-    await makeDirs(a, dir);
-    const list = readList(await remote(a, dir, 'pack', filesOut(a.home), limits));
+    await within(until, () => makeDirs(a, dir));
+    const list = readList(await within(until, () => remote(a, dir, 'pack', filesOut(a.home), limits)));
     if (list.files.length) {
       const target = emptyFolder(to.dir), parent = path.dirname(target);
       fs.mkdirSync(parent, { recursive: true });
@@ -204,7 +212,7 @@ export async function fetchFiles(a, ctx) {
       fs.mkdirSync(path.join(work, 'parts'));
       fs.mkdirSync(path.join(work, 'out'));
       for (let n = 0, left = list.bytes; left > 0; n++) {
-        const data = Buffer.from(await a.sandbox.files.read(`${dir}/parts/${n}`, { format: 'bytes' }));
+        const data = Buffer.from(await within(until, () => a.sandbox.files.read(`${dir}/parts/${n}`, { format: 'bytes' })));
         if (data.length !== Math.min(PART, left)) throw new Error('a part of the files arrived incomplete');
         fs.writeFileSync(path.join(work, 'parts', String(n)), data);
         left -= data.length;
@@ -216,20 +224,21 @@ export async function fetchFiles(a, ctx) {
     a.files.out = { dir: to.dir, status: 'copied', machine_dir: filesOut(a.home), files: list.files, skipped: list.skipped };
     a.filesUnsaved = false;
   } catch (e) {
-    a.files.out = { dir: to.dir, status: 'failed', machine_dir: filesOut(a.home), error: ctx.scrub(whyOf(e)) };
+    a.files.out = { dir: to.dir, status: 'failed', machine_dir: filesOut(a.home), error: ctx.scrub(whyOf(e)), next: filesNext(a) };
   } finally {
-    if (work) fs.rmSync(work, { recursive: true, force: true });
-    await clean(a, dir);
+    try { if (work) fs.rmSync(work, { recursive: true, force: true }); } catch { /* a leftover folder must not end the turn */ }
+    await within(Date.now() + 60_000, () => clean(a, dir)).catch(() => {});
   }
 }
 
 // The step that saves files the copy could not bring back.
-export const filesNext = (id, dir) => `Save the files by hand: cloudycloud shell ${id} -- tar -C ${dir} -cf - . > files.tar\nThen stop agent ${id} with cloud_agent_stop, or in a terminal: cloudycloud machines stop ${id}`;
+// The host provider passes the shell's output as text, which would break an archive.
+const filesNext = (a) => `Fix the cause (the folder must be empty or new), then call cloud_agent_message with agent_id ${a.id} and any short message: the copy is tried again when that turn ends.${a.provider?.caps?.hasShell && a.provider.name !== 'host' ? `\nOr save the files by hand: cloudycloud shell ${a.id} -- tar -C ${filesOut(a.home)} -cf - . > files-${a.id}.tar` : ''}\nStop the agent only when its files and its other work are safe`;
 
 // What the result text says about the files that came back.
 export function filesText(a) {
   const { in: sent, out } = a.files ?? {};
-  const skips = (x, what) => (x?.skipped?.length ? `${what}: ${x.skipped.slice(0, 20).map((s) => `${s.path} (${s.reason})`).join(', ')}${x.skipped.length > 20 ? ` and ${x.skipped.length - 20} more` : ''}.` : '');
+  const skips = (x, what) => (x?.skipped?.length ? `${what}: ${x.skipped.slice(0, 20).map((s) => `${s.path} (${s.reason})`).join(', ')}${x.skipped.length > 20 ? ' and more' : ''}.` : '');
   return [
     skips(sent, 'Not sent to the machine'),
     out?.status === 'copied' && (out.files.length ? `Files copied to ${out.dir}: ${out.files.slice(0, 20).map((f) => f.path).join(', ')}${out.files.length > 20 ? ` and ${out.files.length - 20} more` : ''}.` : 'The agent left no files to copy back.'),

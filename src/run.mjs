@@ -10,7 +10,6 @@ import { createNamedSessionTransport } from './session-transport.mjs';
 import { currentRepo, loadEnv } from './config.mjs';
 import { combine, loadProviders } from './providers/index.mjs';
 import { explainSubagent } from './run-subagent.mjs';
-import { filesNext } from './files.mjs';
 import { CONDITIONAL_STOP_EXTENSION } from './mcp.mjs';
 
 const usage = 'Usage: cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--files-in DIR] [--files-out DIR] [--json] [--explain] -- PROMPT';
@@ -172,7 +171,7 @@ async function run(options, resumeRecord) {
   if (resumeRecord && repo !== resumeRecord.repo) throw new Error(`Run ${resumeRecord.id} belongs to ${resumeRecord.repo}; resume it from that repository.`);
   const id = resumeRecord?.id ?? randomUUID();
   const name = resumeRecord?.session ?? options.session ?? `run-${randomBytes(6).toString('hex')}`;
-  let record = resumeRecord ?? { id, uid: currentUid(), repo, session: name, agent_id: null, description: options.description ?? options.prompt.replace(/\s+/g, ' ').slice(0, 80), ...(options.check && { check: options.check }), ...(options.files_out && { files_out: options.files_out }), created_at: Date.now() };
+  let record = resumeRecord ?? { id, uid: currentUid(), repo, session: name, agent_id: null, description: options.description ?? options.prompt.replace(/\s+/g, ' ').slice(0, 80), ...(options.check && { check: options.check }), ...((options.files_in || options.files_out) && { files: true }), created_at: Date.now() };
   if (!resumeRecord) {
     writeRunRecord(record);
   }
@@ -236,16 +235,13 @@ async function run(options, resumeRecord) {
       if (options.max_minutes !== undefined && startData?.max_minutes !== options.max_minutes) process.stderr.write(`The session owner does not support --max-minutes, so this job has no cap.\nNext step: restart the session with an updated cloudycloud, or stop the worker by hand.\n`);
     }
 
-    // An older session owner ignores the files options. The machine then has no input files, and its output must not be deleted.
-    if (!resumeRecord && (options.files_in || options.files_out) && !startData?.files) process.stderr.write('The session owner does not support --files-in and --files-out, so no files are copied.\nNext step: restart the session with an updated cloudycloud, then run the task again.\n');
-
     const reconnect = `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, then call cloud_agent_result or cloud_agent_wait for agent ${agentId} and stop it after you have preserved the result.`;
     const preserveAction = (agent) => agent?.workspace_dirty === true
       ? `Keep the worker open. Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, call cloud_agent_message for ${agentId} to ask it to commit and push the remaining workspace changes, then inspect cloud_agent_result before stopping it.`
       : `Keep the worker open. Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_result and cloud_agent_list for ${agentId}; workspace status was not confirmed, so do not stop it until you have checked for uncommitted work.`;
     const preserveFailure = (agent) => ({ ...agent, status: 'failed', error: true, preserve_worker: true, recoverable: true, session: name, repo,
       message: agent.files?.out?.status === 'failed' ? `The files of the agent could not be copied to ${agent.files.out.dir}: ${agent.files.out.error}. The machine is kept.` : agent.workspace_dirty === true ? 'The worker left uncommitted workspace changes; the CLI kept it open for recovery.' : 'The worker workspace status could not be confirmed; the CLI kept it open for inspection.',
-      action: agent.files?.out?.machine_dir && agent.files.out.status === 'failed' ? filesNext(agentId, agent.files.out.machine_dir) : preserveAction(agent) });
+      action: agent.files?.out?.status === 'failed' ? `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}. ${agent.files.out.next}` : preserveAction(agent) });
     const changedTurnFailure = () => ({ status: 'failed', error: true, recoverable: true, preserve_worker: true, agent_id: agentId, session: name, repo,
       message: 'The worker has a newer turn than the one attached to this run; the CLI left it open.',
       action: `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list and cloud_agent_result for ${agentId} before deciding what to stop.` });
@@ -295,8 +291,12 @@ async function run(options, resumeRecord) {
     }
     // An older session owner ignores `check`; that must not read as success, now or when `resume` replays the saved result.
     if (record.check && !final.check && !final.error) final.check = { status: 'not_run', command: record.check, reason: 'the session owner did not run it; restart the session with an updated cloudy-cloud' };
+    // An older session owner ignores the files options, so the agent ran without them.
+    if (record.files && !final.files && final.status === 'completed') {
+      final = { ...final, status: 'failed', error: true, preserve_worker: !final.cap_reached, recoverable: true, session: name, repo, message: 'The session owner is an older version that ignored --files-in and --files-out, so the agent ran without your files and none came back.',
+        action: `Stop agent ${agentId} when its work is safe (cloudycloud machines stop ${agentId}), then run the command again without --session or with a new session name.` };
+    }
     if (final.status === 'completed' && !final.cap_reached) {
-      if (record.files_out && !final.files?.out) final = { ...final, files: { out: { dir: record.files_out, status: 'failed', error: 'this session owner does not support --files-out' } }, preserve_worker: true };
       if (final.preserve_worker) {
         final = preserveFailure(final);
       } else if (!final.turn_id) {
@@ -336,7 +336,8 @@ async function run(options, resumeRecord) {
       status: final.status,
       ...(final.turn_id && { turn_id: final.turn_id }),
       ...(final.cleanup_error && { cleanup_error: true }), // cleanup is recorded separately; the completed result above stays replayable
-      ...(!record.cached_result && !timedOut && final.turn_id && typeof final.result === 'string' && { cached_result: final }),
+      ...(!record.cached_result && !timedOut && final.files?.out?.status !== 'failed' && // resume asks the owner again: the copy may have worked since
+         final.turn_id && typeof final.result === 'string' && { cached_result: final }),
       updated_at: Date.now(),
     };
     writeRunRecord(record);

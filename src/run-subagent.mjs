@@ -36,7 +36,7 @@ import { byPrice, routeMode } from './pricing.mjs';
 import { continueOnFallback, definiteModelError, providerErrorOf } from './model-fallback.mjs';
 import { saveWork, savedText } from './rescue.mjs';
 import { capArg, capFits, capTooLong, machineSeconds, countLostMachine, startCap, carryCap, workLeft, capDue, capWhy, capRefusal, capText } from './job-cap.mjs';
-import { fetchFiles, filesArg, filesHint, filesNext, filesText, sendFiles } from './files.mjs';
+import { fetchFiles, filesArg, filesHint, filesText, sendFiles } from './files.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
 
 const run = promisify(execFile);
@@ -433,7 +433,7 @@ async function endWork(a, ctx) {
   a.saving = undefined;
   let copied = '';
   if (a.filesUnsaved && !moved()) {
-    await fetchFiles(a, ctx);
+    await fetchFiles(a, ctx, deadline - 30_000);
     if (a.filesUnsaved) s = { ...s, ok: false, why: [!s.ok && s.why, `its files could not be copied to ${a.files.out.dir}: ${a.files.out.error}`].filter(Boolean).join('; ') };
     else copied = filesText(a);
   }
@@ -1563,7 +1563,11 @@ async function work(a, message, first, ctx, t) {
     if (e?.lossText) r = { ...r, text: `${r.text}\n\n${e.lossText}` };
   }
   if (a.status === 'stopped' || a.stopPending) return;
-  if (first && ready && !r.gone) await fetchFiles(a, ctx);
+  const files = a.files?.out && (first || a.filesUnsaved); // a later turn tries a failed copy again
+  if (files && ready && a.filesReady && !r.gone) {
+    if (capDue(a)) a.filesUnsaved = true; // endWork copies them, after it saved the work in the repo
+    else await fetchFiles(a, ctx, (a.capAt ?? (a.deleteAt ? new Date(a.deleteAt).getTime() : Infinity)) - 3 * 60_000);
+  }
   if (a.status === 'stopped' || a.stopPending) return;
   if (ready && a.sandbox && !r.gone && capDue(a)) { // the job's cap: save what is left, delete the machine, and lead the result with that
     ended = await endWork(a, ctx);
@@ -1599,9 +1603,9 @@ async function work(a, message, first, ctx, t) {
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
   if (a.check && fresh && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
   if (r.check) r = { ...r, text: `${checkText(a, r)}\n\n${r.text}` }; // the outcome is the first line
-  if (first && a.files) {
+  if (files || (first && a.files)) {
     r = { ...r, text: [r.text, filesText(a)].filter(Boolean).join('\n\n') };
-    if (a.filesUnsaved) r = { ...r, error: true, preserve_worker: true, text: `${r.text} The machine is kept.\nNext step: ${filesNext(a.id, a.files.out.machine_dir)}.` };
+    if (a.filesUnsaved) r = { ...r, error: true, preserve_worker: !a.machineDeleted, text: `${r.text} ${a.machineDeleted ? 'The machine reached its deadline and was deleted, so they are lost.' : `The machine is kept while this session is open.\nNext step: ${a.files.out.next}.`}` };
   }
   finishStartupTimings(a);
   a.job?.turn(r);
@@ -2278,6 +2282,7 @@ async function keepCheckpoint(a, ctx, push) {
 // outside the reported branch — linked worktrees and local refs — so nothing local-only is deleted.
 async function recheckWorkspace(a, ctx) {
   if (!a.sandbox) return { safe: false, detail: 'the worker has no live machine to inspect' };
+  if (a.filesUnsaved) return { safe: false, detail: `its files are not copied to ${a.files.out.dir} yet` };
   const check = await safetyPush(a, ctx);
   if (check.gone) {
     const detail = await goneProblem(a, ctx);
