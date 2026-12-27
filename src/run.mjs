@@ -10,9 +10,10 @@ import { createNamedSessionTransport } from './session-transport.mjs';
 import { currentRepo, loadEnv } from './config.mjs';
 import { combine, loadProviders } from './providers/index.mjs';
 import { explainSubagent } from './run-subagent.mjs';
+import { filesNext } from './files.mjs';
 import { CONDITIONAL_STOP_EXTENSION } from './mcp.mjs';
 
-const usage = 'Usage: cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--json] [--explain] -- PROMPT';
+const usage = 'Usage: cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--files-in DIR] [--files-out DIR] [--json] [--explain] -- PROMPT';
 const resumeUsage = 'Usage: cloudycloud resume RUN-ID [--json] [--timeout SECONDS]';
 const MAX_TIMEOUT_SECONDS = 86_400;
 const packageVersion = createRequire(import.meta.url)('../package.json').version;
@@ -56,7 +57,7 @@ export function parse(argv) {
     if (arg === '--json') { out.json = true; continue; }
     if (arg === '--explain') { out.explain = true; continue; }
     if (arg === '--help' || arg === '-h') { out.help = true; continue; }
-    if (['--repo', '--profile', '--workspace', '--session', '--timeout', '--description', '--model', '--issue', '--base', '--prompt', '--check', '--check-rounds', '--check-timeout', '--on-loss', '--max-minutes'].includes(arg)) {
+    if (['--repo', '--profile', '--workspace', '--session', '--timeout', '--description', '--model', '--issue', '--base', '--prompt', '--check', '--check-rounds', '--check-timeout', '--on-loss', '--max-minutes', '--files-in', '--files-out'].includes(arg)) {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw new Error(`${arg} needs a value`);
       if (arg === '--timeout') {
@@ -67,7 +68,8 @@ export function parse(argv) {
         out[{ '--check-rounds': 'check_rounds', '--check-timeout': 'check_timeout_minutes', '--max-minutes': 'max_minutes' }[arg]] = Number(value);
       } else if (arg === '--on-loss' && value !== 'continue') {
         throw new Error('--on-loss takes the value continue');
-      } else out[arg.slice(2).replaceAll('-', '_')] = value;
+      } else if (arg.startsWith('--files-')) out[arg.slice(2).replace('-', '_')] = resolve(value);
+      else out[arg.slice(2).replaceAll('-', '_')] = value;
       continue;
     }
     if (arg.startsWith('-')) throw new Error(`unknown option ${arg}`);
@@ -143,7 +145,7 @@ const applyStopOutcomeCheckpoint = (record, outcome) =>
     ? { ...record, cached_result: { ...record.cached_result, checkpoint_sha: outcome.checkpoint_sha } }
     : record;
 
-const jobOptions = (o) => ({ ...(o.max_minutes !== undefined && { max_minutes: o.max_minutes }), ...checkOptions(o) });
+const jobOptions = (o) => ({ ...(o.files_in && { files_in: o.files_in }), ...(o.files_out && { files_out: o.files_out }), ...(o.max_minutes !== undefined && { max_minutes: o.max_minutes }), ...checkOptions(o) });
 const checkOptions = (o) => (o.check ? { check: o.check, ...(o.check_rounds !== undefined && { check_rounds: o.check_rounds }), ...(o.check_timeout_minutes !== undefined && { check_timeout_minutes: o.check_timeout_minutes }) } : {});
 // A check that failed or did not run makes the command exit non-zero, even though the worker itself succeeded.
 const checkBad = (result) => Boolean(result.check && result.check.status !== 'passed');
@@ -170,7 +172,7 @@ async function run(options, resumeRecord) {
   if (resumeRecord && repo !== resumeRecord.repo) throw new Error(`Run ${resumeRecord.id} belongs to ${resumeRecord.repo}; resume it from that repository.`);
   const id = resumeRecord?.id ?? randomUUID();
   const name = resumeRecord?.session ?? options.session ?? `run-${randomBytes(6).toString('hex')}`;
-  let record = resumeRecord ?? { id, uid: currentUid(), repo, session: name, agent_id: null, description: options.description ?? options.prompt.replace(/\s+/g, ' ').slice(0, 80), ...(options.check && { check: options.check }), created_at: Date.now() };
+  let record = resumeRecord ?? { id, uid: currentUid(), repo, session: name, agent_id: null, description: options.description ?? options.prompt.replace(/\s+/g, ' ').slice(0, 80), ...(options.check && { check: options.check }), ...(options.files_out && { files_out: options.files_out }), created_at: Date.now() };
   if (!resumeRecord) {
     writeRunRecord(record);
   }
@@ -234,13 +236,16 @@ async function run(options, resumeRecord) {
       if (options.max_minutes !== undefined && startData?.max_minutes !== options.max_minutes) process.stderr.write(`The session owner does not support --max-minutes, so this job has no cap.\nNext step: restart the session with an updated cloudycloud, or stop the worker by hand.\n`);
     }
 
+    // An older session owner ignores the files options. The machine then has no input files, and its output must not be deleted.
+    if (!resumeRecord && (options.files_in || options.files_out) && !startData?.files) process.stderr.write('The session owner does not support --files-in and --files-out, so no files are copied.\nNext step: restart the session with an updated cloudycloud, then run the task again.\n');
+
     const reconnect = `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, then call cloud_agent_result or cloud_agent_wait for agent ${agentId} and stop it after you have preserved the result.`;
     const preserveAction = (agent) => agent?.workspace_dirty === true
       ? `Keep the worker open. Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, call cloud_agent_message for ${agentId} to ask it to commit and push the remaining workspace changes, then inspect cloud_agent_result before stopping it.`
       : `Keep the worker open. Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_result and cloud_agent_list for ${agentId}; workspace status was not confirmed, so do not stop it until you have checked for uncommitted work.`;
     const preserveFailure = (agent) => ({ ...agent, status: 'failed', error: true, preserve_worker: true, recoverable: true, session: name, repo,
-      message: agent.workspace_dirty === true ? 'The worker left uncommitted workspace changes; the CLI kept it open for recovery.' : 'The worker workspace status could not be confirmed; the CLI kept it open for inspection.',
-      action: preserveAction(agent) });
+      message: agent.files?.out?.status === 'failed' ? `The files of the agent could not be copied to ${agent.files.out.dir}: ${agent.files.out.error}. The machine is kept.` : agent.workspace_dirty === true ? 'The worker left uncommitted workspace changes; the CLI kept it open for recovery.' : 'The worker workspace status could not be confirmed; the CLI kept it open for inspection.',
+      action: agent.files?.out?.machine_dir && agent.files.out.status === 'failed' ? filesNext(agentId, agent.files.out.machine_dir) : preserveAction(agent) });
     const changedTurnFailure = () => ({ status: 'failed', error: true, recoverable: true, preserve_worker: true, agent_id: agentId, session: name, repo,
       message: 'The worker has a newer turn than the one attached to this run; the CLI left it open.',
       action: `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list and cloud_agent_result for ${agentId} before deciding what to stop.` });
@@ -291,6 +296,7 @@ async function run(options, resumeRecord) {
     // An older session owner ignores `check`; that must not read as success, now or when `resume` replays the saved result.
     if (record.check && !final.check && !final.error) final.check = { status: 'not_run', command: record.check, reason: 'the session owner did not run it; restart the session with an updated cloudy-cloud' };
     if (final.status === 'completed' && !final.cap_reached) {
+      if (record.files_out && !final.files?.out) final = { ...final, files: { out: { dir: record.files_out, status: 'failed', error: 'this session owner does not support --files-out' } }, preserve_worker: true };
       if (final.preserve_worker) {
         final = preserveFailure(final);
       } else if (!final.turn_id) {
