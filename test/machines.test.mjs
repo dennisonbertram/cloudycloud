@@ -595,3 +595,12 @@ test('error screens fit the width under LANG=C, where the mark is wider', async 
   assert.equal(await run(['stop', 'n'.repeat(62)], d), 1); // first wrapped line lands right at the edge
   assertWidths(err, 80);
 });
+
+test('piped stop NAME whose delete fails exits 1 with one stderr line and no Deleted line', async () => {
+  const { provider, out, err, d } = deps();
+  await make(provider, { name: 'w-one' });
+  provider.delete = async () => { throw new Error('quota\nexceeded'); };
+  assert.equal(await run(['stop', 'w-one'], d), 1);
+  assert.deepEqual(out, []);
+  assert.deepEqual(err, ['cloudycloud machines: Could not delete w-one. quota exceeded']);
+});
