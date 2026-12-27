@@ -4100,6 +4100,15 @@ test('limitUntil parses reset times from the limit line, else defaults to five h
   assert.match(String(accounts.LIMIT_LINE.source), /limit|Credit balance/i);
 });
 
+test('removeAccountFiles sweeps only its own label\'s credential and temp files, never a sibling\'s', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cc-acc-'));
+  for (const n of ['a.json', 'a.json.tmp-123', 'a-b.json', 'a-b.json.tmp-9', 'axjson.tmp-1']) writeFileSync(join(dir, n), 'x');
+  const r = accounts.removeAccountFiles(dir, 'a');
+  assert.deepEqual(r, { gone: true, failed: [] });
+  assert.deepEqual(readdirSync(dir).sort(), ['a-b.json', 'a-b.json.tmp-9', 'axjson.tmp-1']);
+  assert.deepEqual(accounts.removeAccountFiles(dir, 'a'), { gone: true, failed: [] }, 'removing again is not an error');
+});
+
 // ---- Astra review: a sign-in is live on exactly one machine at a time ----
 
 test('two concurrent starts cannot claim the same saved account', async () => {

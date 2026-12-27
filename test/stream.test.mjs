@@ -250,3 +250,19 @@ test('deep tool_use input does not overflow; buried and escaped secrets stay red
     noSecret(JSON.stringify(ev), `pi depth ${n}`);
   }
 });
+
+test('local stream copy stops at the cap with one truncated marker and drops later lines', async () => {
+  const { mkdtempSync, readFileSync: read, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { createLocalStream } = await import('../src/stream.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'cc-test-stream-'));
+  try {
+    const file = join(dir, 'a', 't1.jsonl'), one = '{"n":1}\n';
+    const s = createLocalStream(file, { cap: Buffer.byteLength(one) * 2 });
+    s.write(one + one + one + one);
+    s.write(one);
+    s.end();
+    assert.equal(read(file, 'utf8'), one + one + '{"type":"cloudy-cloud","note":"truncated"}\n');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

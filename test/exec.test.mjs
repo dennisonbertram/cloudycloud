@@ -345,3 +345,13 @@ test('without --repo, run and exec use the repository around the current folder'
     assert.equal(parseRunArgs(['hi']).repo, repo);
   } finally { process.chdir(cwd); }
 });
+
+test('exec refuses a --repo that is a subfolder of a repository, before creating any machine', async () => {
+  const repo = await localRepo(), instance = provider();
+  try {
+    const sub = join(repo, 'pkg');
+    mkdirSync(sub);
+    await assert.rejects(invoke(sub, instance, ['true']), /--repo must name the root of a git repository/);
+    assert.equal(instance.state.createAttempts, 0);
+  } finally { await Promise.all([rm(repo, { recursive: true, force: true }), rm(instance.home, { recursive: true, force: true })]); }
+});

@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, mkdirSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { activityText, coordinatorRows, createCoordinatorPoller, follow, readActivity, statuslineText, stepFor, watchMain, workerRows } from '../src/activity.mjs';
+import { activityText, coordinatorRows, createCoordinatorPoller, follow, readActivity, sessionIdFrom, statuslineText, stepFor, watchMain, workerRows } from '../src/activity.mjs';
 import { normalise } from '../src/stream.mjs';
 import { createEventLog } from '../src/events.mjs';
 import { createHandler, listen, withActivity } from '../src/dashboard.mjs';
@@ -483,4 +483,15 @@ test('worker steps keep only the allowlisted summary: Bash is the program name, 
   const act = env.CLOUDY_CLOUD_ACTIVITY, w = coordinatorRows(act, NOW + 1000, INSTALL)[1];
   assert.deepEqual(w.steps.map((s) => s.step), ['Bash sleep', 'Bash curl', 'Bash export', 'Edit src/a.ts', 'WebFetch', 'Grep', 'thinking']);
   assert.doesNotMatch(readdirSync(act).map((n) => readFileSync(join(act, n), 'utf8')).join(''), /EXACTSECRET99|supersecretvalue123|Zx9pQw2LmNb|node --version/);
+});
+
+test('sessionIdFrom finds the session of the pane\'s process tree, newest first, and gives nothing when the pane is unknown', () => {
+  const A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+  const out = (pane) => [`PANE ${pane}`, '100 1', '200 100', '300 200', '400 1', 'SESSIONS',
+    JSON.stringify({ pid: 300, sessionId: B, startedAt: 2 }), JSON.stringify({ pid: 200, sessionId: A, startedAt: 1 }), // both inside the pane's tree: the newer wins
+    JSON.stringify({ pid: 400, sessionId: C, startedAt: 9 }), // another process tree, never chosen however new
+    JSON.stringify({ pid: 300, sessionId: 'not-a-uuid', startedAt: 99 }), 'garbage{'].join('\n');
+  assert.equal(sessionIdFrom(out(100)), B);
+  assert.equal(sessionIdFrom(out(0)), ''); // tmux has no `claude` pane: never "the newest file"
+  assert.equal(sessionIdFrom(out(999)), '');
 });

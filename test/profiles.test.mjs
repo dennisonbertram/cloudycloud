@@ -246,3 +246,13 @@ test('a chatgpt profile validates and keeps fallback and maxConcurrent on the lo
   const bad = { ...e(auth), CLOUDY_CLOUD_PROFILES: mk({ fallback: 'glm' }) };
   assert.match(resolveProfile('cg', undefined, bad).error, /fallback must be a list/);
 });
+
+test('a profiles.json that is not valid JSON is reported by resolveProfile, and profileKeyNames keeps the built-in names', () => {
+  const f = join(mkdtempSync(join(tmpdir(), 'prof-')), 'profiles.json');
+  writeFileSync(f, '{ "mine": ');
+  const e = { ...env, CLOUDY_CLOUD_PROFILES: f };
+  assert.throws(() => loadProfiles(e), (err) => err.message.startsWith(`Could not read ${f}: `));
+  const r = resolveProfile('glm', undefined, e);
+  assert.ok(!r.ok && r.error.startsWith(`Could not read ${f}: `));
+  assert.deepEqual(profileKeyNames(e).sort(), ['OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'PARTICLE_API_KEY']);
+});

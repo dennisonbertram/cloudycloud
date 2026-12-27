@@ -227,3 +227,14 @@ test('defaultWorkerNote recommends only a profile that resolveProfile accepts un
   assert.match(defaultWorkerNote({ ...base, CLOUDY_CLOUD_PROVIDER: 'microsandbox', OPENAI_API_KEY: 'sk-real-value-123456' }), /profile: codex\b/);
   assert.equal(defaultWorkerNote({ ...base, CLAUDE_CODE_OAUTH_TOKEN: 'x' }), '');
 });
+
+test('turnMinutes caps at the machine TTL minus 30 minutes and rejects non-whole or too-small values, naming the limit', () => {
+  const t = (v, ttl) => config.turnMinutes({ CLOUDY_CLOUD_TURN_MINUTES: v }, ttl);
+  assert.deepEqual(t('30', 3600), { minutes: 30 });
+  assert.match(t('31', 3600).error, /"31", but it must be a whole number from 5 to 30\./);
+  assert.deepEqual(t('5', 3600), { minutes: 5 });
+  for (const bad of ['4', '5.5', '0x10', '+10', '-6', '1e1', 'abc']) assert.ok(t(bad, 86_400).error, bad);
+  assert.deepEqual(t('  ', 3600), { minutes: 29 });
+  // a TTL under 35 minutes leaves no valid value at all, even the default's neighbours
+  assert.match(t('5', 1800).error, /from 5 to 0\./);
+});

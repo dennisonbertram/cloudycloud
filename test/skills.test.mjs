@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { hashDir, installSkills, refreshSkills, removeSkills, skillDir, SKILLS } from '../src/skills.mjs';
+import { hashDir, installSkills, main, refreshSkills, removeSkills, skillDir, SKILLS } from '../src/skills.mjs';
 
 const repo = resolve('.');
 // A home folder, and a package of the given version under node_modules whose skills say that version.
@@ -134,6 +134,19 @@ test('each Claude Code profile is updated on its own first start, and a link of 
   installSkills([x.agents], x.env, { root: next });
   assert.equal(x.read(x.agents), 'cloud-dev 0.12.0');
   assert.ok(existsSync(join(old, 'skills/cloud-dev')), 'only the link was replaced');
+});
+
+test('the install.sh entry reports installed, up to date, and kept-your-own with ~ paths', () => {
+  const x = rig(), root = x.pkg('0.11.0'), lines = [], out = (l) => lines.push(l);
+  assert.equal(main(['claude'], { env: x.env, root, out }), 0);
+  assert.deepEqual(lines.splice(0), ['Skills installed in ~/.claude/skills']);
+  assert.equal(main(['claude'], { env: x.env, root, out }), 0);
+  assert.deepEqual(lines.splice(0), ['Skills are up to date in ~/.claude/skills']);
+  writeFileSync(join(x.claude, 'cloud-fleet/SKILL.md'), 'mine');
+  assert.equal(main(['claude'], { env: x.env, root: x.pkg('0.12.0'), out }), 0);
+  assert.equal(readFileSync(join(x.claude, 'cloud-fleet/SKILL.md'), 'utf8'), 'mine');
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /^Kept your own version of ~\/\.claude\/skills\/cloud-fleet\. /);
 });
 
 // Every agent reads these: a name that matches its folder, at most 64 characters, and a description of at most 1024.
