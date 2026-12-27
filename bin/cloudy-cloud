@@ -20,7 +20,7 @@ esac
 # and `help -p` still goes to claude. For mcp, only `mcp`, `mcp add|ls|rm` are ours; `mcp list -h` is Claude Code's.
 case ${1:-} in
   help) if [ $# -gt 1 ]; then case $2 in -*) ;; *) shift; exec node "$root/src/cli-help.mjs" "$@" ;; esac; fi ;;
-  setup|--setup|providers|host|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|jobs|branches|accounts|watch|statusline|on|off|ls)
+  setup|--setup|providers|servers|host|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|jobs|branches|accounts|watch|statusline|on|off|ls)
     case $1:${2:-} in mcp:''|mcp:--help|mcp:-h|mcp:add|mcp:ls|mcp:rm) ;; mcp:*) n=-1 ;; esac
     [ "${n:-}" = -1 ] || n=0
     [ "$n" = -1 ] || for a in "$@"; do
@@ -50,6 +50,13 @@ if [ "${1:-}" = providers ]; then
   shift
   . "$root/bin/migrate-config.sh"; migrate_config >&2
   exec node "$root/src/providers-cli.mjs" "$@"
+fi
+
+# `cloudy-cloud servers types|rent|release|...` rents bare-metal servers and gives them back.
+if [ "${1:-}" = servers ]; then
+  shift
+  . "$root/bin/migrate-config.sh"; migrate_config >&2
+  exec node "$root/src/servers-cli.mjs" "$@"
 fi
 
 # `cloudy-cloud exec --repo PATH -- COMMAND [ARG ...]` runs literal argv on a temporary cloud machine.
@@ -227,7 +234,7 @@ Run work from a shell or script
   jobs [--since 7d]       Past agents and what they cost; one: jobs ID
 
 See and manage what is running
-  ls [--json]             Your cloud machines (the same as machines ls)
+  ls [--json]             Your cloud machines, and the servers you rent
   machines rm ID          Delete one machine, or all: machines rm --all --yes
   watch [ID] [--json]     Follow what agents do, one line per step
   dashboard               The same in a read-only web page
@@ -238,6 +245,7 @@ See and manage what is running
 Settings
   providers [add|rm]      Services that supply the machines, in order
   host start|add|ls|rm    Use your own computers for the machines
+  servers types|rent|release  Rent whole servers for the machines
   mcp add|ls|rm           MCP servers that cloud agents get
   protect [OWNER/REPO]    Block direct pushes to the default branch
   branches prune          Delete empty or merged cloudy-cloud/* branches

@@ -1,6 +1,8 @@
 // `cloudy-cloud machines [ls]` lists the Cloudy Cloud machines of the active provider (the label
 // purpose=cloudy-cloud). `machines stop <id-or-name>` deletes one, `machines stop --all` deletes
 // them all. Machines without the cloudy-cloud label are never listed or deleted.
+import { createServers } from './servers.mjs';
+import { serversText } from './servers-cli.mjs';
 import { helpText } from './cli-help.mjs';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
@@ -267,6 +269,11 @@ async function stop(c, { all, yes, pos }) {
   if (failed) fail(`${failed} of ${del.length} machines could not be deleted. List what is left: cloudycloud machines`, { next: 'cloudycloud machines' });
 }
 
+// The rented servers, without any request when there are none and no server provider has a saved key.
+async function rented(env, ui) {
+  try { return serversText(await createServers(env).list(), ui); } catch (e) { return `Could not list your rented servers: ${one(e.message)}`; }
+}
+
 export async function run(argv, deps = {}) {
   const env = deps.env ?? loadEnv();
   const out = deps.out ?? ((s) => console.log(s)), err = deps.err ?? ((s) => console.error(s));
@@ -321,7 +328,11 @@ export async function run(argv, deps = {}) {
       },
     };
     if (cmd === 'stop') await stop(c, { all, yes, pos });
-    else await ls(c, { json });
+    else if (json) await ls(c, { json });
+    else {
+      // A machine list that fails must not hide a server that bills.
+      try { await ls(c); } finally { const text = await (deps.servers ?? rented)(env, ui); if (text) out(`\n${text}`); }
+    }
     return 0;
   } catch (e) {
     // The raw-print Usage shortcut is only for errors this file made; a foreign "Usage"-looking

@@ -77,6 +77,17 @@ const cmds = {
     ['stop', 'On the host: stop the background service'],
     ['serve', 'On the host: run the service in this terminal'],
   ], note: 'A Mac needs Apple silicon. Other computers reach a host over Tailscale.' },
+  servers: { desc: 'Rent bare-metal servers that run your cloud agents, and give them back.', usages: [['servers', '[--json]'], ['servers', 'types', '[PROVIDER]', '[--json]'], ['servers', 'rent', 'PROVIDER', '--type TYPE', '--hours N', '[--region R]', '[--max-cost AMOUNT]'], ['servers', 'extend', 'NAME', '--hours N', '[--max-cost AMOUNT]'], ['servers', 'release', 'NAME', '[--elsewhere]'], ['servers', 'resume', 'NAME'], ['servers', 'limit', '[AMOUNT CURRENCY]']], rows: [
+    ['(no command)', 'The servers you rent, what they cost and when they are given back'],
+    ['types', 'What you can rent now, with live prices'],
+    ['rent', 'Show the price, ask, then order a server and set it up. It bills from the order until it is given back'],
+    ['extend', 'Give a server back N hours later'],
+    ['release', 'Give a server back now'],
+    ['--elsewhere', 'Give back a server that was rented on another computer'],
+    ['resume', 'Continue a setup that stopped, or repair a server that does not answer'],
+    ['limit', 'The most that coding agents may spend on servers in 30 days. It is zero until you set it, in a terminal'],
+    ['--max-cost AMOUNT', 'The most that the server may cost in total. Needed without a terminal'],
+  ], note: 'This computer gives each server back at the end of its last paid hour, also when no session is open. Add a server provider first: cloudycloud providers add NAME.' },
   shell: { desc: 'Open a shell on a cloud machine, or run one command there.', usages: [['shell', ID, '[-- command [args...]]']], rows: [
     ['(no command)', 'Interactive login shell on the machine'],
     ['-- command', 'Run the command, stream its output and exit with its exit code'],
@@ -263,7 +274,7 @@ const hosts = {
 // `node cli-help.mjs <command> [subcommand]` (from bin/cloudy-cloud for `help <command>` and `<command> --help`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [name, sub, ...extra] = process.argv.slice(2).filter((a) => a !== '--help' && a !== '-h');
-  const subs = { providers: ['add', 'ls', 'rm'], mcp: ['add', 'ls', 'rm'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
+  const subs = { providers: ['add', 'ls', 'rm'], mcp: ['add', 'ls', 'rm'], servers: ['types', 'rent', 'extend', 'release', 'resume', 'limit'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
   // Options after a known command do not change which help is shown (e.g. `machines stop --all --help`).
   const opts = extra.every((a) => a.startsWith('-'));
   const ok = (name === 'coordinator' && (sub === undefined || Object.hasOwn(guides, sub)) && opts)

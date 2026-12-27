@@ -1,3 +1,4 @@
+import { readServers } from './servers-file.mjs';
 import { randomUUID } from 'node:crypto';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { combine, loadProviders } from './providers/index.mjs';
@@ -83,6 +84,13 @@ try { options = parseServerArgs(process.argv.slice(2)); } catch (e) { console.er
 if (options.repo) { options.repo = canonicalRepoPath(options.repo); chdir(options.repo); }
 
 setImmediate(refreshSkills); // after an update, the installed skills follow, whatever kind of session this is
+
+// The timer gives rented servers back. This is for a computer where it was removed or could not be installed.
+setTimeout(async () => {
+  try {
+    if (readServers().servers.some((s) => Date.parse(s.returnAt) < Date.now())) await (await import('./servers.mjs')).createServers(process.env, { out: () => {} }).due();
+  } catch { /* cloudycloud ls shows what is overdue */ }
+}, 5_000).unref();
 
 if (options.owner) {
   await runNamedOwner(options);
