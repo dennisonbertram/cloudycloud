@@ -55,12 +55,12 @@ function fakeModal() {
     b.api = {
       sandboxId: id,
       getTags: async () => ({ ...b.tags }),
-      status: async () => ({ state: b.state, ...(b.state === 'terminated' && { terminationReason: 'user_terminated' }) }),
+      status: async () => ({ state: z.statusState ?? b.state, ...(b.state === 'terminated' && { terminationReason: 'user_terminated' }) }),
       terminate: async () => { b.terminations++; if (z.stopOnTerminate) b.state = 'terminated'; },
       createConnectToken: async ({ port }) => ({ url: `https://${id}-${port}.modal.run`, token: 'connect-token-secret' }),
       filesystem: {
-        writeBytes: async (data, path) => { z.log.push(`write ${path}`); b.files.set(path, Buffer.from(data).toString()); },
-        readBytes: async (path) => { if (!b.files.has(path)) throw named('SandboxFilesystemNotFoundError', `no such file ${path}`); return bytes(b.files.get(path)); },
+        writeBytes: async (data, path) => { if (z.fileError) throw z.fileError; z.log.push(`write ${path}`); b.files.set(path, Buffer.from(data).toString()); },
+        readBytes: async (path) => { if (z.fileError) throw z.fileError; if (!b.files.has(path)) throw named('SandboxFilesystemNotFoundError', `no such file ${path}`); return bytes(b.files.get(path)); },
       },
       exec: async (argv, params) => {
         b.execs.push({ argv, params });
@@ -75,10 +75,11 @@ function fakeModal() {
           return p;
         }
         if (argv[0] === 'bash' && argv[2].includes('kill -KILL')) { b.kills++; b.release?.(); return proc(); }
+        if (argv[0] === 'id' && z.firstError) throw z.firstError;
         if (argv[0] === 'stat') return proc({ out: `${z.mode}\n` });
         return proc();
       },
-      processes: { get: async (pid) => b.procs.get(pid)() },
+      processes: { get: async (pid) => { if (z.getError) throw z.getError; return b.procs.get(pid)(); } },
     };
     z.boxes.set(id, b);
     return b;
@@ -95,7 +96,8 @@ function fakeModal() {
   class ModalClient {
     constructor(params) {
       z.clients.push(params);
-      this.profile = { serverUrl: z.serverUrl ?? 'https://api.modal.com:443,https://api.modal2.com:443', sandboxV2: z.sandboxV2 ?? true };
+      z.client = this;
+      this.profile = { environment: 'from-modal-toml', serverUrl: z.serverUrl ?? 'https://api.modal.com:443,https://api.modal2.com:443', sandboxV2: z.sandboxV2 ?? true };
       const running = () => [...z.boxes.values()].filter((b) => b.state !== 'terminated');
       this.apps = {
         fromName: async (name, p) => {
@@ -105,7 +107,7 @@ function fakeModal() {
           return { appId: 'ap-1' };
         },
       };
-      this.images = { fromRegistry: (tag) => ({ dockerfileCommands: (commands) => ({ tag, commands, build: async () => { if (z.buildError) throw z.buildError; } }) }) };
+      this.images = { fromRegistry: (tag) => ({ dockerfileCommands: (commands) => ({ tag, commands, build: async () => { z.onBuild?.(); if (z.buildError) throw z.buildError; } }) }) };
       this.secrets = { fromObject: async (values) => ({ values }) };
       this.sandboxes = {
         create: async (app, image, p) => {
@@ -125,6 +127,7 @@ function fakeModal() {
         },
         list: async function* ({ tags }) {
           z.listTags = tags;
+          if (z.repeatPage) for (;;) yield [...z.boxes.values()][0].api;
           yield* (z.ignoreFilter ? running() : running().filter((b) => Object.entries(tags).every(([k, v]) => b.tags[k] === v))).map((b) => b.api);
         },
       };
@@ -238,12 +241,97 @@ test('a lost create with nothing found is transient; a server refusal keeps its 
   assert.equal(fake.z.creates.length, 0);
 });
 
+test('a refusal that follows a lost first try still finds the sandbox', async () => {
+  // The SDK repeats a lost create itself, and the repeat can be refused although the first try started a sandbox.
+  const { p, fake } = provider();
+  fake.z.createError = grpc(8, 'sandbox concurrency limit reached');
+  assert.equal((await make(p)).id, 'sb-1');
+  assert.equal(fake.z.creates.length, 1);
+});
+
+test('the image build does not move the deadline, and a revoked proxy setting stops the create', async () => {
+  const slow = provider();
+  slow.fake.z.onBuild = () => slow.tick(600_000);
+  const s = await make(slow.p);
+  assert.equal(slow.fake.z.creates[0].params.timeoutMs, 3_000_000);
+  assert.equal(s.deleteAt, 1_000_000 + 3_600_000);
+
+  const off = provider({ proxy: true });
+  off.fake.z.onBuild = () => { delete off.baseEnv.CLOUDY_CLOUD_MODAL_KEYS_AT_PROXY; };
+  await assert.rejects(make(off.p), (e) => e.credentialRefusal === true);
+  assert.equal(off.fake.z.creates.length, 0);
+});
+
+test('a sandbox that never became ready is deleted and marked cleaned, so the core may use the next provider', async () => {
+  const { p, fake } = provider();
+  fake.z.firstError = grpc(14, 'no answer');
+  await assert.rejects(make(p), (e) => e.code === 'machine_not_ready' && e.cleaned === true && classifyCreateFailure(e) === 'next');
+  assert.equal(fake.z.boxes.get('sb-1').state, 'terminated');
+});
+
+test('the environment comes from Cloudy Cloud, not from ~/.modal.toml', async () => {
+  const { p, fake } = provider();
+  await p.list();
+  assert.equal(fake.z.client.profile.environment, undefined);
+  const named = provider({ env: { MODAL_ENVIRONMENT: 'dev' } });
+  await named.p.list();
+  assert.equal(named.fake.z.client.profile.environment, 'dev');
+});
+
+test('a list page that repeats fails the list', { timeout: 5000 }, async () => {
+  const { p, fake } = provider();
+  await make(p);
+  fake.z.repeatPage = true;
+  await assert.rejects(p.list(), code('transient'));
+});
+
+test('a lost connection is never read as a sandbox that is gone', async () => {
+  // The SDK turns UNAVAILABLE in a file call into this NotFoundError.
+  const unavailable = named('NotFoundError', 'The Sandbox is unavailable. This Sandbox may have already shut down.');
+  const { p, fake } = provider();
+  const s = await make(p);
+  fake.z.fileError = unavailable;
+  await assert.rejects(s.files.read('/x'), code('transient'));
+  await assert.rejects(s.files.write('/x', 'y'), code('transient'));
+  fake.z.command = { out: ['a', 'b'], dropAfter: 1 };
+  fake.z.getError = named('NotFoundError', 'Container process not found in this Sandbox or has expired');
+  await assert.rejects(s.commands.run('x'), code('transient'));
+  fake.z.statusState = 'terminated';
+  await assert.rejects(s.files.read('/x'), code('not_found'));
+  await assert.rejects(s.commands.run('x'), code('not_found'));
+});
+
+test('a command without a time limit ends when its sandbox has ended', { timeout: 5000 }, async () => {
+  const { p, fake } = provider({ deps: { watchMs: 5 } });
+  const s = await make(p);
+  fake.z.command = { out: 'half', hang: true };
+  fake.z.statusState = 'terminated';
+  await assert.rejects(s.commands.run('sleep 100'), (e) => e.code === 'not_found' && e.stdout === 'half');
+});
+
+test('an abort while a command starts returns at once and still kills it', { timeout: 5000 }, async () => {
+  const { p, fake } = provider();
+  const s = await make(p);
+  const box = fake.z.boxes.get(s.id);
+  const exec = box.api.exec;
+  let land;
+  box.api.exec = async (argv, o) => { if (argv.includes('setsid')) await new Promise((r) => { land = r; }); return exec(argv, o); };
+  const ac = new AbortController();
+  const running = s.commands.run('git push', { signal: ac.signal });
+  setTimeout(() => ac.abort(), 5);
+  await assert.rejects(running, (e) => e.name === 'AbortError');
+  const before = box.kills;
+  land();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(before >= 1 && box.kills > before);
+});
+
 test('failed setup deletes the sandbox; an unconfirmed delete says so', async () => {
   for (const stops of [true, false]) {
     const { p, fake } = provider();
     Object.assign(fake.z, { mode: '644 worker', stopOnTerminate: stops });
     await assert.rejects(make(p), (e) => {
-      if (stops) return e.code === 'provision_failed';
+      if (stops) return e.code === 'provision_failed' && e.cleaned === true;
       return e.code === 'cleanup_unconfirmed' && e.allocated === true && e.machineId === 'sb-1';
     });
     assert.equal(fake.z.boxes.get('sb-1').terminations, 1);
@@ -318,6 +406,7 @@ test('commands run as worker; a non-zero exit carries the output, scrubbed', asy
   const { argv, params } = fake.z.boxes.get(s.id).execs.at(-1);
   assert.deepEqual(argv.slice(0, 4), ['runuser', '-u', 'worker', '--']);
   assert.equal(params.workdir, '/tmp');
+  assert.match(argv.at(-1), /<\/dev\/null/);
   fake.z.command = { out: 'half', err: `bad ${GH}`, code: 3 };
   await assert.rejects(s.commands.run('false'), (e) => e.exitCode === 3 && e.stdout === 'half' && !e.stderr.includes(GH) && !e.message.includes(GH));
   fake.z.command = { code: 124 };
@@ -340,7 +429,9 @@ test('a command start is never repeated', async () => {
   const s = await make(p);
   fake.z.execError = grpc(14, 'lost');
   await assert.rejects(s.commands.run('git push'), code('transient'));
-  assert.equal(fake.z.boxes.get(s.id).execs.filter((e) => e.argv.includes('setsid')).length, 1);
+  const box = fake.z.boxes.get(s.id);
+  assert.equal(box.execs.filter((e) => e.argv.includes('setsid')).length, 1);
+  assert.equal(box.kills, 1); // it may be running although its start was not confirmed
 });
 
 test('abort kills the process group; a long command goes through a script file', async () => {

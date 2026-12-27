@@ -26,6 +26,10 @@ const SERVERS = 'https://api.modal.com:443,https://api.modal2.com:443'; // the S
 const INSTALL = 'npm install -g modal@0.12.1';
 const MAX_TTL_SECONDS = 86400;
 const ARG_LIMIT = 60_000; // the SDK rejects 65,536 characters of arguments or more
+const CALL_MS = 120_000; // one control call, including the SDK's own retries
+const FILE_MS = 900_000; // one file transfer; the SDK waits for it without a limit
+const START_MS = 330_000; // a create, or a command start: the SDK itself waits up to 5 minutes for the sandbox to be placed
+const BUILD_MS = 1_800_000; // the first image build
 const MAX_HEADERS = 25; // header values in one Outbound Policy
 const IMAGE = 'node:22-bookworm-slim';
 const DOCKERFILE = [
@@ -79,7 +83,7 @@ export function createProvider(env = process.env, deps = {}) {
     const grpc = e?.code;
     const said = scrub(e?.details || e?.message || e).replaceAll('\n', ' ').slice(0, 300);
     const out = (code, message, extra) => fail(code, message, { refused: true, ...extra });
-    if (e?.name === 'NotFoundError' || e?.name === 'SandboxFilesystemNotFoundError' || grpc === 5) return out('not_found', `Modal: ${said}\nNext step: cloudycloud ls`);
+    if (e?.name === 'NotFoundError' || e?.name === 'SandboxFilesystemNotFoundError' || grpc === 5) return out('not_found', `Modal: ${said}\nNext step: cloudycloud ls`, { path: e.name === 'SandboxFilesystemNotFoundError' });
     if (grpc === 16) return out('no_key', `Modal refused the token in ${KEY_NAME}. ${api.text.noKeyFix}`);
     if (grpc === 7) return out('no_key', `Modal refused access to ${env.MODAL_ENVIRONMENT ? `the environment "${env.MODAL_ENVIRONMENT}"` : 'the default environment'} (${said}).\nTell the user: give the service user the Contributor role on that environment at https://modal.com/settings/workspace-management/service-users, or set MODAL_ENVIRONMENT to one it can reach.\nNext step: cloudycloud providers add modal`);
     const limit = 'Tell the user: check the budget and spend limit at https://modal.com/settings/usage\nNext step: cloudycloud providers test modal';
@@ -89,7 +93,21 @@ export function createProvider(env = process.env, deps = {}) {
     if (grpc === 3 || grpc === 9 || e?.name === 'InvalidError') return out('invalid_request', `Modal refused the request: ${said}\nNext step: cloudycloud providers test modal`);
     return fail('transient', `Modal: ${said}\nNext step: try again.`);
   };
-  const call = async (fn) => { try { return await limiter.run(fn); } catch (e) { throw mapped(e); } };
+  // Most SDK calls have no time limit of their own.
+  const late = (ms) => () => fail('transient', `Modal did not answer within ${ms / 1000} s.\nNext step: try again.`);
+  const call = async (fn, ms = CALL_MS) => { try { return await limiter.run(() => bounded(fn(), { ms, late: late(ms) })); } catch (e) { throw mapped(e); } };
+
+  const finished = (id, reason) => fail('not_found', `The Modal sandbox ${id} has finished (${reason ?? 'no reason given'}).\nNext step: cloudycloud ls`);
+  // Inside a sandbox the SDK says "not found" for a lost connection (every file call) and for an expired process, and the
+  // core takes not_found as proof that the machine is gone. Only Modal's own status may say that.
+  const settled = async (sb, e) => {
+    const err = mapped(e);
+    if (err.path || !['not_found', 'transient'].includes(err.code)) return err;
+    const status = await call(() => sb.status()).catch(() => undefined);
+    if (status?.state === 'terminated') return finished(sb.sandboxId, status.terminationReason);
+    return err.code === 'transient' ? err : fail('transient', err.message.replace(/\nNext step:.*$/s, '\nNext step: try again.'));
+  };
+  const inside = async (sb, fn, ms) => { try { return await call(fn, ms); } catch (e) { throw await settled(sb, e); } };
 
   // The SDK and its client, built on first use and again when the saved key changes.
   let loaded;
@@ -106,6 +124,8 @@ export function createProvider(env = process.env, deps = {}) {
     const quiet = () => {};
     const client = new sdk.ModalClient({ tokenId, tokenSecret, ...(env.MODAL_ENVIRONMENT && { environment: env.MODAL_ENVIRONMENT }), maxThrottleWaitSecs: 30, logger: { debug: quiet, info: quiet, warn: quiet, error: quiet } });
     // The SDK also reads MODAL_SERVER_URL and ~/.modal.toml; neither may redirect the token. No call has been made yet.
+    // Nor may ~/.modal.toml choose the environment: switching its profile would hide running sandboxes from list.
+    client.profile.environment = env.MODAL_ENVIRONMENT || undefined;
     if (client.profile.serverUrl !== SERVERS || !client.profile.sandboxV2) throw fail('provider_unreachable', 'The Modal settings on this computer select another server or the old sandbox backend. Nothing is billing.\nNext step: remove MODAL_SERVER_URL and MODAL_SANDBOX_V2 from the environment, and server_url and sandbox_v2 from ~/.modal.toml.');
     return { sdk, client };
   };
@@ -120,18 +140,18 @@ export function createProvider(env = process.env, deps = {}) {
   // A short setup command as the SDK's exec user (root): resolves its stdout, throws on a non-zero exit.
   const sh = async (sb, argv, { signal, ms = 90_000 } = {}) => {
     const work = (async () => {
-      const p = await call(() => sb.exec(argv));
+      const p = await call(() => sb.exec(argv), START_MS);
       const [stdout, stderr, code] = await Promise.all([p.stdout.readText(), p.stderr.readText(), p.wait()]);
       if (code !== 0) throw fail('transient', `The command ${argv[0]} failed on the Modal sandbox (exit ${code}: ${scrub(stderr).trim().slice(-200)}).`);
       return stdout;
     })();
-    try { return await bounded(work, { signal, ms, late: () => fail('transient', `The Modal sandbox did not answer within ${ms / 1000} s.`) }); } catch (e) { throw mapped(e); }
+    try { return await bounded(work, { signal, ms, late: () => fail('transient', `The Modal sandbox did not answer within ${ms / 1000} s.`) }); } catch (e) { throw await settled(sb, e); }
   };
 
   const writeFile = async (sb, path, data) => {
     const file = posix.resolve(HOME, String(path));
     await sh(sb, ['runuser', '-u', 'worker', '--', 'mkdir', '-p', '--', posix.dirname(file)]); // parents the worker owns
-    await call(() => sb.filesystem.writeBytes(Buffer.from(data), file));
+    await inside(sb, () => sb.filesystem.writeBytes(Buffer.from(data), file), FILE_MS);
     await sh(sb, ['chown', 'worker:worker', '--', file]);
   };
 
@@ -144,7 +164,7 @@ export function createProvider(env = process.env, deps = {}) {
     await sh(sb, ['install', '-m', '600', '-o', 'worker', '-g', 'worker', '/dev/null', ENVFILE], { signal });
     await locked();
     before?.();
-    await call(() => sb.filesystem.writeBytes(Buffer.from(Object.entries(vars).map(([k, v]) => `${k}=${q(v)}\n`).join('')), ENVFILE));
+    await inside(sb, () => sb.filesystem.writeBytes(Buffer.from(Object.entries(vars).map(([k, v]) => `${k}=${q(v)}\n`).join('')), ENVFILE));
     await sh(sb, ['chown', 'worker:worker', ENVFILE], { signal });
     await sh(sb, ['chmod', '600', ENVFILE], { signal });
     await locked();
@@ -152,20 +172,20 @@ export function createProvider(env = process.env, deps = {}) {
 
   // Terminates and waits until Modal reports the sandbox finished.
   const destroy = async (sb, { retries = 2, log } = {}) => {
-    const finished = async () => (await call(() => sb.status())).state === 'terminated';
+    const ended = async () => (await call(() => sb.status())).state === 'terminated';
     for (let attempt = 0; ; attempt++) {
       try {
         await call(() => sb.terminate());
         break;
       } catch (e) {
-        if (e.code === 'not_found' || await finished().catch(() => false)) return;
+        if (e.code === 'not_found' || await ended().catch(() => false)) return;
         if (attempt >= retries || !['transient', 'rate_limited'].includes(e.code)) throw e;
         log?.(`delete ${sb.sandboxId} failed (${e.message}); retrying`);
         await sleep(500 * (attempt + 1));
       }
     }
     for (const until = now() + 60_000; ; await sleep(1000)) {
-      try { if (await finished()) return; } catch (e) { if (e.code === 'not_found') return; if (now() >= until) throw e; }
+      try { if (await ended()) return; } catch (e) { if (e.code === 'not_found') return; if (now() >= until) throw e; }
       if (now() >= until) throw fail('transient', `Modal accepted the delete but sandbox ${sb.sandboxId} has not stopped. It may still bill until its deadline.\nNext step: cloudycloud machines stop modal:${sb.sandboxId}`);
     }
   };
@@ -179,14 +199,19 @@ export function createProvider(env = process.env, deps = {}) {
       let shell = `-c ${q(cmd)}`;
       if (Buffer.byteLength(shell) > ARG_LIMIT) { await writeFile(sb, `${tag}.sh`, cmd); shell = `${tag}.sh`; }
       // setsid gives the command its own process group, whose id the pid file records: that group is what a kill ends.
-      const script = `echo $$ > ${tag}.pid; set -a; [ ! -f ${ENVFILE} ] || . ${ENVFILE}; set +a; exec ${secs ? `timeout -k 5 ${secs} ` : ''}bash ${shell}`;
+      const script = `echo $$ > ${tag}.pid; set -a; [ ! -f ${ENVFILE} ] || . ${ENVFILE}; set +a; exec ${secs ? `timeout -k 5 ${secs} ` : ''}bash ${shell} </dev/null`; // Modal leaves stdin open, and a command that reads it would never end
       const argv = ['runuser', '-u', 'worker', '--', 'env', `HOME=${HOME}`, 'USER=worker', 'LOGNAME=worker', 'setsid', '--wait', 'bash', '-c', script];
       // An abort can arrive before the script wrote its pid, so the kill waits for the file.
       const kill = () => sh(sb, ['bash', '-c', `for i in 1 2 3 4 5; do [ -s ${tag}.pid ] && break; sleep 1; done; kill -KILL -- -"$(cat ${tag}.pid)" 2>/dev/null || true`], { ms: 30_000 }).catch(() => {});
       const t0 = now();
       // Never retried: a lost answer can mean the command is already running.
-      const proc = await call(() => sb.exec(argv, { mode: 'binary', workdir: cwd || HOME }));
-      if (signal?.aborted) { await kill(); throw aborted(); }
+      const starting = call(() => sb.exec(argv, { mode: 'binary', workdir: cwd || HOME }), START_MS);
+      let proc;
+      try { proc = await bounded(starting, { signal }); } catch (e) {
+        if (e?.name === 'AbortError') starting.then(kill, () => {}); // it can still start after the kill below
+        if (!e?.refused) await kill();
+        throw e?.name === 'AbortError' ? e : await settled(sb, e);
+      }
 
       const out = { stdout: '', stderr: '' };
       const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
@@ -197,21 +222,21 @@ export function createProvider(env = process.env, deps = {}) {
         out[name] += text;
         try { listeners[name]?.(text); } catch { /* a bad callback must not kill the call */ }
       };
-      // A broken connection attaches to the same process again, at most twice.
+      // A broken connection attaches to the same process again, at most twice without new output in between.
       const attached = async (use) => {
         for (let p = proc, n = 0; ; n++) {
-          try { return await use(p); } catch (e) {
+          try { return await use(p, () => { n = 0; }); } catch (e) {
             if (n >= 2 || closed) throw e;
             await sleep(500 * (n + 1));
-            p = await sb.processes.get(proc.processId, { mode: 'binary' });
+            p = await call(() => sb.processes.get(proc.processId, { mode: 'binary' }));
           }
         }
       };
       const read = (name) => {
         let offset = 0; // bytes already delivered
-        return attached(async (p) => {
+        return attached(async (p, progress) => {
           if (offset) p[name].seek(offset);
-          for await (const chunk of p[name]) { offset += chunk.length; emit(name, decoders[name].decode(chunk, { stream: true })); }
+          for await (const chunk of p[name]) { offset += chunk.length; progress(); emit(name, decoders[name].decode(chunk, { stream: true })); }
         });
       };
       const collect = async () => {
@@ -221,16 +246,24 @@ export function createProvider(env = process.env, deps = {}) {
       };
       const result = (exitCode) => ({ stdout: scrub(out.stdout), stderr: scrub(out.stderr), exitCode });
       const timedOut = () => fail('timeout', `timed out after ${secs} s`);
+      // The SDK waits for an exit code without a limit, also when the sandbox has ended.
+      let watch;
+      const died = new Promise((_, reject) => {
+        watch = setInterval(async () => {
+          const status = await call(() => sb.status()).catch(() => undefined);
+          if (status?.state === 'terminated') reject(finished(id, status.terminationReason));
+        }, deps.watchMs ?? 60_000);
+      });
       let exitCode;
       try {
-        // The sandbox's `timeout` ends the command; the local limit covers a stream that never ends.
-        exitCode = await bounded(collect(), { signal, ms: secs ? (secs + 30) * 1000 : 0, late: timedOut });
+        // timeout(1) in the sandbox ends the command; the local limit covers a stream that never ends.
+        exitCode = await bounded(Promise.race([collect(), died]), { signal, ms: secs ? (secs + 30) * 1000 : 0, late: timedOut });
       } catch (e) {
         closed = true;
         await kill();
         if (e?.name === 'AbortError') throw e;
-        throw Object.assign(mapped(e), result(e?.code === 'timeout' ? 124 : undefined));
-      }
+        throw Object.assign(await settled(sb, e), result(e?.code === 'timeout' ? 124 : undefined));
+      } finally { clearInterval(watch); }
       // timeout(1) answers 124, or 137 when it had to send SIGKILL.
       if (secs && (exitCode === 124 || (exitCode === 137 && now() - t0 >= secs * 1000))) throw Object.assign(timedOut(), result(124));
       if (exitCode !== 0) throw Object.assign(new Error(scrub(out.stderr).trim().slice(-300) || `exit ${exitCode}`), result(exitCode));
@@ -240,7 +273,7 @@ export function createProvider(env = process.env, deps = {}) {
       id, name: tags.name ?? id, home: HOME, deleteAt: Number(tags.deleteAt) || undefined,
       files: {
         async write(path, data) { await writeFile(sb, path, data); return true; },
-        async read(path) { return Buffer.from(await call(() => sb.filesystem.readBytes(posix.resolve(HOME, String(path))))); },
+        async read(path) { return Buffer.from(await inside(sb, () => sb.filesystem.readBytes(posix.resolve(HOME, String(path))), FILE_MS)); },
       },
       commands: { run },
       kill: () => api.delete(id),
@@ -393,7 +426,7 @@ export function createProvider(env = process.env, deps = {}) {
       try {
         app = await call(() => client.apps.fromName(APP, { createIfMissing: true }));
         image = client.images.fromRegistry(IMAGE).dockerfileCommands(DOCKERFILE);
-        try { await image.build(app); } catch (e) {
+        try { await bounded(image.build(app), { signal, ms: BUILD_MS, late: late(BUILD_MS) }); } catch (e) {
           if (e?.code !== undefined || e?.name !== 'Error') throw mapped(e);
           throw fail('provision_failed', `Modal could not build the agent image: ${scrub(e.message).slice(-600)}\nNext step: cloudycloud providers test modal`);
         }
@@ -405,42 +438,47 @@ export function createProvider(env = process.env, deps = {}) {
         throw err;
       }
       signal?.throwIfAborted();
+      // In proxy mode the create itself carries the keys, and the build above can take minutes.
+      const stillAllowed = () => { if (credentialled && (proxied ? !atProxy() : !consented())) throw proxied ? proxyOff() : noConsent(); };
+      stillAllowed();
 
       // The sandbox this create asked for, found by its own name. Undefined when there is none or it cannot be asked.
-      const lookup = async () => {
-        for (let n = 0; n < 2; n++) {
+      const lookup = async (tries) => {
+        for (let n = 1; n <= tries; n++) {
           try {
             const sb = await call(() => client.sandboxes.fromName(APP, sandboxName));
             if ((await call(() => sb.getTags())).install === install) return sb;
           } catch { /* not found yet, or the same outage */ }
-          if (!n) await sleep(2000);
+          if (n < tries) await sleep(2000);
         }
       };
       let sb;
       try {
         sb = await call(() => client.sandboxes.create(app, image, {
-          cpu: 0.5, cpuLimit: 4, memoryMiB: 2048, memoryLimitMiB: 8192, timeoutMs: ttl * 1000,
+          cpu: 0.5, cpuLimit: 4, memoryMiB: 2048, memoryLimitMiB: 8192,
+          timeoutMs: Math.max(1, Math.ceil((t0 + ttl * 1000 - now()) / 1000)) * 1000, // the build does not move the deadline
           name: sandboxName, tags, ...(policy && { outboundPolicy: policy }),
-        }));
+        }), START_MS);
       } catch (e) {
-        if (e.refused && !signal?.aborted) throw e;
-        sb = await lookup();
+        // The SDK repeats a lost create by itself, so even a refusal can follow a try that did start the sandbox.
+        sb = await lookup(e.refused ? 1 : 2);
+        if (!sb && e.refused && !signal?.aborted) throw e;
         if (!sb) throw signal?.aborted ? aborted() : fail('transient', `${e.message}\nModal may have started the sandbox ${sandboxName}; Cloudy Cloud did not send a second create.`);
       }
       const id = sb.sandboxId;
       createdIds.add(id);
       // Everything after the create is covered by cleanup: a failure deletes the sandbox.
+      let ready = false;
       try {
         if (signal?.aborted) throw aborted();
         await sh(sb, ['id', '-u', 'worker'], { signal, ms: 300_000 }); // the first command waits until the sandbox runs
-        if (Object.keys(vars).length) await writeEnv(sb, vars, {
-          signal,
-          before: () => { if (credentialled && (proxied ? !atProxy() : !consented())) throw proxied ? proxyOff() : noConsent(); },
-        });
+        ready = true;
+        if (Object.keys(vars).length) await writeEnv(sb, vars, { signal, before: stillAllowed });
         return handle(sb, tags);
       } catch (e) {
         try { await destroy(sb); } catch { throw cleanupUnconfirmed(id); }
-        throw e;
+        const err = !ready && ['transient', 'not_found'].includes(e.code) ? fail('machine_not_ready', e.message) : e;
+        throw Object.assign(err, { cleaned: true }); // tells the core that this machine is confirmed deleted
       }
     },
 
@@ -450,7 +488,7 @@ export function createProvider(env = process.env, deps = {}) {
     async connect(id) {
       const { sb, tags } = await owned(id);
       const status = await call(() => sb.status());
-      if (['terminating', 'terminated'].includes(status.state)) throw fail('not_found', `The Modal sandbox ${id} has finished (${status.terminationReason ?? 'no reason given'}).\nNext step: cloudycloud ls`);
+      if (['terminating', 'terminated'].includes(status.state)) throw finished(id, status.terminationReason);
       if (Number(tags.deleteAt) && Number(tags.deleteAt) <= now()) {
         await destroy(sb);
         throw fail('not_found', `The Modal sandbox ${id} passed its deadline and was removed.\nNext step: cloudycloud ls`);
@@ -464,9 +502,13 @@ export function createProvider(env = process.env, deps = {}) {
       try { app = await call(() => client.apps.fromName(APP)); } catch (e) { if (e.code === 'not_found') return []; throw e; }
       const install = installId(env);
       const found = await call(async () => {
-        const all = [];
-        for await (const sb of client.sandboxes.list({ appId: app.appId, tags: { purpose: 'cloudy-cloud', install, ...labels } })) all.push(sb);
-        return all;
+        const all = new Map(), times = {};
+        for await (const sb of client.sandboxes.list({ appId: app.appId, tags: { purpose: 'cloudy-cloud', install, ...labels } })) {
+          // The SDK follows page tokens without a limit. Pages can overlap once; a page that repeats fails the list.
+          if ((times[sb.sandboxId] = (times[sb.sandboxId] ?? 0) + 1) > 2) throw fail('transient', 'Modal repeated a page of the sandbox list, so the list is not complete.\nNext step: try again.');
+          all.set(sb.sandboxId, sb);
+        }
+        return [...all.values()];
       });
       const rows = await Promise.all(found.map(async (sb) => {
         let tags;
