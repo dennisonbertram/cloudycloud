@@ -24,6 +24,8 @@ const UPLOAD_MAX = 5 * 1024 * 1024;
 const ID = /^[a-z0-9-]{1,49}$/; // Blaxel's name rule; also keeps an id from changing the request path
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const WAITING = new Set(['UPLOADING', 'BUILDING', 'DEPLOYING', 'BUILT']);
+const PROCESS_STATES = new Set(['running', 'completed', 'failed', 'killed', 'stopped']);
+const LOG_CHUNK = 4 * 1024 * 1024; // the sandbox keeps 32 MB per stream; a larger read can lose its start while it is sent
 const GONE = new Set(['DELETING', 'TERMINATED']);
 const statusOf = (s) => (s === 'DEPLOYED' ? 'running' : WAITING.has(s) ? 'starting' : s === 'FAILED' ? 'failed' : 'stopped');
 const fail = (code, message, extra) => Object.assign(new Error(message), { code }, extra);
@@ -77,13 +79,16 @@ export function createProvider(env = process.env, deps = {}) {
     const e = (j?.error && typeof j.error === 'object' ? j.error : j) ?? {};
     const code = String(e.error_code || (typeof e.code === 'string' && e.code) || headers.get('x-blaxel-error-code') || '');
     const msg = scrub(e.message || (typeof e.error === 'string' && e.error) || text).replaceAll('\n', ' ').slice(0, 200);
-    const out = (c, m, extra) => fail(c, m, { status, ...extra });
+    // The core reads status 404 as "the machine is gone", so only a real not_found carries it.
+    const out = (c, m, extra) => fail(c, m, { ...((status !== 404 || c === 'not_found') && { status }), ...(e.dispatch_state === 'dispatched_unknown' && { maybeRan: true }), ...extra });
     const said = `Blaxel: ${msg || code || `HTTP ${status}`}`;
-    if (['WORKSPACE_REQUIRED', 'WORKSPACE_NOT_FOUND'].includes(code))
+    if (['WORKSPACE_REQUIRED', 'WORKSPACE_NOT_FOUND', 'WORKSPACE_ACCESS_DENIED'].includes(code))
       return out('forbidden', `${said}.\nNext step: add BLAXEL_WORKSPACE=<workspace name> to ~/.config/cloudy-cloud/env, then run cloudycloud providers test blaxel`);
     if (code === 'USAGE_LIMIT_EXCEEDED' || status === 402)
       return out('quota_exceeded', `Blaxel says the workspace has no credits left.\nNext step: add credit at https://app.blaxel.ai`);
-    if (['QUOTA_EXCEEDED', 'PLAN_LIMIT_REACHED'].includes(code))
+    if (code === 'REQUEST_EXCEEDS_LIMIT')
+      return out('size_not_allowed', `Blaxel refused the sandbox size: ${msg}.\nNext step: set a smaller BLAXEL_MEMORY_MB in ~/.config/cloudy-cloud/env, or raise the limit at https://app.blaxel.ai/account/plan-quotas`);
+    if (['QUOTA_EXCEEDED', 'PLAN_LIMIT_REACHED', 'KEEP_ALIVE_UNAVAILABLE'].includes(code))
       return out('quota_exceeded', `Blaxel quota reached: ${msg}.\nNext step: see https://app.blaxel.ai/account/plan-quotas`);
     if (status === 429)
       return out('rate_limited', `Blaxel rate-limited the request${msg ? ` (${msg})` : ''}`, { retryAfterSeconds: Math.max(1, Math.ceil(Number(headers.get('retry-after')) || (code === 'WORKSPACE_RATE_LIMIT_EXCEEDED' ? 1 : 5))) });
@@ -91,28 +96,42 @@ export function createProvider(env = process.env, deps = {}) {
     if (code === 'REQUEST_BLOCKED') return out('forbidden', `Blaxel's edge firewall blocked the request.\nNext step: cloudycloud providers test blaxel`);
     if (code === 'ACCOUNT_SUSPENDED') return out('forbidden', `Blaxel says the account is suspended.\nNext step: contact Blaxel support`);
     if (status === 403) return out('forbidden', `Blaxel refused this action (${msg || 'HTTP 403'}).\nNext step: set the service account's role to member in Blaxel, then run cloudycloud providers test blaxel`);
-    // These two 404 codes mean "not reachable yet", not "gone": reading them as gone would report a live sandbox deleted.
-    if (['WORKLOAD_UNAVAILABLE', 'RESOURCE_NOT_DEPLOYED'].includes(code)) return out('transient', said);
-    if (status === 404 || code === 'WORKLOAD_FAILED') return out('not_found', said);
+    if (code === 'WORKLOAD_FAILED') return out('provision_failed', `${said}.\nNext step: stop this agent with cloud_agent_stop, then start a new one`);
+    if (['RESOURCE_NOT_FOUND', 'WORKLOAD_NOT_FOUND', 'FILE_NOT_FOUND'].includes(code)) return out('not_found', said);
+    if (['PROCESS_NOT_FOUND', 'PROCESS_NOT_RUNNING'].includes(code)) return out('process_not_found', said); // the command, not the machine
+    // Any other 404 (not reachable yet, or no Blaxel code at all) does not prove that the sandbox is gone.
+    if (status === 404 && code !== 'ROUTE_NOT_FOUND') return out('transient', said);
     if (status === 409) return out(code === 'RESOURCE_BUSY' ? 'transient' : 'conflict', said);
-    if (status === 408 || status === 499 || status >= 500) return out('transient', said);
+    if (status === 408 || status === 423 || status === 499 || status >= 500) return out('transient', said);
     return out('invalid_request', `${said}.\nNext step: cloudycloud providers test blaxel`);
   };
 
   // One request. The body is read here, so a connection that drops halfway counts as a failed request.
-  const send = async (url, { method = 'GET', headers = {}, body, signal } = {}) => {
+  // It has a time limit of its own: a connection that hangs must not hold a call, or a slot, for ever.
+  const send = async (url, { method = 'GET', headers = {}, body, signal, ms = deps.requestMs ?? (method === 'GET' ? 60_000 : 130_000) } = {}) => {
     const key = apiKey();
     sensitive.add(key);
-    let res, data;
+    let res, data, late = false;
+    const halt = new AbortController();
+    const stop = () => halt.abort();
     try {
       await limiter.run(async () => {
-        res = await fetchFn(url, {
-          method, body, signal, redirect: 'error', // never follow a redirect with the key attached
-          headers: { Authorization: `Bearer ${key}`, 'User-Agent': 'cloudycloud', ...(env.BLAXEL_WORKSPACE && { 'X-Blaxel-Workspace': env.BLAXEL_WORKSPACE }), ...headers },
-        });
-        data = Buffer.from(await res.arrayBuffer());
+        if (signal?.aborted) throw aborted();
+        signal?.addEventListener('abort', stop, { once: true });
+        const timer = setTimeout(() => { late = true; stop(); }, ms);
+        try {
+          res = await fetchFn(url, {
+            method, body, signal: halt.signal, redirect: 'error', // never follow a redirect with the key attached
+            headers: { Authorization: `Bearer ${key}`, 'User-Agent': 'cloudycloud', ...(env.BLAXEL_WORKSPACE && { 'X-Blaxel-Workspace': env.BLAXEL_WORKSPACE }), ...headers },
+          });
+          data = Buffer.from(await res.arrayBuffer());
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', stop);
+        }
       });
     } catch (e) {
+      if (late && !signal?.aborted) throw fail('transient', `Blaxel did not answer within ${ms / 1000} s`);
       if (e?.name === 'AbortError' || signal?.aborted) throw aborted();
       throw fail('transient', `Blaxel could not be reached (${scrub(e?.message ?? e).replaceAll('\n', ' ')})`, neverReached(e) ? { unsent: e } : undefined);
     }
@@ -122,24 +141,37 @@ export function createProvider(env = process.env, deps = {}) {
   const post = (value) => ({ method: 'POST', body: JSON.stringify(value), headers: { 'Content-Type': 'application/json' } });
 
   // Only for requests that are safe to repeat: reads, a kill, and a file write of the same bytes.
-  const again = async (fn, signal) => {
+  const again = async (fn, signal, max = 6) => {
     for (let n = 0; ; n++) {
       try {
         return await fn();
       } catch (e) {
-        if (n >= 6 || !['transient', 'rate_limited'].includes(e.code) || signal?.aborted) throw e;
-        await sleep((e.retryAfterSeconds ?? Math.min(2 ** n, 15)) * 1000);
+        if (n >= max || !['transient', 'rate_limited'].includes(e.code) || signal?.aborted) throw e;
+        await sleep(Math.min(e.retryAfterSeconds ?? 2 ** n, e.retryAfterSeconds ? 60 : 15) * 1000);
+      }
+    }
+  };
+  // Looks for the result of a request whose answer was lost. It may still be in progress, so "missing" must hold for 8 s.
+  const settle = async (look, missing) => {
+    for (let n = 0; ; n++) {
+      try {
+        return await look();
+      } catch (e) {
+        if (n >= 4 || e.code !== missing) throw e;
+        await sleep(2000);
       }
     }
   };
 
   const record = async (id) => {
     if (!ID.test(id)) throw fail('not_found', `No cloudycloud Blaxel sandbox ${id}`);
-    return json(await send(`${API}/sandboxes/${id}`));
+    const rec = json(await send(`${API}/sandboxes/${id}`));
+    if (rec?.metadata?.name !== id) throw fail('transient', 'the Blaxel sandbox answer had an unknown shape');
+    return rec;
   };
   const owned = async (id) => {
     const rec = await again(() => record(id));
-    if (!ours(rec) || rec.metadata.name !== id) throw fail('not_found', `No cloudycloud Blaxel sandbox ${id}`, { foreign: true });
+    if (!ours(rec)) throw fail('not_found', `No cloudycloud Blaxel sandbox ${id}`, { foreign: true });
     return rec;
   };
   const unconfirmed = (name) => fail('cleanup_unconfirmed', `Blaxel did not confirm that sandbox ${name} is deleted. It may still bill until its deadline.\nNext step: delete ${name} in the Blaxel console`, { provider: 'blaxel', machineId: name, allocated: true });
@@ -167,23 +199,44 @@ export function createProvider(env = process.env, deps = {}) {
         out[stream] += text;
         try { (stream === 'stdout' ? onStdout : onStderr)?.(text); } catch { /* a bad callback must not end the call */ }
       };
-      const status = () => again(() => box(`/process/${name}`, { signal }), signal).then(json);
+      // One signal for the caller's abort and for the time limit, so a hung request cannot outlast either.
+      // The extra 10 s lets the last status and output arrive.
+      const halt = new AbortController();
+      const stop = () => halt.abort();
+      signal?.addEventListener('abort', stop, { once: true });
+      const timer = secs ? setTimeout(stop, Math.min(timeoutMs + 10_000, 2 ** 31 - 1)) : undefined;
+      const timedOut = () => fail('timeout', `timed out after ${secs} s`);
+      const status = () => again(async () => {
+        const p = json(await box(`/process/${name}`, { signal: halt.signal }));
+        if (!PROCESS_STATES.has(p?.status)) throw fail('transient', 'the Blaxel process answer had no known status');
+        return p;
+      }, halt.signal);
       const pull = async (stream) => {
-        let res;
-        try {
-          res = await again(() => box(`/process/${name}/logs/raw?stream=${stream}&offset=${at[stream]}`, { signal }), signal);
-        } catch (e) {
-          if (e.status === 416) return; // nothing new
-          throw e;
+        for (let size = Infinity; at[stream] < size; ) {
+          let res;
+          try {
+            res = await again(() => box(`/process/${name}/logs/raw?stream=${stream}&offset=${at[stream]}&limit=${LOG_CHUNK}`, { signal: halt.signal }), halt.signal);
+          } catch (e) {
+            if (e.status === 416) return; // nothing new
+            throw e;
+          }
+          // The sandbox keeps a bounded tail; the header says where this answer really starts.
+          const from = Number(res.headers.get('x-log-offset') ?? at[stream]);
+          if (from > at[stream]) add('stderr', `\n[cloudycloud] Blaxel no longer had ${from - at[stream]} bytes of ${stream}\n`);
+          at[stream] = from + res.data.length;
+          add(stream, decoder[stream].decode(res.data, { stream: true }));
+          if (!res.data.length) return;
+          size = Number(res.headers.get('x-log-size') ?? 0);
         }
-        // The sandbox keeps a bounded tail; the header says where this answer really starts.
-        at[stream] = Number(res.headers.get('x-log-offset') ?? at[stream]) + res.data.length;
-        add(stream, decoder[stream].decode(res.data, { stream: true }));
       };
+      let started = false, refused = false;
       const kill = async () => {
+        if (refused) return;
+        const o = { ms: 15_000 };
+        const ask = () => again(() => box(`/process/${name}/kill`, { method: 'DELETE', ...o }), undefined, 2);
         try {
-          await again(() => box(`/process/${name}/kill`, { method: 'DELETE' }));
-          for (let i = 0; i < 5 && json(await box(`/process/${name}`)).status === 'running'; i++) await sleep(500);
+          await (started ? ask() : settle(ask, 'process_not_found')); // an unanswered start may still arrive
+          for (let i = 0; i < 5 && json(await box(`/process/${name}`, o)).status === 'running'; i++) await sleep(500);
         } catch { /* already over, or unreachable: the sandbox's deadline still ends it */ }
       };
       let st;
@@ -191,27 +244,35 @@ export function createProvider(env = process.env, deps = {}) {
         // The sandbox runs as root, where Claude Code refuses --dangerously-skip-permissions without IS_SANDBOX.
         const command = `export IS_SANDBOX=1; set -a; [ ! -f ${ENVFILE} ] || . ${ENVFILE}; set +a; exec bash -c ${q(cmd)}`;
         try {
-          await box('/process', { ...post({ command, name, workingDir: cwd || HOME, keepAlive: true, timeout: secs, waitForCompletion: false }), signal });
+          await box('/process', { ...post({ command, name, workingDir: cwd || HOME, keepAlive: true, timeout: secs, waitForCompletion: false }), signal: halt.signal });
         } catch (e) {
-          if (e.code !== 'transient') throw e;
+          refused = Boolean(e.unsent) || (e.name !== 'AbortError' && e.code !== 'transient' && !e.maybeRan);
+          if (refused || e.name === 'AbortError') throw e;
           // It may be running. Look it up by name; it is never sent twice.
-          await status().catch((x) => {
-            throw x.code === 'not_found' ? fail('transient', `${e.message}; the command was not found on the sandbox and was not sent again`) : x;
+          await settle(status, 'process_not_found').catch((x) => {
+            throw x.code === 'process_not_found' ? fail('transient', `${e.message}; the command was not found on the sandbox and was not sent again`) : x;
           });
         }
+        started = true;
         for (let wait = 100; ; wait = Math.min(wait * 2, 2000)) {
           st = await status();
           await pull('stdout'); // read after the status, so a finished command's output is complete
           await pull('stderr');
-          if (now() >= deadline) throw fail('timeout', `timed out after ${secs} s`);
           if (st.status !== 'running') break;
+          if (now() >= deadline) throw timedOut();
           await sleep(Math.min(wait, deadline - now()));
           if (signal?.aborted) throw aborted();
         }
+        if (st.status === 'killed' && now() >= deadline) throw timedOut(); // Blaxel applied the same limit first
       } catch (e) {
         await kill();
-        if (e.name === 'AbortError' || signal?.aborted) throw aborted();
-        throw Object.assign(e, { stdout: scrub(out.stdout), stderr: scrub(out.stderr) });
+        if (signal?.aborted) throw aborted();
+        const err = halt.signal.aborted ? timedOut()
+          : e.code === 'process_not_found' ? fail('transient', 'Blaxel no longer knows this command, so its result is unknown; it was not sent again') : e;
+        throw Object.assign(err, { stdout: scrub(out.stdout), stderr: scrub(out.stderr) });
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', stop);
       }
       add('stdout', decoder.stdout.decode());
       add('stderr', decoder.stderr.decode());
@@ -297,7 +358,7 @@ export function createProvider(env = process.env, deps = {}) {
       const recover = async (cause) => {
         let found;
         try {
-          found = await again(() => record(boxName));
+          found = await settle(() => again(() => record(boxName)), 'not_found');
         } catch (e) {
           throw e.code === 'not_found' ? fail('transient', cause.message) : unconfirmed(boxName);
         }
@@ -317,7 +378,7 @@ export function createProvider(env = process.env, deps = {}) {
           if (landed) await discard();
           throw e;
         }
-        if (!['transient', 'conflict'].includes(e.code)) throw e;
+        if (!['transient', 'conflict'].includes(e.code) && !e.maybeRan) throw e;
         rec = await recover(e);
       }
       if (rec?.metadata?.name !== boxName) rec = await recover(fail('transient', 'the Blaxel create answer carried no sandbox'));
@@ -331,6 +392,7 @@ export function createProvider(env = process.env, deps = {}) {
         }
         if (rec.status !== 'DEPLOYED') throw fail('provision_failed', `the Blaxel sandbox failed while starting (${scrub(rec.errors?.at(-1)?.message ?? rec.status)}).\nNext step: cloudycloud providers test blaxel`);
         const sb = sandbox(rec);
+        await sb.files.read(HOME); // a repeatable read first: the gateway can refuse connections while the sandbox starts
         await sb.commands.run(PROVISION, { timeoutMs: 600_000, signal });
         // The file is private before any value is written to it, and that is checked afterwards.
         await sb.commands.run(`install -m 600 /dev/null ${ENVFILE}`, { timeoutMs: 30_000, signal });
@@ -342,7 +404,8 @@ export function createProvider(env = process.env, deps = {}) {
         return sb;
       } catch (e) {
         await discard();
-        throw e;
+        // cleaned: no machine is left, so the core neither searches for one nor treats this as a start limit to wait out.
+        throw Object.assign(signal?.aborted ? aborted() : e, { cleaned: true });
       }
     },
 
@@ -354,7 +417,7 @@ export function createProvider(env = process.env, deps = {}) {
       const rec = await owned(id);
       if (rec.status === 'DEPLOYED') return sandbox(rec); // asleep or awake: the next request wakes it
       if (WAITING.has(rec.status)) throw fail('transient', `the Blaxel sandbox ${id} is still starting (${rec.status})`);
-      throw fail('not_found', `the Blaxel sandbox ${id} is ${rec.status}`, { exists: true });
+      throw fail('not_found', `the Blaxel sandbox ${id} is ${rec.status}`, { exists: rec.status !== 'TERMINATED' });
     },
 
     async list(labels = {}) {
@@ -398,9 +461,9 @@ export function createProvider(env = process.env, deps = {}) {
           // The answer may be lost after the delete happened: look before asking again.
           rec = await record(id).catch((x) => (x.code === 'not_found' ? { status: 'TERMINATED' } : undefined));
           if (GONE.has(rec?.status)) return;
-          if (attempt >= 1) throw e;
+          if (attempt >= 4) throw e;
           log?.(`delete ${id} failed (${e.message}); retrying`);
-          await sleep((e.retryAfterSeconds ?? 1) * 1000);
+          await sleep(Math.min(e.retryAfterSeconds ?? 2 ** attempt, 60) * 1000);
         }
       }
     },

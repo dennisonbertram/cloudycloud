@@ -54,6 +54,7 @@ function fakeBlaxel() {
         f.files.set(path, Buffer.from(await init.body.get('file').arrayBuffer()));
         return answer(200, { message: 'ok', path });
       }
+      if (path === '/blaxel') return answer(200, { files: [], name: 'blaxel', path, subdirectories: [] });
       return f.files.has(path) ? answer(200, f.files.get(path)) : answer(404, { error: 'file or directory not found', code: 'FILE_NOT_FOUND' });
     }
     const [, , name, sub, leaf] = u.pathname.split('/');
@@ -62,7 +63,7 @@ function fakeBlaxel() {
       return answer(200, { name: body.name, status: 'running' });
     }
     const p = f.procs.get(name);
-    if (!p) return answer(404, { error: { code: 'PROCESS_NOT_FOUND', message: 'no such process' } });
+    if (!p) return answer(404, { error: 'no such process', code: 'PROCESS_NOT_FOUND' });
     if (sub === 'kill') {
       p.killed = true;
       return answer(200, { message: 'killed' });
@@ -71,7 +72,7 @@ function fakeBlaxel() {
       const all = Buffer.from(u.searchParams.get('stream') === 'stderr' ? p.err : p.out);
       const at = Number(u.searchParams.get('offset'));
       if (at > all.length) return answer(416, { error: 'past the end' });
-      return answer(200, new Uint8Array(all.subarray(at, at + (p.chunk ?? all.length))), { 'x-log-offset': String(at), 'x-log-size': String(all.length) });
+      return answer(200, new Uint8Array(all.subarray(at, at + Math.min(p.chunk ?? Infinity, Number(u.searchParams.get('limit')) || Infinity))), { 'x-log-offset': String(at), 'x-log-size': String(all.length) });
     }
     const running = !p.killed && p.polls-- > 0;
     return answer(200, { name, status: running ? 'running' : p.killed ? 'killed' : p.code ? 'failed' : 'completed', exitCode: running ? 0 : p.code });
@@ -79,11 +80,11 @@ function fakeBlaxel() {
   return f;
 }
 
-function setup({ withKey = true, env: extra = {}, consent = true, fake = fakeBlaxel() } = {}) {
+function setup({ withKey = true, deps = {}, env: extra = {}, consent = true, fake = fakeBlaxel() } = {}) {
   const env = { CLOUDY_CLOUD_CONFIG: join(mkdtempSync(join(tmpdir(), 'bl-')), 'env'), CLOUDY_CLOUD_INSTALL_ID: INSTALL, GH_TOKEN: GH, ...(withKey && { BLAXEL_API_KEY: KEY }), ...extra };
   const baseEnv = consent ? { [CONSENT]: 'yes' } : {};
   let clock = Date.parse('2026-12-27T12:00:00Z');
-  const p = createProvider(env, { fetchFn: fake.fetch, baseEnv, now: () => clock, sleep: async (ms) => { clock += ms; } });
+  const p = createProvider(env, { fetchFn: fake.fetch, baseEnv, now: () => clock, sleep: async (ms) => { clock += ms; }, ...deps });
   const create = (o = {}) => p.create({ labels: { purpose: 'cloudy-cloud', owner: 'o1' }, ttlSeconds: 3600, ...o });
   return { p, fake, env, baseEnv, create };
 }
@@ -348,4 +349,135 @@ test('a delete whose answer is lost is checked, and a failing one is reported', 
   const other = await create();
   fake.hook = (method) => method === 'DELETE' && apiError(500, 'INTERNAL_ERROR');
   await assert.rejects(p.delete(other.id), (e) => e.code === 'transient');
+});
+
+const TAKEN = { purpose: 'cloudy-cloud', install: INSTALL };
+
+test('only a Blaxel code that says "not found" counts as gone; status 404 is never passed on otherwise', async () => {
+  for (const [code, body] of [
+    ['transient', { error: { code: 'WORKLOAD_UNAVAILABLE', message: 'x' } }],
+    ['forbidden', { error: { code: 'WORKSPACE_NOT_FOUND', message: 'x' } }],
+    ['invalid_request', { error_code: 'ROUTE_NOT_FOUND', message: 'x' }],
+    ['transient', '<html>404</html>'],
+  ]) {
+    const { p, fake } = setup();
+    fake.add('cc-a', TAKEN);
+    fake.hook = () => answer(404, body);
+    for (const act of [() => p.delete('cc-a'), () => p.connect('cc-a')]) await assert.rejects(act(), (e) => e.code === code && e.status !== 404, JSON.stringify(body));
+  }
+  const { p, fake } = setup();
+  fake.hook = () => answer(200, '<html>login</html>');
+  await assert.rejects(p.connect('cc-a'), (e) => e.code === 'transient');
+});
+
+test('a command the sandbox forgot, or a failed sandbox, is not reported as a missing machine', async () => {
+  const { fake, create } = setup();
+  const s = await create();
+  fake.exec = () => ({ polls: 5 });
+  fake.hook = (method, u) => { if (method === 'GET' && u.pathname.includes('/logs/raw')) fake.procs.clear(); };
+  await assert.rejects(s.commands.run('x'), (e) => e.code === 'transient' && e.status !== 404 && e.message.includes('not sent again'));
+  fake.hook = () => answer(503, { error: { code: 'WORKLOAD_FAILED', message: 'x' } });
+  await assert.rejects(s.commands.run('x'), (e) => e.code === 'provision_failed');
+});
+
+test('a terminated sandbox is gone; a failed one still exists', async () => {
+  for (const [status, exists] of [['TERMINATED', false], ['FAILED', true]]) {
+    const { p, fake } = setup();
+    fake.add('cc-a', TAKEN, { status });
+    await assert.rejects(p.connect('cc-a'), (e) => e.code === 'not_found' && e.exists === exists);
+  }
+});
+
+test('a request that hangs ends: a read is repeated, a create is looked up, a command stops at its limit', async () => {
+  const hang = (init) => new Promise((_, no) => init.signal?.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+  const { p, fake, create } = setup({ deps: { requestMs: 20 } });
+  let first = true;
+  fake.hook = (method, u, body, init) => {
+    if (method === 'POST' && u.host === 'api.blaxel.ai') { fake.add(body.metadata.name, body.metadata.labels); return hang(init); }
+    if (method === 'GET' && u.pathname.endsWith('/sandboxes') && first) { first = false; return hang(init); }
+  };
+  const s = await create();
+  assert.equal(fake.sent('POST', 'api.blaxel.ai').length, 1);
+  assert.equal((await p.list()).length, 1);
+  fake.exec = () => ({ polls: 1e9 });
+  fake.hook = (method, u, body, init) => (method === 'GET' && u.pathname.startsWith('/process/') ? hang(init) : undefined);
+  await assert.rejects(s.commands.run('x', { timeoutMs: 1000 }), (e) => ['timeout', 'transient'].includes(e.code));
+  assert.ok([...fake.procs.values()].at(-1).killed);
+});
+
+test('a create or a command that appears after its answer was lost is still found', async () => {
+  const { fake, create } = setup();
+  let late, looks = 0;
+  fake.hook = (method, u, body) => {
+    if (u.host !== 'api.blaxel.ai') return;
+    if (method === 'POST') { late = body.metadata; offline(); }
+    if (method === 'GET' && ++looks === 3) fake.add(late.name, late.labels);
+  };
+  const s = await create();
+  assert.equal(fake.sent('POST', 'api.blaxel.ai').length, 1);
+  let started, asks = 0;
+  fake.hook = (method, u, body) => {
+    if (method === 'POST') { started = body.name; offline(); }
+    if (method === 'GET' && u.pathname.startsWith('/process/') && ++asks === 3) fake.procs.set(started, { out: 'hi', err: '', code: 0, polls: 0 });
+  };
+  assert.equal((await s.commands.run('x')).stdout, 'hi');
+});
+
+test('an abort during a lost create deletes a sandbox that appears late', async () => {
+  const { fake, create } = setup();
+  const stop = new AbortController();
+  let late, looks = 0;
+  fake.hook = (method, u, body) => {
+    if (method === 'POST') { late = body.metadata; stop.abort(); offline(); }
+    if (method === 'GET' && ++looks === 2) fake.add(late.name, late.labels);
+  };
+  await assert.rejects(create({ signal: stop.signal }), (e) => e.name === 'AbortError');
+  assert.equal(looks > 2, true);
+  assert.equal(fake.boxes.size, 0);
+});
+
+test('a setup failure after a confirmed delete is marked cleaned, so a quota answer does not start more sandboxes', async () => {
+  const { fake, create } = setup();
+  fake.hook = (method, u) => (method === 'POST' && u.pathname === '/process' ? answer(400, { error: 'not in plan', code: 'KEEP_ALIVE_UNAVAILABLE' }) : undefined);
+  await assert.rejects(create(), (e) => e.code === 'quota_exceeded' && e.cleaned === true);
+  assert.equal(fake.boxes.size, 0);
+  const big = setup();
+  big.fake.hook = () => apiError(400, 'REQUEST_EXCEEDS_LIMIT');
+  await assert.rejects(big.create(), (e) => e.code === 'size_not_allowed' && e.message.includes('BLAXEL_MEMORY_MB'));
+});
+
+test('a command that finished by the time limit keeps its result, and a kill by Blaxel at the limit is a timeout', async () => {
+  const { fake, create } = setup();
+  const s = await create();
+  // The clock moves only while the adapter sleeps: 100 + 200 + 400 + 300 ms reach the limit, then the status says completed.
+  fake.exec = () => ({ out: 'done', polls: 4 });
+  assert.equal((await s.commands.run('x', { timeoutMs: 1000 })).stdout, 'done');
+  fake.exec = () => ({ polls: 1e9 });
+  fake.hook = (method, u) => { const p = [...fake.procs.values()].at(-1); if (method === 'GET' && /^\/process\/[^/]+$/.test(u.pathname) && p.polls < 1e9 - 3) p.killed = true; };
+  await assert.rejects(s.commands.run('x', { timeoutMs: 1000 }), (e) => e.code === 'timeout');
+});
+
+test('a finished command is read to the end in pieces, a gap is named, and an answer without a status is not an exit', async () => {
+  const { fake, create } = setup();
+  const s = await create();
+  fake.exec = () => ({ out: 'abcdefghij', polls: 0, chunk: 3 });
+  assert.equal((await s.commands.run('x')).stdout, 'abcdefghij');
+  assert.ok(Number(new URL(fake.sent('GET', '/logs/raw').at(-1).url).searchParams.get('limit')) > 0);
+  let bad = true;
+  fake.hook = (method, u) => {
+    if (method === 'GET' && /^\/process\/[^/]+$/.test(u.pathname) && bad) { bad = false; return answer(200, '<html></html>'); }
+    if (u.searchParams.get('stream') === 'stdout') return answer(200, 'tail', { 'x-log-offset': '100', 'x-log-size': '104', 'x-log-truncated': 'true' });
+  };
+  const r = await s.commands.run('x');
+  assert.equal(r.stdout, 'tail');
+  assert.match(r.stderr, /100 bytes of stdout/);
+});
+
+test('a delete that Blaxel refuses while the sandbox is busy is repeated', async () => {
+  const { p, fake } = setup();
+  fake.add('cc-a', TAKEN);
+  let n = 0;
+  fake.hook = (method) => (method === 'DELETE' && ++n < 4 ? apiError(n === 1 ? 423 : 409, n === 1 ? 'RESOURCE_LOCKED' : 'RESOURCE_BUSY') : undefined);
+  await p.delete('cc-a');
+  assert.equal(fake.boxes.size, 0);
 });
