@@ -284,7 +284,8 @@ export function createProvider(env = process.env, deps = {}) {
   // Fetch and ownership check in one. `foreign` tells delete "exists but not ours" from "gone".
   const owned = async (id) => {
     const { client } = await modal();
-    const sb = await call(() => client.sandboxes.fromId(String(id)));
+    // After a lost create only the sandbox name is known (ids are "sb-...", names are ours, "cc-...").
+    const sb = await call(() => (String(id).startsWith('cc-') ? client.sandboxes.fromName(APP, String(id)) : client.sandboxes.fromId(String(id))));
     const tags = await call(() => sb.getTags());
     if (!ours(tags, sb.sandboxId)) throw fail('not_found', `No cloudy-cloud Modal sandbox ${id} owned by this installation.\nNext step: cloudycloud ls`, { foreign: true });
     return { sb, tags };
@@ -463,7 +464,7 @@ export function createProvider(env = process.env, deps = {}) {
         // The SDK repeats a lost create by itself, so even a refusal can follow a try that did start the sandbox.
         sb = await lookup(e.refused ? 1 : 2);
         if (!sb && e.refused && !signal?.aborted) throw e;
-        if (!sb) throw signal?.aborted ? aborted() : fail('transient', `${e.message}\nModal may have started the sandbox ${sandboxName}; Cloudy Cloud did not send a second create.`);
+        if (!sb) throw signal?.aborted ? aborted() : fail('transient', `${e.message}\nModal may have started the sandbox ${sandboxName}; Cloudy Cloud did not send a second create.\nNext step: cloudycloud machines stop modal:${sandboxName}`, { provider: 'modal', machineId: sandboxName });
       }
       const id = sb.sandboxId;
       createdIds.add(id);

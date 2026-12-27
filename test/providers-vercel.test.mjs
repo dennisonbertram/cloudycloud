@@ -482,3 +482,44 @@ test('vercel: a time limit ends the wait even when Vercel never reports the end'
   const s = await create(mk(fake, {}, { now: () => t }));
   await assert.rejects(s.commands.run('make', { timeoutMs: 30_000 }), (e) => e.code === 'timeout' && e.stdout === 'ok\n');
 });
+
+test('vercel: a sandbox of our generated name with other tags is not ours, and cleanup leaves it', async () => {
+  const abort = new AbortController();
+  const fake = fakeVercel((c, f) => {
+    if (c.method !== 'POST') return undefined;
+    f.add(c.body.name, { cc: 'ffffffffffffffff', l0: 'purpose=cloudy-cloud' });
+    abort.abort();
+    throw new TypeError('fetch failed');
+  });
+  await assert.rejects(create(mk(fake), { signal: abort.signal }));
+  assert.equal(fake.seen('DELETE', '').length, 0);
+  assert.equal(fake.boxes.size, 1);
+});
+
+test('vercel: a changed project setting never turns a 404 into a confirmed delete of a sandbox made elsewhere', async () => {
+  const projects = new Map();
+  const fake = fakeVercel((c) => {
+    if (c.method === 'POST' && c.path === '/v3/sandboxes') projects.set(c.body.name, c.body.projectId);
+    const name = c.path.match(/^\/v2\/sandboxes\/([^/]+)$/)?.[1];
+    if (name && projects.get(name) !== c.url.searchParams.get('projectId')) return apiError(404);
+    return undefined;
+  });
+  const env = { VERCEL_SANDBOX_API_KEY: KEY, VERCEL_SANDBOX_PROJECT_ID: 'prj_1', GH_TOKEN: GH, CLOUDY_CLOUD_CONFIG: cfg() };
+  const p = createProvider(env, { fetchFn: fake.fetchFn, sleep: async () => {} });
+  const s = await create(p);
+  env.VERCEL_SANDBOX_PROJECT_ID = 'prj_2';
+  // A process that never saw it cannot say it is gone.
+  await assert.rejects(createProvider(env, { fetchFn: fake.fetchFn }).delete(s.id), (e) => e.code === 'cleanup_unconfirmed' && /Next step:/.test(e.message));
+  assert.equal(fake.boxes.size, 1);
+  await p.delete(s.id); // the one that made it still asks the old project
+  assert.equal(fake.boxes.size, 0);
+  await p.delete(s.id);
+});
+
+test('vercel: a lost create that cannot be looked up names the sandbox, so it can be deleted', async () => {
+  const fake = fakeVercel((c) => {
+    if (c.method === 'POST') { c.pass(); throw new TypeError('fetch failed'); }
+    return c.method === 'GET' ? apiError(500) : undefined;
+  });
+  await assert.rejects(create(mk(fake)), (e) => e.machineId === [...fake.boxes.keys()][0] && e.message.includes(e.machineId) && classifyCreateFailure(e) === 'reconcile');
+});

@@ -481,3 +481,39 @@ test('a delete that Blaxel refuses while the sandbox is busy is repeated', async
   await p.delete('cc-a');
   assert.equal(fake.boxes.size, 0);
 });
+
+test('a repeated delete checks the labels again', async () => {
+  const { p, fake } = setup();
+  fake.add('cc-a', TAKEN);
+  fake.hook = (method) => {
+    if (method !== 'DELETE') return;
+    fake.add('cc-a', { purpose: 'cloudy-cloud', install: 'ffffffffffffffff' }); // the name now belongs to somebody else
+    offline();
+  };
+  await assert.rejects(p.delete('cc-a'), (e) => e.code === 'not_found');
+  assert.equal(fake.sent('DELETE', 'cc-a').length, 1);
+});
+
+test('delete resolves only once the sandbox is gone, and one being deleted stays listed', async () => {
+  const { p, fake } = setup();
+  fake.add('cc-a', TAKEN);
+  fake.hook = (method) => {
+    if (method !== 'DELETE') return;
+    fake.boxes.get('cc-a').status = 'DELETING';
+    return answer(200, fake.boxes.get('cc-a'));
+  };
+  await assert.rejects(p.delete('cc-a'), (e) => e.code === 'transient' && /may still bill/.test(e.message));
+  assert.deepEqual((await p.list()).map((r) => r.id), ['cc-a']);
+  await assert.rejects(p.delete('cc-a'), /may still bill/);
+  assert.equal(fake.sent('DELETE', 'cc-a').length, 1);
+  let looks = 0;
+  fake.hook = (method) => { if (method === 'GET' && ++looks === 3) fake.boxes.delete('cc-a'); };
+  await p.delete('cc-a');
+  assert.equal(looks, 3);
+});
+
+test('a lost create that is never found names the sandbox', async () => {
+  const { fake, create } = setup();
+  fake.hook = (method) => { if (method === 'POST') offline(); };
+  await assert.rejects(create(), (e) => e.code === 'transient' && /^cc-/.test(e.machineId) && e.message.includes(e.machineId));
+});

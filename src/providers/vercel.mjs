@@ -4,7 +4,7 @@
 //
 // What the adapter guarantees:
 // - The sandbox name is the id and is chosen before the create, so a lost create answer is found with one get.
-// - Ownership: tag cc = this installation's id plus purpose=cloudy-cloud (or a name this process created).
+// - Ownership: tag cc = this installation's id plus purpose=cloudy-cloud, always read back from Vercel.
 //   Nothing else is listed, connected, published or deleted.
 // - Deadline: the create sets Vercel's own timeout and persistent: false, so Vercel ends the machine and keeps no disk.
 // - Keys never go on the machine. It holds placeholders; Vercel's firewall sets the real header on HTTPS requests
@@ -81,7 +81,7 @@ export function createProvider(env = process.env, deps = {}) {
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const limiter = deps.limiter ?? createLimiter(8);
   const quietMs = deps.quietMs ?? 15_000; // how long a log may stay silent after its command ended
-  const createdIds = new Set();
+  const homes = new Map(); // sandbox name -> the project this process created or saw it in
   const sensitive = new Set(Object.entries(env).filter(([k, v]) => SECRETISH.test(k) && v).map(([, v]) => v));
   const scrub = (s) => [...sensitive].reduce((t, v) => (typeof v === 'string' && v.length >= 8 ? t.split(v).join('<redacted>') : t), String(s))
     .replace(/vcp_[A-Za-z0-9]+/g, '<redacted>');
@@ -105,7 +105,8 @@ export function createProvider(env = process.env, deps = {}) {
     if (!env[PROJECT]) throw fail('no_key', `No Vercel project is saved (${PROJECT}).\nNext step: run cloudycloud providers add vercel`, { local: true });
     return env[PROJECT];
   };
-  const ours = (tags, id) => createdIds.has(id) || (tags?.cc === installId(env) && unpack(tags).purpose === 'cloudy-cloud');
+  const homeOf = (id) => homes.get(id) ?? project();
+  const ours = (tags) => tags?.cc === installId(env) && unpack(tags).purpose === 'cloudy-cloud';
 
   const httpError = (status, body, retryAfter) => {
     const e = body?.error ?? {};
@@ -169,23 +170,25 @@ export function createProvider(env = process.env, deps = {}) {
     return `/v2/sandboxes/${id}`;
   };
   // One page of the project's sandboxes. A 404 here is about the project or team, never about a sandbox.
-  const listPage = async (query, signal) => {
-    const data = await call('GET', '/v2/sandboxes', { query: { project: project(), tags: `cc:${installId(env)}`, ...query }, signal }).catch((e) => {
+  const listPage = async (query, signal, projectId = project()) => {
+    const data = await call('GET', '/v2/sandboxes', { query: { project: projectId, tags: `cc:${installId(env)}`, ...query }, signal }).catch((e) => {
       if (e.status !== 404) throw e;
-      throw fail('no_key', `Vercel finds no project ${env[PROJECT]} for this token (HTTP 404). Check ${PROJECT}; for a team or account token, also set ${TEAM}.\nNext step: cloudycloud providers add vercel`);
+      throw fail('no_key', `Vercel finds no project ${projectId} for this token (HTTP 404). Check ${PROJECT}; for a team or account token, also set ${TEAM}.\nNext step: cloudycloud providers add vercel`);
     });
     if (!Array.isArray(data?.sandboxes)) throw fail('transient', 'Vercel\'s list answer had no sandboxes.\nNext step: cloudycloud ls');
     return data;
   };
   // Ownership gate for every destructive or privileged call. `foreign` tells delete it exists but is not ours.
   const owned = async (id, signal) => {
-    const got = await call('GET', named(id), { query: { projectId: project() }, signal }).catch(async (e) => {
+    const projectId = homeOf(id);
+    const got = await call('GET', named(id), { query: { projectId }, signal }).catch(async (e) => {
       // A wrong project or team also answers 404. The sandbox is gone only if the project itself can be read.
-      if (e.status === 404) await listPage({ limit: '1' }, signal);
+      if (e.status === 404) await listPage({ limit: '1' }, signal, projectId);
       throw e;
     });
     if (!got?.sandbox) throw fail('transient', 'Vercel\'s answer had no sandbox.\nNext step: run the command again.');
-    if (!ours(got.sandbox.tags, id)) throw fail('not_found', `No cloudy-cloud Vercel sandbox ${id} owned by this installation.\nNext step: cloudycloud ls`, { foreign: true });
+    if (!ours(got.sandbox.tags)) throw fail('not_found', `No cloudy-cloud Vercel sandbox ${id} owned by this installation.\nNext step: cloudycloud ls`, { foreign: true });
+    homes.set(id, projectId);
     return got;
   };
 
@@ -420,7 +423,7 @@ export function createProvider(env = process.env, deps = {}) {
       signal?.throwIfAborted?.();
 
       const id = `cc-${installId(env).slice(0, 8)}-${randomBytes(8).toString('hex')}`;
-      createdIds.add(id);
+      homes.set(id, projectId);
       const post = (seconds) => call('POST', '/v3/sandboxes', {
         json: { projectId, name: id, image: IMAGE, timeout: seconds * 1000, persistent: false, ports: [], env: vars, tags, ...(policy && { networkPolicy: policy }) },
         signal, detach: true, timeoutMs: SLOW_MS,
@@ -454,7 +457,8 @@ export function createProvider(env = process.env, deps = {}) {
           got = await owned(id).catch(() => undefined);
         }
         if (signal?.aborted) { await remove(); throw aborted(); }
-        if (!got?.session?.id) throw e;
+        // The name goes with the error, so the caller can delete what may be running.
+        if (!got?.session?.id) throw Object.assign(e, { provider: 'vercel', machineId: id, message: `${e.message.split('\nNext step:')[0]}\nVercel may have started the sandbox ${id}.\nNext step: cloudycloud machines stop vercel:${id}` });
       }
       try {
         return await ready(id, got.session, signal);
@@ -474,14 +478,17 @@ export function createProvider(env = process.env, deps = {}) {
 
     async list(labels = {}) {
       const query = { limit: '50' };
+      const projectId = project();
       const rows = [], seen = new Set();
       for (;;) {
-        const data = await listPage(query);
+        const data = await listPage(query, undefined, projectId);
         const page = data.sandboxes;
         for (const s of page) {
           // The server filter is a hint: ownership and every label asked for are checked here.
           const l = unpack(s.tags);
-          if (s.status === 'stopped' || !ours(s.tags, s.name) || !Object.entries(labels).every(([k, v]) => l[k] === v)) continue;
+          if (!ours(s.tags)) continue;
+          homes.set(s.name, projectId);
+          if (s.status === 'stopped' || !Object.entries(labels).every(([k, v]) => l[k] === v)) continue;
           const status = { pending: 'starting', running: 'running', failed: 'failed', aborted: 'failed' }[s.status] ?? 'stopped';
           rows.push({
             id: s.name, name: l.name ?? s.name, labels: l, state: s.status, status, startedAt: s.createdAt ?? 0,
@@ -501,11 +508,16 @@ export function createProvider(env = process.env, deps = {}) {
       for (let attempt = 0; ; attempt++) {
         try {
           await owned(id); // again on every attempt: a delete whose answer was lost shows up as gone
-          await call('DELETE', named(id), { query: { projectId: project() }, timeoutMs: SLOW_MS });
+          await call('DELETE', named(id), { query: { projectId: homeOf(id) }, timeoutMs: SLOW_MS });
           return;
         } catch (e) {
           if (e.foreign) throw e;
-          if (e.status === 404) return;
+          if (e.status === 404) {
+            // A name this installation cannot have made, or a project this process knows: it is gone.
+            if (homes.has(id) || !String(id).startsWith(`cc-${installId(env).slice(0, 8)}-`)) return;
+            // Never seen here: the project setting may have changed since it was created.
+            throw fail('cleanup_unconfirmed', `Vercel project ${env[PROJECT]} has no sandbox ${id}, but Cloudy Cloud cannot tell which project it was created in. If ${PROJECT} was changed, it may still bill in the old project; if not, it is already gone.\nNext step: check the sandboxes at https://vercel.com/dashboard, or set ${PROJECT} to the old project and run cloudycloud machines stop vercel:${id}`);
+          }
           // 410 and 422 (stopping, snapshotting) say that it is ending, not that it is deleted.
           const err = e.code === 'not_found' ? fail('transient', `Vercel has not confirmed that ${id} is deleted. ${e.message}`) : e;
           if (attempt >= retries || !['transient', 'rate_limited'].includes(err.code)) throw err;
@@ -566,7 +578,7 @@ export function createProvider(env = process.env, deps = {}) {
       if (!ports) return routes;
       if (ports.length > 15) throw new Error('Vercel allows 15 shared ports per sandbox.\nNext step: cloudycloud open AGENT --port PORT --unshare');
       if (n === 2) throw fail('transient', `Vercel did not change the shared ports of ${id}.\nNext step: run the command again.`);
-      await call('PATCH', named(id), { query: { projectId: project() }, json: { ports } }).catch((e) => { if (e.code !== 'transient') throw e; });
+      await call('PATCH', named(id), { query: { projectId: homeOf(id) }, json: { ports } }).catch((e) => { if (e.code !== 'transient') throw e; });
     }
   }
 
