@@ -47,7 +47,7 @@ second 0 of the film is 7 there and in `sound.py`. To change the words or the ru
 pictures, `playwright-core`, the cut-out desk pictures and the sky clips as numbered frames (the owner has these, they
 are too large for git):
 
-1. `./sheet.sh wide .5 2,11,18,29,40,47 3x2` makes a sheet of stills. Look at it before you render.
+1. `./sheet.sh wide .5 0,4,11,21,27,38 3x2` makes a sheet of stills. Look at it before you render.
 2. `node shoot.mjs film wide 1 60 3 wide-silent.mp4` renders the picture. Use `phone` for the tall one.
 3. `python3 sound.py music.mp3 mix.wav`, then `./mux.sh wide mix.wav` adds the sound.
 
