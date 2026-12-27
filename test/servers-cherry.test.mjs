@@ -111,6 +111,14 @@ test('cherry: types are dedicated x86_64 plans with an hourly price and stock, r
   assert.ok(fake.sent.every((r) => r.authorization === undefined));
 });
 
+test('cherry: a server that is still listed is not "gone"', async () => {
+  const { driver, fake } = setup();
+  const { id } = await order(driver);
+  fake.fail('get', { status: 404, body: { message: 'Not found' } });
+  assert.equal((await thrown(driver.get(id))).code, 'transient');
+  await thrown(driver.release(id));
+});
+
 test('cherry: a price that is zero or not in EUR is unknown', async () => {
   const { driver, fake } = setup();
   fake.plans.splice(0, fake.plans.length, plan('free', { price: 0 }), plan('usd', { currency: 'USD' }));

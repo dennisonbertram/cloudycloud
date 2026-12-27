@@ -107,6 +107,7 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep 
   const codeOf = (status, body) => {
     const reasons = [...(body?.error?.errors ?? []), ...(body?.error?.details ?? [])].map((x) => x?.reason);
     const text = String(body?.error?.message ?? '');
+    if (status === 404 && !body?.error) return 'transient';
     if (reasons.includes('rateLimitExceeded') || reasons.includes('RATE_LIMIT_EXCEEDED')) return 'rate_limited';
     if (reasons.includes('quotaExceeded') || /^Quota '.+' exceeded/.test(text)) return 'quota_exceeded';
     if (reasons.includes('BILLING_DISABLED') || reasons.includes('billingNotEnabled') || /requires billing|billing (account )?(is |has )?(not |been )?(enabled|disabled)/i.test(text)) return 'payment_required';
@@ -140,7 +141,13 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep 
       throw e;
     }
   }
-  const maybe = (path) => api('GET', path).catch((e) => { if (e.code === 'not_found') return undefined; throw e; });
+  // undefined only when Google says that it does not exist.
+  async function maybe(path) {
+    let r;
+    try { r = await api('GET', path); } catch (e) { if (e.code === 'not_found') return undefined; throw e; }
+    if (!r) throw fail('transient', 'Google Cloud sent an empty answer. Next step: run the command again.');
+    return r;
+  }
   const remove = (path) => api('DELETE', path).catch((e) => { if (e.code !== 'not_found') throw e; });
 
   async function pages(path, query, each) {
@@ -154,34 +161,37 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep 
     } while (pageToken);
   }
 
-  const idOf = (zone, name) => `${zone}/${name}`;
+  // Google's own number of the server tells it from a later one with the same name.
+  const idOf = (zone, name, uid = '') => `${zone}/${name}/${uid}`;
   function parseId(id) {
-    const [zone, marker, more] = String(id).split('/');
-    if (!ZONE.test(zone) || !MARKER.test(marker) || more !== undefined) throw fail('bad_request', `Not a Google Cloud server id: ${id}.`);
-    return { zone, marker, server: `/zones/${zone}/instances/${marker}` };
+    const [zone, marker, uid = '', more] = String(id).split('/');
+    if (!ZONE.test(zone) || !MARKER.test(marker) || !/^\d*$/.test(uid) || more !== undefined) throw fail('bad_request', `Not a Google Cloud server id: ${id}.`);
+    return { zone, marker, uid, server: `/zones/${zone}/instances/${marker}` };
   }
 
   // https://docs.cloud.google.com/compute/docs/instances/instance-life-cycle
   const STATES = { RUNNING: 'running', PROVISIONING: 'pending', STAGING: 'pending', PENDING: 'pending', REPAIRING: 'pending', STOPPING: 'releasing' };
   const toServer = (s, zone) => ({
-    id: idOf(zone, s.name), marker: s.labels?.[LABEL], type: String(s.machineType).split('/').pop(), region: zone,
+    id: idOf(zone, s.name, s.id), marker: s.labels?.[LABEL], type: String(s.machineType).split('/').pop(), region: zone,
     address: s.networkInterfaces?.[0]?.accessConfigs?.[0]?.natIP, state: STATES[s.status] ?? 'failed', createdAt: s.creationTimestamp,
   });
 
   // An accepted order whose server does not show yet would look gone, and then appear and bill.
   async function ordering(zone, marker) {
-    let found = false;
+    let found;
     await pages(`/zones/${zone}/operations`, {}, (r) => {
-      found ||= (r.items ?? []).some((o) => o.operationType === 'insert' && o.status !== 'DONE' && o.targetLink?.endsWith(`/zones/${zone}/instances/${marker}`));
+      found ??= (r.items ?? []).find((o) => o.operationType === 'insert' && o.status !== 'DONE' && o.targetLink?.endsWith(`/zones/${zone}/instances/${marker}`));
     });
-    return found;
+    return found && { id: idOf(zone, marker, found.targetId), marker, region: zone, state: 'pending' };
   }
+  const same = (s, uid) => !uid || String(s.id) === uid;
 
   async function get(id) {
-    const { zone, marker, server } = parseId(id);
+    const { zone, marker, uid, server } = parseId(id);
     const s = await maybe(server);
-    if (s) return toServer(s, zone);
-    return await ordering(zone, marker) ? { id, marker, region: zone, state: 'pending' } : undefined;
+    if (s && same(s, uid)) return { ...toServer(s, zone), id };
+    const pending = await ordering(zone, marker);
+    return pending && { ...pending, id };
   }
 
   async function list() {
@@ -322,7 +332,7 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep 
       throw e;
     }
 
-    const id = idOf(zone, marker);
+    const id = idOf(zone, marker, op.targetId);
     let end, server;
     try {
       end = await done(`/zones/${zone}`, op);
@@ -335,8 +345,9 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep 
   }
 
   async function release(id) {
-    const { marker, server } = parseId(id);
-    const s = await maybe(server);
+    const { marker, uid, server } = parseId(id);
+    let s = await maybe(server);
+    if (s && !same(s, uid)) s = undefined; // ours is gone, and this one is not ours
     if (s && s.labels?.[LABEL] !== marker) throw fail('bad_request', `The server ${marker} no longer has the label ${LABEL}=${marker}, so it was not deleted. Next step: delete it at https://console.cloud.google.com/compute/instances`);
     const errors = [];
     // The server costs most, so it goes first. The rule goes even when that fails; the next call repeats both.
@@ -357,7 +368,7 @@ export function createDriver(env = {}, { fetchFn = fetch, now = Date.now, sleep 
     },
     types,
     order,
-    find: async (marker) => (await list()).find((s) => s.marker === marker),
+    find: async (marker, zone) => (await list()).find((s) => s.marker === marker) ?? (ZONE.test(zone) ? ordering(zone, marker) : undefined),
     get,
     list,
     release,

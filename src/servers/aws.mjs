@@ -8,7 +8,7 @@ const CANONICAL = '099720109477'; // Ubuntu's publisher: https://documentation.u
 const IMAGES = 'ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*';
 const TAG = 'cloudycloud-marker';
 const DISK_GB = 100;
-const MONTH_HOURS = 720; // AWS's EBS examples count a month as 30 days: https://aws.amazon.com/ebs/pricing/
+const MONTH_HOURS = 672; // the shortest month, so the disk never costs more than was shown
 const TYPES = ['m8i', 'm8i-flex', 'm7i', 'm7i-flex', 'c8i', 'c8i-flex', 'c7i', 'c7i-flex']
   .flatMap((family) => ['2xlarge', '4xlarge', '8xlarge'].map((size) => `${family}.${size}`));
 const QUOTA = 'L-1216C47A'; // https://docs.aws.amazon.com/ec2/latest/instancetypes/ec2-instance-quotas.html
@@ -103,7 +103,7 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
 
   const api = (service, region, host, options) => client({
     name: 'AWS', base: `https://${host}`, fetchFn, sleep, signal, secrets: () => [key, secretKey, accessKey],
-    codeOf: (status, body) => (/free.?(tier|plan)/i.test(body?.message) ? 'payment_required' : CODES[body?.aws ?? body?.__type?.split('#').pop()]),
+    codeOf: (status, body) => (/free.?(tier|plan)/i.test(body?.message) ? 'payment_required' : CODES[body?.aws ?? body?.__type?.split('#').pop()] ?? (status === 404 ? 'transient' : undefined)),
     ...options,
     headers: ({ method, url, body }) => (settings(), sign({
       method, url, body, accessKey, secretKey, region, service, time: now(),
@@ -121,7 +121,7 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
     try { return await send(); } catch (e) {
       const run = right === 'ec2:RunInstances';
       const next = run && e.ordered === undefined ? 'cloudycloud ls, before you rent again. The server may be billing.' : {
-        no_key: `${ADD} --new-key. Also check the clock of this computer, and that the region ${region} is enabled for the account.`,
+        no_key: `${ADD}. Also check the clock of this computer, and that the region ${region} is enabled for the account.`,
         forbidden: /OptInRequired|PendingVerification|Blocked/.test(e.message)
           ? 'finish the activation of the account at https://console.aws.amazon.com/billing/, or contact AWS Support.'
           : `add ${run ? 'ec2:RunInstances and ec2:CreateTags' : right} to the IAM policy of this key at https://console.aws.amazon.com/iam/`,
@@ -164,6 +164,7 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
 
   // https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_pricing_GetProducts.html
   const pricing = api('pricing', 'us-east-1', 'api.pricing.us-east-1.amazonaws.com', {
+    readOnly: true,
     headers: () => ({ 'content-type': 'application/x-amz-json-1.1', 'x-amz-target': 'AWSPriceListService.GetProducts' }),
   });
   async function products(ServiceCode, wanted) {
@@ -227,7 +228,8 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
   const instancesIn = async (region, params) => (await every(region, 'DescribeInstances', 'reservationSet', params)).flatMap((r) => items(r.instancesSet));
 
   function server(region, i, id) {
-    const marker = MARKER.test(tags(i)[TAG]) ? tags(i)[TAG] : '';
+    // "Launch more like this" copies the tags. The token of the order is only on the server that we ordered.
+    const tag = tags(i)[TAG], marker = MARKER.test(tag) && i.clientToken === tag ? tag : '';
     const s = i.instanceState?.name, address = i.ipAddress || undefined;
     // The public address comes with the launch, so a running instance without one never gets it.
     const state = s === 'shutting-down' ? 'releasing' : s === 'pending' ? 'pending' : s === 'running' && address ? 'running' : 'failed';
@@ -252,9 +254,9 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
     return i && server(at.region, i, id);
   }
 
-  async function list() {
+  async function list(where = regions) {
     settings();
-    const all = await Promise.all(regions.map(async (region) => (await instancesIn(region, { MaxResults: 100, ...filters({ 'tag-key': TAG }) }))
+    const all = await Promise.all(where.map(async (region) => (await instancesIn(region, { MaxResults: 100, ...filters({ 'tag-key': TAG }) }))
       .filter((i) => i.instanceState?.name !== 'terminated').map((i) => server(region, i))));
     return all.flat().filter((s) => s.marker);
   }
@@ -282,6 +284,11 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
   async function prepare(region, marker, sshPublicKey) {
     const [vpc] = await every(region, 'DescribeVpcs', 'vpcSet', filters({ 'is-default': 'true' }));
     if (!vpc?.vpcId) throw fail('bad_request', `The AWS account has no default VPC in ${region}. Next step: create it at https://console.aws.amazon.com/vpcconsole/home?region=${region} with Your VPCs, Actions, Create default VPC`);
+    // The server gets its public address from the subnet that AWS picks among these.
+    const subnets = await every(region, 'DescribeSubnets', 'subnetSet', { MaxResults: 100, ...filters({ 'vpc-id': vpc.vpcId, 'default-for-az': 'true' }) });
+    if (!subnets.length || !subnets.every((s) => s.mapPublicIpOnLaunch === 'true')) {
+      throw fail('bad_request', `A new server in ${region} would get no public address, so nothing was ordered. Next step: at https://console.aws.amazon.com/vpcconsole/home?region=${region}#subnets: turn on "Enable auto-assign public IPv4 address" for each default subnet, with Actions, Edit subnet settings`);
+    }
     const image = (await every(region, 'DescribeImages', 'imagesSet', { 'Owner.1': CANONICAL, ...filters({ name: IMAGES, architecture: 'x86_64', state: 'available' }) }))
       .filter((i) => i.imageOwnerId === CANONICAL && i.imageId && i.rootDeviceName)
       .sort((a, b) => String(b.creationDate).localeCompare(String(a.creationDate)))[0];
@@ -328,10 +335,10 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
       const [i] = items(out.instancesSet);
       // No `ordered` property: the server may exist.
       if (!i?.instanceId) throw fail('transient', 'AWS accepted the order but sent no server id. Next step: cloudycloud ls, before you rent again. The server may be billing.');
-      return { id: idOf(region, i, marker, now()) };
+      return { id: idOf(region, i, marker, Date.parse(i.launchTime) || now()) };
     } catch (e) {
       // AWS starts nothing when it lacks capacity, although it can answer that with a server error.
-      if (e.message.includes('InsufficientInstanceCapacity')) Object.assign(e, { ordered: false, message: e.message.replace(/Next step:.*/, 'Next step: rent another type or region: cloudycloud servers types aws') });
+      if (/^AWS answered HTTP \d+: InsufficientInstanceCapacity:/.test(e.message)) Object.assign(e, { ordered: false, message: e.message.replace(/Next step:.*/, 'Next step: rent another type or region: cloudycloud servers types aws') });
       // Only a certain refusal frees the group and the key.
       if (e.ordered === false) await dropHelpers(region, marker).catch(() => {});
       throw e;
@@ -344,8 +351,8 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
     let failure;
     try {
       const i = await lookUp(at);
-      if (i && tags(i)[TAG] !== marker) {
-        throw fail('bad_request', `AWS instance ${instance} does not carry the tag of this order, so it was not terminated. Next step: check it at https://console.aws.amazon.com/ec2/home?region=${region}`);
+      if (i && server(region, i).marker !== marker) {
+        throw fail('bad_request', `AWS instance ${instance} is not the one of this order, so it was not terminated. Next step: check it at https://console.aws.amazon.com/ec2/home?region=${region}`);
       }
       if (i && i.instanceState.name !== 'shutting-down') await ec2(region, 'POST', 'TerminateInstances', { 'InstanceId.1': instance }).catch(gone);
     } catch (e) {
@@ -359,7 +366,7 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
   async function leftovers({ id, marker }) {
     // An empty filter would report what belongs to others.
     if (!MARKER.test(marker)) throw fail('bad_request', 'This is not a Cloudy Cloud marker.');
-    const { region } = parseId(id), mine = filters({ [`tag:${TAG}`]: marker });
+    const { region } = parseId(id), mine = { MaxResults: 100, ...filters({ [`tag:${TAG}`]: marker }) }; // AWS refuses a large account without MaxResults
     const rows = (kind, list, field) => list.map((x) => ({ kind, id: x[field], price: null }));
     return [
       ...rows('key_pair', await keyPairs(region, marker), 'keyPairId'),
@@ -389,7 +396,8 @@ export function createDriver(env = {}, { fetchFn, sleep = (ms) => new Promise((r
       return (await Promise.all(regions.map(typesIn))).flat();
     },
     order,
-    find: async (marker) => (await list()).find((s) => s.marker === marker),
+    // The region of the order is read too: CLOUDY_CLOUD_AWS_REGIONS may have changed since.
+    find: async (marker, region) => (await list([...new Set([...regions, ...(REGION.test(region) ? [region] : [])])])).find((s) => s.marker === marker),
     get,
     list,
     release,

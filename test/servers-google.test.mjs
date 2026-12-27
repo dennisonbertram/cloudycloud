@@ -81,9 +81,10 @@ function makeFake() {
     if (method === 'POST') {
       orders++;
       inserts.push({ body, requestId: q.get('requestId') });
-      const op = operation({ operationType: 'insert', zone, targetLink: `https://www.googleapis.com/compute/v1/projects/${PROJECT}/zones/${zone}/instances/${body.name}`, ...(opError && { error: { errors: [opError] } }) });
+      const targetId = `77${orders}`;
+      const op = operation({ operationType: 'insert', zone, targetId, targetLink: `https://www.googleapis.com/compute/v1/projects/${PROJECT}/zones/${zone}/instances/${body.name}`, ...(opError && { error: { errors: [opError] } }) });
       if (!opError || instanceAfterError) {
-        add(zone, body.name, body.labels);
+        add(zone, body.name, body.labels, { id: targetId });
         disks.push({ zone, name: body.name, labels: body.disks[0].initializeParams.labels, autoDelete: true });
       }
       return reply(200, op);
@@ -148,7 +149,7 @@ driverSuite('google', createDriver, makeFake);
 const setup = (env, fake = makeFake(), over) => ({ fake, driver: createDriver({ ...fake.env, ...env }, { fetchFn: fake.fetchFn, sleep: async () => {}, now: () => NOW, ...over }) });
 const thrown = async (p) => { try { await p; } catch (e) { return e; } assert.fail('expected an error'); };
 const order = { marker: marker(1), type: 'n2-standard-8', region: ZONE, sshPublicKey: PUB };
-const id = `${ZONE}/${marker(1)}`;
+const id = `${ZONE}/${marker(1)}/771`;
 const inserted = (f) => f.calls.filter((c) => c.startsWith('POST') && c.endsWith('/instances')).length;
 
 test('the token request is signed with the key and goes to the fixed address, once while it is valid', async () => {
@@ -277,6 +278,7 @@ test('a server that does not show yet is pending, not gone', async () => {
   const hanging = setup({}, fake, { fetchFn }).driver;
   assert.deepEqual(await hanging.order(order), { id });
   assert.equal((await driver.get(id)).state, 'pending');
+  assert.equal((await driver.find(marker(1), ZONE)).id, id);
   fake.settle();
   assert.equal(await driver.get(id), undefined);
 });
@@ -343,6 +345,24 @@ test('return leaves other rules, servers and a kept disk alone', async () => {
   assert.deepEqual(fake.rules.map((r) => r.name), ['default-allow-ssh', marker(2)]);
   assert.deepEqual(fake.instances.map((s) => s.name), [`${marker(1)}-copy`]);
   assert.deepEqual(await driver.leftovers({ id, marker: marker(1) }), [{ kind: 'disk', id, price: null }]);
+});
+
+test('a later server with the same name is not ours', async () => {
+  const { driver, fake } = setup();
+  await driver.order(order);
+  fake.instances[0].id = '999';
+  assert.equal(await driver.get(id), undefined);
+  await driver.release(id);
+  assert.equal(fake.instances[0].status, 'PROVISIONING');
+});
+
+test('an empty answer or the page of a gateway is not "gone"', async () => {
+  for (const [text, status] of [['', 200], ['null', 200], ['<html>', 404]]) {
+    const { driver, fake } = setup();
+    await driver.order(order);
+    const odd = setup({}, fake, { fetchFn: async (url, init) => (url.includes('/instances/') ? new Response(text, { status }) : fake.fetchFn(url, init)) }).driver;
+    assert.equal((await thrown(odd.get(id))).code, 'transient', text);
+  }
 });
 
 test('return does not delete a server that lost the label, nor its rule', async () => {

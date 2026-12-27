@@ -179,7 +179,7 @@ export function createServers(env = process.env, deps = {}) {
   async function findOrder(name) {
     const s = need(name), driver = await driverOf(s.provider);
     let error;
-    const found = await until(FIND_MS, 10_000, async () => { try { error = undefined; return await driver.find(s.marker); } catch (e) { if (e.name === 'AbortError') throw e; error = e; return undefined; } });
+    const found = await until(FIND_MS, 10_000, async () => { try { error = undefined; return await driver.find(s.marker, s.region); } catch (e) { if (e.name === 'AbortError') throw e; error = e; return undefined; } });
     if (found) return patch(name, { id: found.id, state: 'setting_up' }, ['ordering', 'order_unknown']);
     throw fail(`We could not tell whether ${s.provider} accepted the order. It may be billing.${error ? `\n${error.message.split('\n')[0]}` : ''}\nThe next step looks for it and never orders a second one. To give it back instead: cloudycloud servers release ${name}`, `cloudycloud servers resume ${name}`);
   }
@@ -285,7 +285,7 @@ export function createServers(env = process.env, deps = {}) {
     if (!s) return false;
     const driver = await driverOf(s.provider);
     if (!s.id) {
-      const found = await driver.find(s.marker);
+      const found = await driver.find(s.marker, s.region);
       if (!found) {
         // A complete list without it, an hour after the order or on the user's word, means that it was never ordered.
         if (gone || d.now() - Date.parse(s.orderedAt) > HOUR) {

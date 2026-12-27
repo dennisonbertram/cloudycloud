@@ -53,7 +53,7 @@ The identity of the server is saved at the first sign-in, and a different comput
 | `gcore` | An API token with the role Engineers. Outgoing traffic is billed per GB on top | 1 minute |
 | `aws` | An access key with the [policy below](#aws), and a quota of at least 8 vCPUs. Outgoing traffic is billed per GB on top | 1 minute |
 | `google` | A service account key file, in a project with billing. Outgoing traffic is billed per GB on top | 1 minute |
-| `latitude` | An API key and a verified account. Outgoing traffic over 20 TB is billed per GB on top | 1 hour |
+| `latitude` | An API key and a verified account. Outgoing traffic over 20 TB per server is billed per GB on top | 1 hour |
 | `cherry` | An API key, a verified identity and credit in the team | 1 hour |
 
 `aws` and `google` rent virtual servers that can run microVMs (nested virtualization). The others rent whole physical servers.
@@ -64,7 +64,7 @@ cloudycloud servers types phoenixnap
 cloudycloud servers rent phoenixnap --type TYPE --hours 4
 ```
 
-- `rent` shows the price and the total, and orders only after you say yes.
+- `rent` shows the price and the total before tax, and orders only after you say yes.
 - The server joins the front of your provider list when it is ready. Agents then start there without another setting.
 - Your computer gives it back at the end of its last paid hour. It needs to be on and online then. `cloudycloud servers extend NAME --hours N` keeps it longer, and `cloudycloud servers release NAME` ends it now.
 - A return counts only when the provider confirms that the server is gone. Until then `cloudycloud servers` keeps listing it.
@@ -82,7 +82,7 @@ This policy lets the key order servers and delete only the ones that Cloudy Clou
   "Statement": [
     {
       "Effect": "Allow",
-      "Action": ["ec2:DescribeInstances", "ec2:DescribeInstanceTypes", "ec2:DescribeImages", "ec2:DescribeVpcs", "ec2:DescribeVolumes", "ec2:DescribeNetworkInterfaces", "ec2:DescribeKeyPairs", "ec2:DescribeSecurityGroups", "ec2:RunInstances", "ec2:CreateSecurityGroup", "ec2:ImportKeyPair", "pricing:GetProducts"],
+      "Action": ["ec2:DescribeInstances", "ec2:DescribeInstanceTypes", "ec2:DescribeImages", "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeVolumes", "ec2:DescribeNetworkInterfaces", "ec2:DescribeKeyPairs", "ec2:DescribeSecurityGroups", "ec2:RunInstances", "ec2:CreateSecurityGroup", "ec2:ImportKeyPair", "pricing:GetProducts"],
       "Resource": "*"
     },
     {
@@ -95,7 +95,7 @@ This policy lets the key order servers and delete only the ones that Cloudy Clou
       "Effect": "Allow",
       "Action": ["ec2:TerminateInstances", "ec2:AuthorizeSecurityGroupIngress", "ec2:DeleteSecurityGroup", "ec2:DeleteKeyPair"],
       "Resource": "*",
-      "Condition": { "Null": { "aws:ResourceTag/cloudycloud-marker": "false" } }
+      "Condition": { "StringLike": { "aws:ResourceTag/cloudycloud-marker": "cc-*" } }
     }
   ]
 }

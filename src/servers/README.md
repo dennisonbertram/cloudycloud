@@ -8,7 +8,7 @@ A driver orders, looks up and returns whole servers at one provider: bare metal,
   check(),        // one or more reads -> { account }, readable, and the same text only for the same account
   types(),        // -> [{ type, regions: [], cores, memoryGb, diskGb, price: { hourly, once, extras: [{ name, hourly }] } }]
   order({ marker, type, region, sshPublicKey, returnAt }), // -> { id }
-  find(marker),   // -> server | undefined
+  find(marker, region), // -> server | undefined; `region` is the one of the order, which the settings may no longer name
   get(id),        // -> server | undefined
   list(),         // -> [server], only the ones with a Cloudy Cloud marker
   release(id),    // -> undefined; `id` is opaque and may carry more than the provider's id

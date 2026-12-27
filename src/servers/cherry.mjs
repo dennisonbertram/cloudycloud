@@ -63,7 +63,7 @@ export function createDriver(env = {}, { fetchFn, sleep, signal } = {}) {
       // "Run it again" after an order with an unknown result could rent a second server.
       const order = method === 'POST' && path.endsWith('/servers');
       const next = order && e.ordered === undefined ? 'cloudycloud ls, before you rent again. The server may be billing.' : {
-        no_key: `make a key at ${PORTAL}/settings/api-keys, then run ${ADD} --new-key`,
+        no_key: `make a key at ${PORTAL}/settings/api-keys, then run ${ADD}`,
         forbidden: /verif|identity|kyc/i.test(e.message) ? VERIFY : `check at ${PORTAL} that the user of this key has access to the project.`,
         payment_required: TOP_UP,
         quota_exceeded: `ask Cherry Servers support at ${PORTAL} to raise the limit.`,
@@ -106,11 +106,12 @@ export function createDriver(env = {}, { fetchFn, sleep, signal } = {}) {
   }
 
   // All projects, so that a server is still seen after CHERRY_PROJECT_ID changes.
-  async function list() {
+  async function everyServer() {
     const out = [];
     for (const p of await projects()) out.push(...await all(`/v1/projects/${p.id}/servers`));
-    return out.map(toServer).filter((s) => s.marker);
+    return out;
   }
+  const list = async () => (await everyServer()).map(toServer).filter((s) => s.marker);
 
   async function get(id) {
     const { server } = parseId(id);
@@ -118,8 +119,10 @@ export function createDriver(env = {}, { fetchFn, sleep, signal } = {}) {
     try {
       s = await req('GET', `/v1/servers/${server}`);
     } catch (e) {
-      if (e.status === 404) return undefined; // as Cherry's Terraform provider reads it
-      throw e;
+      if (e.status !== 404) throw e;
+      // One wrong 404 would end the record of a server that bills, so the lists have to agree.
+      if ((await everyServer()).some((x) => String(x.id) === server)) throw fail('transient', `Cherry Servers did not find the server but still lists it. Next step: ${AGAIN}`);
+      return undefined;
     }
     if (!s?.id) throw fail('transient', `Cherry Servers sent an answer without the server. Next step: ${AGAIN}`);
     return { ...toServer(s), id };

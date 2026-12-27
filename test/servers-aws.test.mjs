@@ -25,7 +25,7 @@ function fakeAws({ regions = 'us-east-1' } = {}) {
   const tagSet = (marker) => (marker ? [{ key: 'cloudycloud-marker', value: marker }] : []);
   const add = (marker, extra) => {
     const id = `i-${hex()}`;
-    instances.set(id, { instanceId: id, region: 'us-east-1', instanceType: 'm8i.2xlarge', state: 'pending', launchTime: '2026-12-27T12:00:00.000Z', tag: marker, ...extra });
+    instances.set(id, { instanceId: id, region: 'us-east-1', instanceType: 'm8i.2xlarge', state: 'pending', launchTime: '2026-12-27T12:00:00.000Z', tag: marker, token: marker, ...extra });
     return id;
   };
   const addKey = (name, tag = name, region = 'us-east-1') => { const id = `key-${hex()}`; keys.set(id, { keyPairId: id, keyName: name, tag, region }); return id; };
@@ -71,7 +71,7 @@ function fakeAws({ regions = 'us-east-1' } = {}) {
     const byTag = (x) => !f['tag:cloudycloud-marker'] || f['tag:cloudycloud-marker'].includes(x.tag);
     const instanceXml = (i) => ({
       instanceId: i.instanceId, instanceState: { code: 0, name: i.state }, instanceType: i.instanceType, launchTime: i.launchTime,
-      ipAddress: i.ip, tagSet: tagSet(i.tag),
+      clientToken: i.token, ipAddress: i.ip, tagSet: tagSet(i.tag),
     });
     const page = (all) => {
       const at = Number(p.get('NextToken') ?? 0), to = at + 50;
@@ -87,6 +87,7 @@ function fakeAws({ regions = 'us-east-1' } = {}) {
       case 'DescribeInstanceTypes':
         return answer(action, () => ok(action, { instanceTypeSet: offered.map(([instanceType, defaultCores, sizeInMiB]) => ({ instanceType, vCpuInfo: { defaultVCpus: 8, defaultCores }, memoryInfo: { sizeInMiB } })) }));
       case 'DescribeVpcs': return answer(action, () => ok(action, { vpcSet: [{ vpcId: 'vpc-1', isDefault: 'true' }] }));
+      case 'DescribeSubnets': return answer(action, () => ok(action, { subnetSet: ['a', 'b'].map((z) => ({ subnetId: `subnet-${z}`, mapPublicIpOnLaunch: 'true' })) }));
       case 'DescribeImages':
         return answer(action, () => ok(action, { imagesSet: ['20261001', '20261201'].map((d) => ({ imageId: `ami-${d}`, imageOwnerId: '099720109477', rootDeviceName: '/dev/sda1', creationDate: `${d}` })) }));
       case 'CreateSecurityGroup': return answer(action, () => ok(action, { return: 'true', groupId: addGroup(p.get('GroupName'), p.get('TagSpecification.1.Tag.1.Value'), region) }));
@@ -108,7 +109,7 @@ function fakeAws({ regions = 'us-east-1' } = {}) {
         orders++;
         return answer('order', () => {
           const tag = p.get('TagSpecification.1.Tag.1.Value');
-          const id = add(tag, { region, instanceType: p.get('InstanceType'), group: p.get('SecurityGroupId.1') });
+          const id = add(tag, { token: p.get('ClientToken'), region, instanceType: p.get('InstanceType'), group: p.get('SecurityGroupId.1') });
           volumes.set(`vol-${id}`, { id: `vol-${id}`, tag, region, of: id });
           nics.set(`eni-${id}`, { id: `eni-${id}`, tag, region, of: id });
           return ok(action, { instancesSet: [instanceXml(instances.get(id))] });
@@ -180,7 +181,7 @@ test('aws: types with prices and extras; unknown without the right, never 0', as
   const [m, c] = await driver.types();
   assert.deepEqual(m, {
     type: 'm8i.2xlarge', regions: ['us-east-1'], cores: 4, memoryGb: 32, diskGb: 100,
-    price: { hourly: 0.42336, once: 0, extras: [{ name: 'Public IPv4', hourly: 0.005 }, { name: '100 GB disk', hourly: 8 / 720 }, { name: 'traffic out, per GB', hourly: null }] },
+    price: { hourly: 0.42336, once: 0, extras: [{ name: 'Public IPv4', hourly: 0.005 }, { name: '100 GB disk', hourly: 8 / 672 }, { name: 'traffic out, per GB', hourly: null }] },
   });
   assert.equal(c.price.hourly, 0.37484);
   fake.fail('GetProducts', { status: 400, body: { __type: 'AccessDeniedException', Message: 'no' } });
@@ -291,6 +292,39 @@ test('aws: an instance, key or group without the tag of the order is not deleted
   assert.ok(!fake.sent.some((r) => r.method === 'POST'));
   await driver.release(`us-east-1/i-0/${marker(1)}/0`);
   assert.equal(fake.keys.size, 1);
+});
+
+test('aws: a copy with the same tag is not taken for the server of the order', async () => {
+  const { driver, fake } = setup();
+  const copy = fake.add(marker(1), { token: 'someone-else' });
+  const { id } = await order(driver);
+  assert.equal((await driver.find(marker(1))).id, id);
+  await thrown(driver.release(`us-east-1/${copy}/${marker(1)}/0`));
+  assert.equal(fake.instances.get(copy).state, 'pending');
+});
+
+test('aws: an order is found in its region after the setting changed', async () => {
+  const { driver, fake } = setup();
+  fake.add(marker(1), { region: 'eu-west-1' });
+  assert.equal(await driver.find(marker(1)), undefined);
+  assert.equal((await driver.find(marker(1), 'eu-west-1')).region, 'eu-west-1');
+});
+
+test('aws: subnets that give no public address are refused before the order', async () => {
+  const { driver, fake } = setup();
+  fake.fail('DescribeSubnets', { status: 200, text: '<DescribeSubnetsResponse><subnetSet><item><subnetId>s</subnetId><mapPublicIpOnLaunch>false</mapPublicIpOnLaunch></item></subnetSet></DescribeSubnetsResponse>' });
+  const e = await thrown(order(driver));
+  assert.equal(e.ordered, false);
+  assert.match(e.message, /no public address.*Next step: /);
+  assert.equal(fake.orders(), 0);
+});
+
+test('aws: only the capacity code itself makes a server error a refusal, and a page of a gateway is not "gone"', async () => {
+  const { driver, fake } = setup();
+  fake.fail('order', { code: 'InternalError', status: 500, message: 'after InsufficientInstanceCapacity' });
+  assert.equal((await thrown(order(driver))).ordered, undefined);
+  fake.fail('get', { status: 404, text: '<html>not here</html>' });
+  assert.equal((await thrown(driver.get(`us-east-1/i-1/${marker()}/0`))).code, 'transient');
 });
 
 test('aws: a failed cleanup step is reported and the others still run', async () => {

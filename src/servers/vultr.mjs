@@ -7,7 +7,7 @@ const SERVERS = '/v2/bare-metals';
 const KEYS = '/v2/ssh-keys';
 const AGAIN = 'run the command again';
 const NEXT = {
-  no_key: 'cloudycloud providers add vultr --new-key',
+  no_key: 'cloudycloud providers add vultr',
   forbidden: 'at https://console.vultr.com, check that the user of this key may manage bare metal and SSH keys, and that the IP access list has this computer.',
   payment_required: 'add a payment method or credit at https://console.vultr.com',
   rate_limited: AGAIN,
