@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { testProvider } from '../src/provider-test.mjs';
 import { main } from '../src/providers-cli.mjs';
 
 const KEYS = ['ibk_SECRETinstabox', 'boat_SECRETboat', 'e2b_SECRETe2b', 'ghp_SECRETgithub'];
@@ -19,7 +20,7 @@ function setup(text, shell = {}) {
 }
 async function run(t, argv, extra = {}) {
   const out = [], err = [];
-  const code = await main(argv, { env: t.env, out: (s) => out.push(s), err: (s) => err.push(s), ...extra });
+  const code = await main(argv, { liveTest: async () => {}, tty: false, env: t.env, out: (s) => out.push(s), err: (s) => err.push(s), ...extra });
   const r = { code, out: out.join('\n'), err: err.join('\n') };
   for (const k of KEYS) assert.ok(!(r.out + r.err).includes(k), 'a key value was printed');
   return r;
@@ -37,7 +38,7 @@ test('add: the default provider plus one more makes a list of two, private and a
 
 test('add: --first, and the legacy single setting is the starting list', async () => {
   const t = setup(`${BOATS}CLOUDY_CLOUD_PROVIDER=boat\n`);
-  const r = await run(t, ['add', 'e2b', '--first']);
+  const r = await run(t, ['add', 'e2b', '--first'], { load: fakeLoad() });
   assert.equal(r.code, 0, r.err);
   assert.match(t.read(), /^CLOUDY_CLOUD_PROVIDERS=e2b,boat$/m);
 });
@@ -64,9 +65,9 @@ test('add: a missing key is refused with the setup command, and the file is unch
   const before = `BOAT_API_KEY=${BOAT}\nCLOUDY_CLOUD_PROVIDER=boat\n`;
   const t = setup(before);
   const r = await run(t, ['add', 'e2b']);
-  assert.equal(r.code, 1);
-  assert.match(r.err, /E2B_API_KEY is not set/);
-  assert.match(r.err, /Next step: run cloudycloud setup --provider e2b\n.*cloudycloud providers add boat --first/);
+  assert.equal(r.code, 3);
+  assert.match(r.err, /E2B_API_KEY is not saved/);
+  assert.match(r.err, /Tell the user: .*not in this chat.*\nNext step: cloudycloud providers add e2b$/s);
   assert.equal(t.read(), before);
 });
 
@@ -106,14 +107,14 @@ test('rm: keeps the key and saves one provider as the single setting', async () 
 test('writes keep comments, CRLF, quoting and unknown lines', async () => {
   const head = `# comment = here\r\n\r\nOTHER="quoted value"\r\n`;
   const t = setup(`${head}CLOUDY_CLOUD_PROVIDERS=boat\r\n${BOATS.replaceAll('\n', '\r\n')}`);
-  const r = await run(t, ['add', 'e2b']);
+  const r = await run(t, ['add', 'e2b'], { load: fakeLoad() });
   assert.equal(r.code, 0, r.err);
   assert.equal(t.read(), `${head}CLOUDY_CLOUD_PROVIDERS=boat,e2b\r\n${BOATS.replaceAll('\n', '\r\n')}`);
 });
 
 test('a shell override is pointed out and does not replace the saved list', async () => {
   const t = setup(`${BOATS}CLOUDY_CLOUD_PROVIDER=boat\n`, { CLOUDY_CLOUD_PROVIDERS: 'e2b' });
-  const r = await run(t, ['add', 'e2b']);
+  const r = await run(t, ['add', 'e2b'], { load: fakeLoad() });
   assert.equal(r.code, 0, r.err);
   assert.match(t.read(), /^CLOUDY_CLOUD_PROVIDERS=boat,e2b$/m);
   assert.match(r.out, /Next step: unset CLOUDY_CLOUD_PROVIDERS/);
@@ -125,7 +126,7 @@ test('providers: lists order, key, credential mode and problems, as text and JSO
   assert.equal(text.code, 0, text.err);
   assert.match(text.out, /1\. boat {2}key present \(BOAT_API_KEY\) {2}puts your keys on its machines/);
   assert.match(text.out, /2\. e2b {2}key missing/);
-  assert.match(text.out, /Next step: cloudycloud setup --provider e2b/);
+  assert.match(text.out, /Next step: cloudycloud providers add e2b/);
   const json = JSON.parse((await run(t, ['--json'])).out);
   assert.deepEqual(json.providers.map((p) => [p.name, p.key, p.keysOffMachines]), [['boat', 'present', false], ['e2b', 'missing', false]]);
 });
@@ -148,4 +149,68 @@ test('install.sh: the list hint keeps a saved list and names the add command', (
   assert.match(hint('CLOUDY_CLOUD_PROVIDERS=boat,e2b\n', 'self-hosted'), /providers add self-hosted/);
   assert.equal(hint('CLOUDY_CLOUD_PROVIDERS=boat,e2b\n', 'e2b'), '');
   assert.equal(hint('CLOUDY_CLOUD_PROVIDER=boat\n', 'e2b'), '');
+});
+
+// ---- add with a key, and test ----
+
+const fakeLoad = (o = {}) => async (name, env) => ({ name, keyName: `${name.toUpperCase()}_API_KEY`, caps: { hasProxySecrets: !!o.off, hasConsentedSecrets: env[`CLOUDY_CLOUD_${name.toUpperCase()}_TOKEN_ON_BOX`] === 'yes' }, list: async () => { if (o.refuse) throw Object.assign(new Error(`refused ${E2B}`), { code: 'no_key' }); return []; } });
+const typed = (...lines) => ({ tty: true, input: () => ({ line: async () => lines.shift() ?? '', close: () => {} }) });
+const boatOnly = `BOAT_API_KEY=${BOAT}\nCLOUDY_CLOUD_BOAT_TOKEN_ON_BOX=yes\nGH_TOKEN=${GH}\nCLOUDY_CLOUD_PROVIDER=boat\n`;
+
+test('add at a terminal: asks for the key, checks it, asks for consent, tests, then joins the list', async () => {
+  const t = setup(boatOnly); let tested = 0;
+  const r = await run(t, ['add', 'e2b', '--first'], { load: fakeLoad(), ...typed(E2B, 'y'), liveTest: async () => { tested++; assert.doesNotMatch(t.read(), /PROVIDERS=/, 'joins only after the test'); } });
+  assert.equal(r.code, 0, r.err); assert.equal(tested, 1);
+  assert.match(t.read(), new RegExp(`E2B_API_KEY=${E2B}`)); assert.match(t.read(), /CLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes/); assert.match(t.read(), /CLOUDY_CLOUD_PROVIDERS=e2b,boat/);
+  assert.match(r.out, /E2B bills you directly[\s\S]*where the agent can read them[\s\S]*Saved the key in/);
+});
+
+test('add: a refused key, a refused consent or an empty answer saves nothing', async () => {
+  for (const [load, answers, want] of [[fakeLoad({ refuse: true }), [E2B], /refused the key, so it was not saved/], [fakeLoad(), [E2B, 'n'], /nothing was saved/], [fakeLoad(), [''], /No API key was given/], [fakeLoad(), ['two words'], /Nothing was saved/]]) {
+    const t = setup(boatOnly), r = await run(t, ['add', 'e2b'], { load, ...typed(...answers), liveTest: async () => assert.fail('no test') });
+    assert.equal(r.code, 1); assert.match(r.err, want); assert.match(r.err, /Next step: /); assert.equal(t.read(), boatOnly);
+  }
+});
+
+test('add: a failed test keeps the key, leaves the list alone, and the next step keeps --first', async () => {
+  const t = setup(boatOnly);
+  const r = await run(t, ['add', 'e2b', '--first'], { load: fakeLoad(), ...typed(E2B, 'y'), liveTest: async () => { throw Object.assign(new Error('no quota'), { step: 'start', left: 'sbx1' }); } });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /failed at "start": no quota[\s\S]*machines rm e2b:sbx1[\s\S]*Next step: .*providers add e2b --first/);
+  assert.match(t.read(), /E2B_API_KEY=/); assert.match(t.read(), /CLOUDY_CLOUD_PROVIDER=boat/);
+});
+
+test('add without a terminal: consent is left to a person', async () => {
+  const t = setup(`${boatOnly}E2B_API_KEY=${E2B}\n`), r = await run(t, ['add', 'e2b'], { load: fakeLoad(), liveTest: async () => assert.fail('no test') });
+  assert.equal(r.code, 3); assert.match(r.err, /Tell the user: /);
+});
+
+test('add again at a terminal replaces the key and keeps the place in the list', async () => {
+  const t = setup(`${BOATS}CLOUDY_CLOUD_PROVIDERS=boat,e2b\n`), r = await run(t, ['add', 'e2b'], { load: fakeLoad(), ...typed('e2b_other') });
+  assert.equal(r.code, 0, r.err); assert.match(r.out, /Replaced the key/); assert.match(r.out, /stays provider 2/);
+  assert.match(t.read(), /E2B_API_KEY=e2b_other/); assert.match(t.read(), /PROVIDERS=boat,e2b/);
+});
+
+test('test: reports each step as JSON and does not change the list', async () => {
+  const t = setup(`${BOATS}CLOUDY_CLOUD_PROVIDER=boat\n`), r = await run(t, ['test', 'e2b', '--json'], { load: fakeLoad(), liveTest: async (p, on) => { on('start', 5); } });
+  assert.equal(r.code, 0, r.err); assert.deepEqual(JSON.parse(r.out), { name: 'e2b', ok: true, steps: [{ step: 'start', ms: 5 }] });
+  assert.match(t.read(), /CLOUDY_CLOUD_PROVIDER=boat/);
+});
+
+test('the live test uses a sandbox like a job does, and never leaves one behind', async () => {
+  const make = (over = {}) => { const boxes = new Set(), files = new Map(); return { boxes, p: {
+    create: async () => { boxes.add('s1'); return { id: 's1', home: '/h', commands: { run: async (c) => ({ stdout: c.startsWith('git') ? 'git version 2' : 'cloudy-42\n' }) }, files: { write: async (f, d) => files.set(f, d), read: async (f) => files.get(f) }, kill: async () => { boxes.delete('s1'); }, ...over.box }; },
+    list: async () => [...boxes].map((id) => ({ id, status: 'running' })), delete: async (id) => { boxes.delete(id); }, ...over.p } }; };
+  const steps = [], ok = make();
+  await testProvider(ok.p, (s) => steps.push(s));
+  assert.deepEqual(steps, ['start', 'command', 'file', 'git', 'delete']); assert.equal(ok.boxes.size, 0);
+  const bad = make({ box: { commands: { run: async () => ({ stdout: '' }) } } });
+  await assert.rejects(testProvider(bad.p), (e) => e.step === 'command' && e.left === undefined); assert.equal(bad.boxes.size, 0);
+  const stuck = make({ box: { kill: async () => {} }, p: { delete: async () => { throw new Error('no'); } } });
+  await assert.rejects(testProvider(stuck.p, undefined, { sleep: async () => {} }), (e) => e.step === 'delete' && e.left === 's1');
+});
+
+test('add on a fresh install: the first provider is the only one, whatever Instabox does with keys', async () => {
+  const t = setup(''), r = await run(t, ['add', 'e2b'], { load: fakeLoad(), ...typed(E2B, 'y') });
+  assert.equal(r.code, 0, r.err); assert.match(t.read(), /^CLOUDY_CLOUD_PROVIDER='?e2b'?$/m);
 });

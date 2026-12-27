@@ -243,7 +243,7 @@ See and manage what is running
   display ID              Link to the desktop of a machine
 
 Settings
-  providers [add|rm]      Services that supply the machines, in order
+  providers [add|test|rm]  Services that supply the machines, in order
   host start|add|ls|rm    Use your own computers for the machines
   servers types|rent|release  Rent whole servers for the machines
   mcp add|ls|rm           MCP servers that cloud agents get

@@ -60,12 +60,13 @@ const cmds = {
     ['--default-profile NAME', 'Set the profile used when a request omits profile'],
     ['CLOUDY_CLOUD_PROVIDERS', 'Set a comma-separated provider list to check readiness for every configured provider'],
   ], note: 'Run it in a terminal: it asks for your keys.' },
-  providers: { desc: 'List, add or remove the sandbox providers that run your cloud agents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'rm', '<name>']], rows: [
-    ['(no command)', 'Each provider: key present or missing, where your keys go, and what would stop it'],
-    ['add <name>', `Add ${ONE_OF} and keep the others`],
+  providers: { desc: 'The services and computers that run your cloud agents, in the order they are tried.', usages: [['providers', '[--json]'], ['providers', 'add', '<name>', '[--first]'], ['providers', 'test', '<name>', '[--json]'], ['providers', 'rm', '<name>']], rows: [
+    ['(no command)', 'Your providers, where your keys go, what would stop one, and what else you can add'],
+    ['add <name>', `Add ${ONE_OF}. A sandbox service asks for its key, then starts one small sandbox as a test. Run it again to replace the key`],
     ['--first', 'Try the added provider before the others'],
+    ['test <name>', 'Start one small sandbox there, use it and delete it'],
     ['rm <name>', 'Take a provider off the list; its key stays saved'],
-  ], note: 'All providers in one list must handle your keys the same way. No key value is printed.' },
+  ], note: 'Each service bills you directly. All providers in one list must handle your GitHub and model keys the same way. No key value is printed. To rent whole servers, see: cloudycloud servers --help' },
   host: { desc: 'Run sandboxes on your own computers instead of a sandbox service.', usages: [['host', 'start', '[--slots N]'], ['host', 'add', '<name>', '<code>'], ['host', 'add', '--local'], ['host', 'ls', '[--json]'], ['host', 'keys'], ['host', 'rm', '<name>'], ['host', 'code|status|stop'], ['host', 'revoke', '<computer>']], rows: [
     ['start', 'On the computer that runs sandboxes: set it up, start its background service and print the command that registers it'],
     ['--slots N', 'How many sandboxes may run there at once'],
@@ -277,7 +278,7 @@ const hosts = {
 // `node cli-help.mjs <command> [subcommand]` (from bin/cloudy-cloud for `help <command>` and `<command> --help`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [name, sub, ...extra] = process.argv.slice(2).filter((a) => a !== '--help' && a !== '-h');
-  const subs = { providers: ['add', 'ls', 'rm'], mcp: ['add', 'ls', 'rm'], servers: ['types', 'rent', 'extend', 'release', 'resume', 'limit'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
+  const subs = { providers: ['add', 'ls', 'rm', 'test'], mcp: ['add', 'ls', 'rm'], servers: ['types', 'rent', 'extend', 'release', 'resume', 'limit'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
   // Options after a known command do not change which help is shown (e.g. `machines stop --all --help`).
   const opts = extra.every((a) => a.startsWith('-'));
   const ok = (name === 'coordinator' && (sub === undefined || Object.hasOwn(guides, sub)) && opts)

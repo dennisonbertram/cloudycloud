@@ -116,6 +116,8 @@ test('nothing is ordered when a check before the order fails', async () => {
   }
   const noKey = world({ key: false });
   assert.match(guided(await thrown(noKey.make(yes).rent(ask))).message, /providers add fake/);
+  const noGit = world(); writeFileSync(noGit.env.CLOUDY_CLOUD_CONFIG, 'FAKE_API_KEY=k\n'); noGit.limit(9);
+  assert.match(guided(await thrown(noGit.make().rent({ ...ask, maxCost: 5 }))).message, /cloudycloud host keys/); assert.equal(noGit.orders, 0);
   const no = world();
   await thrown(no.make({ tty: true, ask: async () => false }).rent(ask));
   assert.equal(no.orders, 0); assert.deepEqual(no.records(), []);

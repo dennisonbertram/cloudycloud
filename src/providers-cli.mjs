@@ -6,8 +6,12 @@ import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { helpText } from './cli-help.mjs';
 import { egressAllow, envLine, loadEnv, proxySecrets, savedEnv } from './config.mjs';
-import { PROVIDERS, sandboxNames } from './providers/facts.mjs';
+import { testProvider } from './provider-test.mjs';
+import { PROVIDERS, sandboxNames, serverNames } from './providers/facts.mjs';
 import { loadProviders, providerNames } from './providers/index.mjs';
+import { makeInput } from './self-hosted-setup.mjs';
+import { readServers } from './servers-file.mjs';
+import { loadDriver } from './servers/index.mjs';
 
 const KNOWN = sandboxNames();
 // The setting that lets a provider keep keys off its machines. It is only suggested when loading the adapter
@@ -29,7 +33,7 @@ function hasKey(p, env) {
   return [p.keyName, ...(PROVIDERS[p.name]?.altKeys ?? [])].some((k) => env[k]);
 }
 
-const setupStep = (name) => PROVIDERS[name]?.setupStep ?? `cloudycloud setup --provider ${name}`;
+const setupStep = (name) => PROVIDERS[name]?.setupStep ?? (PROVIDERS[name]?.ask && `cloudycloud providers add ${name}`) ?? `cloudycloud setup --provider ${name}`;
 
 // Things that would stop this provider running a job, as far as this computer can tell.
 function problems(p, env) {
@@ -101,13 +105,112 @@ async function ls(ctx, json) {
       row.problems.push({ problem: `skipped: it ${handling(row.keysOffMachines)} and ${rows[0].name} does not work that way`, nextStep: `cloudycloud providers rm ${row.name}` });
     }
   }
-  const note = shellNote(ctx);
-  if (json) { ctx.out(JSON.stringify({ providers: rows, ...(note && { note }) })); return 0; }
+  const note = shellNote(ctx), tested = readTested(ctx.env), listed = rows.map((r) => r.name);
+  for (const row of rows) if (tested[row.name]) row.testedHere = tested[row.name];
+  const servers = serverNames().map((name) => ({ name, kind: 'server', key: serverKeySaved(name, env) ? 'present' : 'missing' }));
+  const canAdd = [...KNOWN.filter((n) => !listed.includes(n)).map((name) => ({ name, kind: PROVIDERS[name].kind })), ...servers.filter((s) => s.key === 'missing').map(({ name, kind }) => ({ name, kind }))];
+  if (json) { ctx.out(JSON.stringify({ providers: rows, serverProviders: servers.filter((s) => s.key === 'present'), canAdd, ...(note && { note }) })); return 0; }
   rows.forEach((r, i) => {
-    ctx.out(`${i + 1}. ${r.name}${r.key ? `  key ${r.key} (${r.keyName})  ${handling(r.keysOffMachines)}` : ''}`);
+    ctx.out(`${i + 1}. ${r.name}${r.key ? `  key ${r.key} (${r.keyName})  ${handling(r.keysOffMachines)}` : ''}${r.testedHere ? `  tested here ${r.testedHere.slice(0, 10)}` : ''}`);
     for (const p of r.problems) ctx.out(`   Problem: ${p.problem}\n   Next step: ${p.nextStep}`);
   });
+  const have = servers.filter((s) => s.key === 'present').map((s) => s.name), kind = (k) => canAdd.filter((c) => c.kind === k).map((c) => c.name).join(', ');
+  if (have.length) ctx.out(`Rent servers from: ${have.join(', ')}\n   Next step: cloudycloud servers types`);
+  ctx.out(['', 'You can add', ...[['Sandbox services', 'sandbox'], ['Your computers', 'own'], ['Whole servers to rent', 'server']].filter(([, k]) => kind(k)).map(([t, k]) => `  ${t.padEnd(22)} ${kind(k)}`), 'Next step: cloudycloud providers add NAME'].join('\n'));
   if (note) ctx.out(note);
+  return 0;
+}
+
+// ---- adding a provider that needs only a key ----
+
+const testedFile = (env) => join(dirname(configFile(env)), 'providers-tested.json');
+const readTested = (env) => { try { return JSON.parse(readFileSync(testedFile(env), 'utf8')); } catch { return {}; } };
+const serverKeySaved = (name, env) => PROVIDERS[name].ask.every((a) => a.optional || env[a.key]);
+const human = (message, next) => Object.assign(new Error(`${message}\nNext step: ${next}`), { exitCode: 3 });
+const failed = (message, next) => Object.assign(new Error(/\nNext step:/.test(message) ? message : `${message}\nNext step: ${next}`), { exitCode: 1 });
+const again = (name, atFront) => `cloudycloud providers add ${name}${atFront ? ' --first' : ''}`;
+
+// The values `providers add` needs. A saved one is used, or offered again with Enter when `replace` is set.
+async function askFor(name, env, replace, atFront, ctx) {
+  const { ask, about } = PROVIDERS[name], absent = ask.filter((a) => !env[a.key] && !a.optional);
+  if (!replace && !absent.length) return {};
+  if (!ctx.tty) throw human(`Not added: ${absent.map((a) => a.key).join(' and ')} ${absent.length > 1 ? 'are' : 'is'} not saved.\nTell the user: run this in your terminal and paste the key there, not in this chat: ${again(name, atFront)}`, again(name, atFront));
+  ctx.out(about);
+  const inp = ctx.input(), got = {};
+  try {
+    for (const a of replace ? ask : ask.filter((x) => !env[x.key])) {
+      if (a.help) ctx.out(a.help);
+      const v = (await inp.line(`  > Paste the ${a.label}${a.secret ? ' (nothing shows as you paste)' : ''}${env[a.key] ? ', or press Enter to keep the saved one' : a.optional ? ', or press Enter to skip' : ''}: `, !!a.secret)).trim();
+      if (/[\s\x00-\x1f\x7f]/.test(v) || v.length > 8192) throw failed(`That is not a ${a.label}: it holds a space or a line break. Nothing was saved.`, again(name, atFront));
+      if (v) got[a.key] = v;
+      else if (!env[a.key] && !a.optional) throw failed(`No ${a.label} was given. Nothing was saved.`, again(name, atFront));
+    }
+  } finally { inp.close(); }
+  return got;
+}
+
+async function addServerProvider(name, ctx) {
+  const env = loadEnv(ctx.env), had = serverKeySaved(name, savedEnv(ctx.env));
+  const got = await askFor(name, env, had && ctx.tty, false, ctx), next = { ...env, ...got };
+  const driver = await ctx.driver(name, next);
+  let account;
+  try { ({ account } = await driver.check()); } catch (e) { throw failed(`${PROVIDERS[name].label} did not accept the key. Nothing was saved.\n${e.message}`, `cloudycloud providers add ${name}`); }
+  // A key of another account could not give these servers back.
+  const other = readServers(ctx.env).servers.find((s) => s.provider === name && s.account && s.account !== account);
+  if (other) throw failed(`That key belongs to ${account}, but ${other.name} was rented by ${other.account}. Nothing was saved.`, `cloudycloud servers release ${other.name}`);
+  const values = Object.fromEntries(PROVIDERS[name].ask.filter((a) => next[a.key]).map((a) => [a.key, next[a.key]]));
+  writeSettings(ctx.env, values);
+  ctx.out(`${had && Object.keys(got).length ? 'Replaced' : 'Saved'} the key for ${account}, in ${configFile(ctx.env)} on this computer. Whether it may order servers was not checked, because that would rent one.\nNothing bills yet.\nNext step: cloudycloud servers types ${name}`);
+  return 0;
+}
+
+// Everything that does not need the live test: the values, the key check and the consent. Resolves the saved settings, loaded.
+async function connect(name, replace, atFront, ctx) {
+  const { ask, consent, label } = PROVIDERS[name], had = ask.every((a) => a.optional || savedEnv(ctx.env)[a.key]);
+  let env = loadEnv(ctx.env);
+  const set = await askFor(name, env, replace, atFront, ctx);
+  env = { ...env, ...set };
+  let p = await ctx.load(name, env);
+  try { await p.list({ purpose: 'cloudy-cloud' }, { onError: (e) => { throw e; } }); } catch (e) {
+    throw failed(e.code === 'no_key' || e.code === 'forbidden' ? `${label} refused the key${Object.keys(set).length ? ', so it was not saved' : ''}.` : `${label} could not be checked, so nothing was changed: ${e.message.split('\n')[0]}`, again(name, atFront));
+  }
+  if (!p.caps.hasProxySecrets && !p.caps.hasConsentedSecrets && consent) {
+    const question = `Your GitHub and model keys will be on each ${label} machine while it runs, where the agent can read them.`;
+    if (!ctx.tty) throw human(`Not added: ${question}\nTell the user: to allow that, run this in your terminal: ${again(name, atFront)}`, again(name, atFront));
+    ctx.out(question);
+    const inp = ctx.input();
+    try { if (!/^y(es)?$/i.test(await inp.line('  > Allow this? [y/N] '))) throw failed('Not added, and nothing was saved.', 'cloudycloud providers'); } finally { inp.close(); }
+    set[consent] = 'yes';
+  }
+  // What came from the shell is saved too, because a background agent does not see this shell.
+  for (const a of ask) if (env[a.key] && savedEnv(ctx.env)[a.key] !== env[a.key]) set[a.key] = env[a.key];
+  if (Object.keys(set).length) {
+    writeSettings(ctx.env, set);
+    ctx.out(`${had ? 'Replaced' : 'Saved'} the key in ${configFile(ctx.env)} on this computer.`);
+  }
+  p = await ctx.load(name, loadEnv(ctx.env));
+  return p;
+}
+
+async function liveTest(name, p, ctx, next) {
+  ctx.out(`Testing ${name}: this starts one small sandbox and deletes it.`);
+  try { await ctx.liveTest(p, (step, ms) => ctx.out(`  ${step.padEnd(8)} ${(ms / 1000).toFixed(1)} s`)); } catch (e) {
+    throw failed(`The test failed at "${e.step ?? 'start'}": ${e.message.split('\n')[0]}${e.left ? `\nThe sandbox ${e.left} may still run and bill. To delete it: cloudycloud machines rm ${name}:${e.left}` : ''}`, `fix that, then run: ${next}`);
+  }
+  try { writeFileSync(testedFile(ctx.env), JSON.stringify({ ...readTested(ctx.env), [name]: new Date().toISOString() }), { mode: 0o600 }); } catch { /* only shown in the list */ }
+}
+
+async function test(name, json, ctx) {
+  const env = loadEnv(ctx.env);
+  if (PROVIDERS[name].kind === 'server') {
+    const { account } = await (await ctx.driver(name, env)).check();
+    ctx.out(json ? JSON.stringify({ name, ok: true, account }) : `${PROVIDERS[name].label} accepts the key of ${account}. Nothing was rented.\nNext step: cloudycloud servers types ${name}`);
+    return 0;
+  }
+  const steps = [], out = ctx.out;
+  await liveTest(name, await ctx.load(name, env), json ? { ...ctx, out: () => {}, liveTest: (p, on) => ctx.liveTest(p, (step, ms) => { steps.push({ step, ms }); on(step, ms); }) } : ctx, `cloudycloud providers test ${name}`);
+  const listed = providerNames(env).includes(name);
+  out(json ? JSON.stringify({ name, ok: true, steps }) : `${name} works.${listed ? '' : `\nIt is not in your provider list yet.\nNext step: cloudycloud providers add ${name}`}`);
   return 0;
 }
 
@@ -137,10 +240,19 @@ async function change(cmd, name, atFront, ctx) {
   // The saved list is what gets edited, so a shell override never replaces it. With nothing saved, start from
   // the effective list (the shell's, or the default).
   const saved = savedEnv(ctx.env);
-  const names = providerNames(listSet(saved) ? saved : env);
+  // Without a saved list or an Instabox key, nothing is set up yet and the first provider added is the only one.
+  const names = cmd === 'rm' || listSet(env) || listSet(saved) || hasKey({ name: 'instabox', keyName: 'INSTABOX_API_KEY' }, env) || name === 'instabox' ? providerNames(listSet(saved) ? saved : env) : [];
   const file = configFile(env);
   // The argument is not echoed: it could be a key pasted by mistake.
-  if (!KNOWN.includes(name)) { ctx.err(`That is not a provider name. Known: ${KNOWN.join(', ')}.\nNext step: cloudycloud providers ${cmd} <one of these names>`); return 1; }
+  if (cmd !== 'rm' && serverNames().includes(name)) return addServerProvider(name, ctx);
+  if (cmd === 'rm' && serverNames().includes(name)) {
+    const rented = readServers(ctx.env).servers.find((s) => s.provider === name);
+    if (rented) { ctx.err(`Not removed: ${rented.name} is still rented, and the key is needed to give it back.\nNext step: cloudycloud servers release ${rented.name}`); return 1; }
+    writeSettings(ctx.env, Object.fromEntries(PROVIDERS[name].ask.map((a) => [a.key, null])));
+    ctx.out(`Removed ${name} and deleted its key from ${file}.`);
+    return 0;
+  }
+  if (!KNOWN.includes(name)) { ctx.err(`That is not a provider name. Known: ${[...KNOWN, ...serverNames()].join(', ')}.\nNext step: cloudycloud providers ${cmd} <one of these names>`); return 1; }
   const note = shellNote(ctx);
   if (cmd === 'rm') {
     if (!names.includes(name)) { ctx.err(`${name} is not in your provider list.\nNext step: cloudycloud providers`); return 1; }
@@ -148,13 +260,18 @@ async function change(cmd, name, atFront, ctx) {
     const { keyName } = await ctx.load(name, env);
     const rest = names.filter((n) => n !== name);
     saveProviders(ctx.env, rest);
-    ctx.out(`Removed ${name}. Providers, in the order tried: ${rest.join(', ')}.\n${keyName} was not changed: what you saved stays in ${file}.`);
+    ctx.out(`Removed ${name}. Providers, in the order tried: ${rest.join(', ')}.\n${keyName} was not changed: what you saved stays in ${file}. To delete it, remove that line from the file.`);
   } else {
-    if (names.includes(name)) { ctx.out(`${name} is already in your provider list (${names.join(', ')}). Nothing changed.`); return 0; }
-    const added = await ctx.load(name, env);
-    const first = await ctx.load(names[0], env);
-    if (keepsKeysOff(added) !== keepsKeysOff(first)) { ctx.err(await mixRefusal(name, names, added, first, env, ctx)); return 1; }
-    if (!hasKey(added, env)) {
+    const withKey = !!PROVIDERS[name].ask, listed = names.includes(name);
+    if (listed && !(withKey && ctx.tty)) { ctx.out(`${name} is already in your provider list (${names.join(', ')}). Nothing changed.`); return 0; }
+    let added = await ctx.load(name, env);
+    const first = names.length ? await ctx.load(names[0], env) : added;
+    if (names.length && !listed && keepsKeysOff(added) !== keepsKeysOff(first)) { ctx.err(await mixRefusal(name, names, added, first, env, ctx)); return 1; }
+    if (withKey) {
+      added = await connect(name, listed, atFront, ctx);
+      await liveTest(name, added, ctx, again(name, atFront));
+      if (listed && !atFront) { ctx.out(`${name} works, and stays provider ${names.indexOf(name) + 1}.`); return 0; }
+    } else if (!hasKey(added, env)) {
       let next = `Next step: run ${setupStep(name)}\nThen run: cloudycloud providers add ${name}${atFront ? ' --first' : ''}`;
       // Without a saved list, setup makes NAME the only provider, so the follow-up puts the current one back.
       if (!PROVIDERS[name].setupStep && !saved.CLOUDY_CLOUD_PROVIDERS && names.length === 1) {
@@ -163,10 +280,10 @@ async function change(cmd, name, atFront, ctx) {
       ctx.err(`Not added: ${added.keyName} is not set.\n${next}`);
       return 1;
     }
-    const list = atFront ? [name, ...names] : [...names, name];
+    const others = names.filter((n) => n !== name), list = atFront ? [name, ...others] : [...others, name];
     saveProviders(ctx.env, list);
     ctx.out(`Added ${name}. Providers, in the order tried: ${list.join(', ')}. Saved in ${file}.`);
-    for (const p of problems(added, env)) ctx.out(`Before ${name} can run a job: ${p.problem}.\nNext step: ${p.nextStep}`);
+    for (const p of problems(added, loadEnv(ctx.env))) ctx.out(`Before ${name} can run a job: ${p.problem}.\nNext step: ${p.nextStep}`);
   }
   if (note) ctx.out(note);
   return 0;
@@ -174,14 +291,16 @@ async function change(cmd, name, atFront, ctx) {
 
 // ctx: { env, out, err, load } can all be replaced in tests.
 export async function main(argv, ctx = {}) {
-  ctx = { env: process.env, out: (s) => console.log(s), err: (s) => console.error(s), load: loadOne, ...ctx };
+  ctx = { env: process.env, out: (s) => console.log(s), err: (s) => console.error(s), load: loadOne, driver: loadDriver, liveTest: testProvider, tty: !!(process.stdin.isTTY && process.stdout.isTTY), input: () => makeInput(process.stdin, process.stdout), ...ctx };
   const json = argv.includes('--json');
   const atFront = argv.includes('--first');
   const [cmd, name, ...extra] = argv.filter((a) => a !== '--json' && a !== '--first');
   try {
     if (!cmd && !atFront) return await ls(ctx, json);
+    if (cmd === 'test' && name && !extra.length && !atFront && Object.hasOwn(PROVIDERS, name)) return await test(name, json, ctx);
     if (name && !extra.length && !json && (cmd === 'add' || (cmd === 'rm' && !atFront))) return await change(cmd, name, atFront, ctx);
   } catch (e) {
+    if (e.exitCode || e.code) { ctx.err(/\nNext step:/.test(e.message) ? e.message : `${e.message}\nNext step: cloudycloud providers`); return e.exitCode ?? 1; }
     // providerNames quotes the saved value in its message, which could be a pasted key.
     const why = /^Unknown CLOUDY_CLOUD_PROVIDER/.test(e.message) ? `Your provider setting holds a name that is not a provider. Known: ${KNOWN.join(', ')}.` : e.message;
     ctx.err(`${why}\nNext step: fix ${configFile(ctx.env)}, then run: cloudycloud providers`);

@@ -133,7 +133,7 @@ function revoke(ctx, [name]) {
 // ---- on the computer you work on ----
 
 
-function missingKeys(env) {
+export function missingKeys(env) {
   const out = [];
   if (!env.GH_TOKEN) out.push('GH_TOKEN');
   if (!CLAUDE.some((k) => env[k])) out.push(CLAUDE[0]);

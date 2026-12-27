@@ -6,7 +6,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { installId, loadEnv, savedEnv } from './config.mjs';
-import { dropHost, keys, saveHosts, useHosts } from './host-cli.mjs';
+import { dropHost, keys, missingKeys, saveHosts, useHosts } from './host-cli.mjs';
 import { formatHosts, parseHosts, PORT, readCode, serversDir } from './hosts.mjs';
 import { keepsKeysOff, listSet, loadOne } from './providers-cli.mjs';
 import { providerNames } from './providers/index.mjs';
@@ -42,7 +42,7 @@ const markerId = (env) => installId(env).replace(/[^0-9a-f]/gi, '').toLowerCase(
 
 // deps can replace every outside effect in tests.
 export function createServers(env = process.env, deps = {}) {
-  const d = { now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), out: (s) => console.log(s), driver: loadDriver, providers: serverProviders, ssh: sshRun, key: makeKey, installTimer, removeTimer, provider: createProvider, call, pkg: `cloudycloud@${VERSION}`, ask: async () => false, tty: false, signal: undefined, ...deps };
+  const d = { now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), out: (s) => console.log(s), driver: loadDriver, providers: serverProviders, ssh: sshRun, key: makeKey, installTimer, removeTimer, provider: createProvider, call, pkg: `cloudycloud@${VERSION}`, ask: async () => false, tty: false, signal: undefined, keys, ...deps };
   const settings = () => loadEnv(env);
   const driverOf = (name) => d.driver(name, settings(), { signal: d.signal, sleep: d.sleep, now: d.now });
   const dirOf = (name) => join(serversDir(env), name);
@@ -81,6 +81,9 @@ export function createServers(env = process.env, deps = {}) {
     // A server that no job can use would only cost money, so this is checked first.
     const saved = savedEnv(env), names = listSet(saved) || settings().INSTABOX_API_KEY ? providerNames(saved) : [];
     if (names.length && !names.includes('host') && !keepsKeysOff(await loadOne(names[0], settings()))) throw fail(`Nothing was ordered. ${names[0]} puts your keys on its machines and a rented server does not, so one provider list cannot hold both.`, 'cloudycloud providers');
+
+    if (d.tty) await d.keys({ env, out: d.out, tty: true, stdin: process.stdin, stdout: process.stdout }, { again: false });
+    if (missingKeys(loadEnv(env)).length) throw fail('Nothing was ordered. Agents on a rented server need a GitHub token and a Claude token, and one is not saved on this computer.\nTell the user: run this in your terminal: cloudycloud host keys', 'cloudycloud host keys', { human: true });
 
     const look = async () => {
       const t = (await driver.types()).find((x) => x.type === type);
@@ -166,7 +169,7 @@ export function createServers(env = process.env, deps = {}) {
     let error;
     const found = await until(FIND_MS, 10_000, async () => { try { error = undefined; return await driver.find(s.marker); } catch (e) { if (e.name === 'AbortError') throw e; error = e; return undefined; } });
     if (found) return patch(name, { id: found.id, state: 'setting_up' }, ['ordering', 'order_unknown']);
-    throw fail(`We could not tell whether ${s.provider} accepted the order. It may be billing.${error ? `\n${error.message.split('\n')[0]}` : ''}`, `cloudycloud servers resume ${name}`);
+    throw fail(`We could not tell whether ${s.provider} accepted the order. It may be billing.${error ? `\n${error.message.split('\n')[0]}` : ''}\nThe next step looks for it and never orders a second one. To give it back instead: cloudycloud servers release ${name}`, `cloudycloud servers resume ${name}`);
   }
 
   async function setUp(name) {
@@ -197,9 +200,8 @@ export function createServers(env = process.env, deps = {}) {
       patch(name, { state: 'ready' }, alive);
       await d.installTimer(env).catch(() => {}); // another program that returned the last server may have removed it
       d.out(`  test sandbox       ${since(t)}`);
-      d.out(`Ready: ${name} runs ${s.slots} agents at once and is given back ${clock(s.returnAt, d.now())}.`);
+      d.out(`Ready: ${name} runs up to ${s.slots} agents at once and is given back ${clock(s.returnAt, d.now())}.`);
       await useHosts({ env, out: d.out });
-      await keys({ env, out: d.out, tty: false }, { again: false });
       d.out(`Give it back early: cloudycloud servers release ${name}`);
       return get(name);
     } catch (e) {
@@ -287,7 +289,7 @@ export function createServers(env = process.env, deps = {}) {
       } catch (e) { if (e.name === 'AbortError') throw e; problem = e.message.split('\n')[0]; }
       return undefined;
     });
-    if (!done) throw fail(`${name} is not confirmed as returned, so it may bill. ${problem ?? ''}`.trim(), `cloudycloud servers release ${name}`);
+    if (!done) throw fail(`${name} is not confirmed as returned, so it may bill. ${problem ?? ''}\nThis computer tries again every 5 minutes. If it keeps failing, the user can delete the server on the page of ${s.provider}.`, `cloudycloud servers release ${name}`);
     forget(name);
     return true;
   }
@@ -315,7 +317,7 @@ export function createServers(env = process.env, deps = {}) {
       if (d.tty && await d.ask(`Does the page of ${s.provider} show no such server either? [y/N] `)) ok = await giveBack(name, { gone: true });
       if (!ok) throw fail(`${name} may be billing.`, `cloudycloud servers release ${name}`);
     }
-    d.out(`Returned ${name}. Billing stopped.`);
+    d.out(`Returned ${name}: ${s.provider} no longer lists it, so its billing stopped.`);
     await lastOneOut();
   }
 
@@ -333,7 +335,7 @@ export function createServers(env = process.env, deps = {}) {
       updateServers(env, (st) => { st.servers.push({ name: marker, provider, marker, id: s.id, type: s.type, region: s.region, state: 'returning', orderedAt: s.createdAt ?? now, returnAt: now, currency, price: { hourly: null, once: null, extras: [] }, planned: null }); });
       await d.installTimer(env).catch(() => {}); // tries again if this return is not confirmed
       await giveBack(marker);
-      d.out(`Returned ${marker}. Billing stopped.`);
+      d.out(`Returned ${marker}: ${provider} no longer lists it, so its billing stopped.`);
       return lastOneOut();
     }
     throw fail('No server with that name was found at the providers that could be checked.', 'cloudycloud ls');
@@ -357,7 +359,7 @@ export function createServers(env = process.env, deps = {}) {
     const t = (await (await driverOf(s.provider)).types()).find((x) => x.type === s.type); // absent when the type is out of stock
     const hourly = hourlyTotal(t?.price ?? s.price), more = hourly === null ? null : hourly * hours;
     const total = more === null || s.planned === null ? null : s.planned + more, returnAt = new Date(Date.parse(s.returnAt) + hours * HOUR).toISOString();
-    d.out(`${name} is given back ${clock(returnAt, d.now())} instead of ${clock(s.returnAt, d.now())}.\nPlanned total since the order: ${money(total, s.currency)}, ${money(more, s.currency)} more.`);
+    d.out(`${name} is given back ${clock(returnAt, d.now())} instead of ${clock(s.returnAt, d.now())}.\nPlanned total since the order: ${money(total, s.currency)}, ${money(more, s.currency)} more.\nAgents that already run there keep their old end time. New ones get the new one.`);
     if (d.tty) { if (!await d.ask('Keep it longer? [y/N] ')) throw fail('Nothing was changed.'); }
     else {
       if (maxCost === undefined) throw fail('Nothing was changed. Without a terminal, --max-cost says how much the server may cost since its order.', `cloudycloud servers extend ${name} --hours ${hours} --max-cost AMOUNT`);
