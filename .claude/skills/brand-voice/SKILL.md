@@ -73,7 +73,7 @@ Check these against the code or the docs each time, because they change:
 1. **Words.** A match needs a rewrite, or a reason to stay:
 
    ```sh
-   grep -nEi 'excited|thrilled|seamless|effortless|powerful|supercharg|revolution|game.chang|cutting.edge|unlock|unleash|magic|blazing|failover|CloudyCloud' draft.txt | grep -vE 'cloudycloud( |\.|$|@|`)'
+   grep -nEi 'excited|thrilled|seamless|effortless|powerful|supercharg|revolution|game.chang|cutting.edge|unlock|unleash|magic|blazing|failover' draft.txt; grep -n 'CloudyCloud' draft.txt
    ```
 2. **A fresh reader,** for anything published. Give a new subagent this page and the text, with no background. It quotes
    each line that breaks a rule, rewrites it, and answers: what does the first line promise me, and what do I now

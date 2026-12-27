@@ -9,14 +9,14 @@ h1{font-size:clamp(36px,6vw,56px)}h2{font-size:30px;margin:72px 0 8px}p{max-widt
 #stage{background:#0b0e24;border-radius:14px;overflow:hidden;display:grid;place-items:center}#film{display:block;width:100%}#film.phone{width:auto;height:min(76vh,760px)}
 .bar{display:flex;gap:12px;align-items:center;margin:14px 0 0;flex-wrap:wrap}button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
 button[aria-pressed=true]{background:var(--ink);color:#fff}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}#seek{flex:1;min-width:160px;height:44px;accent-color:var(--accent)}#time{font-variant-numeric:tabular-nums;color:var(--muted);min-width:5ch}
-.frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:28px 20px;margin-top:24px}.frames canvas{width:100%;display:block;border-radius:10px;cursor:pointer}.frames b{display:block;margin-top:10px}.frames span{color:var(--muted);font-size:15px}
+.frames{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:28px 20px;margin-top:24px}.frames button{padding:0;border:0;width:100%;background:none}.frames canvas{width:100%;display:block;border-radius:10px}.frames b{display:block;margin-top:10px}.frames span{color:var(--muted);font-size:15px}
 .scroll{overflow-x:auto;margin-top:20px}table{border-collapse:collapse;width:100%;min-width:560px}td,th{text-align:left;padding:12px 16px 12px 0;border-top:1px solid var(--line);vertical-align:top}th{font-weight:600;border:0}td+td{color:var(--muted)}
 </style></head><body><main>
 <h1>Calm and exact, above the clouds</h1>
 <p>Cloudy Cloud's voice and its film format. Every film is one desk under one sky: a request at sunset, agents at work in the night, branches in the morning light.</p>
 <div id="stage"><canvas id="film" role="img" aria-label="The launch film: a desk above the clouds, from sunset through night to morning"></canvas></div>
 <div class="bar"><button id="play">Play</button><input id="seek" type="range" min="0" max="20" step=".01" value="0" aria-label="Position in the film"><span id="time"></span><button id="wide" aria-pressed="true">Wide</button><button id="phone" aria-pressed="false">Phone</button></div>
-<h2>The film, frame by frame</h2><p>Click a frame to jump to it. The request, the number of agents and the branches are examples until we do the real run for this film.</p><div class="frames" id="frames"></div>
+<h2>The film, frame by frame</h2><p>Click a frame to jump to it. The request, the twelve agents and the branches come from a real run.</p><div class="frames" id="frames"></div>
 <h2>The voice</h2><p>Like a good engineer telling you the work is done. Short sentences and plain words. The pictures carry the mood, and the words stay literal.</p>
 <div class="scroll"><table><tr><th>Write</th><th>Instead of</th></tr>
 <tr><td>Every agent gets its own computer.</td><td>Seamlessly orchestrate isolated agent workloads at scale.</td></tr>
@@ -25,13 +25,13 @@ button[aria-pressed=true]{background:var(--ink);color:#fff}:focus-visible{outlin
 <tr><td>Switch providers with one setting.</td><td>Automatic failover across clouds.</td></tr></table></div>
 </main><script src="film.js"></script><script>
 const $ = (id) => document.getElementById(id), film = $('film'), beats = [[1.9, 'Sunset', "The feature's name, then what it gives you"], [6, 'The request', 'Typed the way a user would type it'], [9.6, 'Night', 'One light comes on for each agent'], [12, 'Working', 'One result on screen at a time'], [13.9, 'Coming home', 'Each light returns to the laptop'], [15.8, 'Morning', 'The work is there as branches'], [19.5, 'The close', 'The headline, the command, the address']];
-let shape = 'wide', t = 0, playing = false, last = 0;
+let shape = 'wide', t = 0, preview = false, playing = false, last = 0;
 const size = (c, w) => { [c.width, c.height] = shape === 'phone' ? [w * 9 / 16, w] : [w, w * 9 / 16]; };
 const paint = () => { draw(film.getContext('2d'), film.width, film.height, t); $('seek').value = t; $('time').textContent = t.toFixed(1) + ' s'; };
-const set = (on) => { playing = on; $('play').textContent = on ? 'Pause' : 'Play'; if (on) { if (t >= LENGTH) t = 0; last = performance.now(); requestAnimationFrame(tick); } };
+const set = (on) => { playing = on; $('play').textContent = on ? 'Pause' : 'Play'; if (on) { if (preview || t >= LENGTH) t = 0; preview = false; last = performance.now(); requestAnimationFrame(tick); } };
 const tick = (now) => { if (!playing) return; t = Math.min(LENGTH, t + Math.max(0, now - last) / 1000); last = now; paint(); t >= LENGTH ? set(false) : requestAnimationFrame(tick); };
 const layout = (s) => { shape = s; for (const k of ['wide', 'phone']) $(k).setAttribute('aria-pressed', k === s); film.className = s; size(film, 1920); paint();
-  $('frames').replaceChildren(...beats.map(([at, name, what]) => { const d = document.createElement('div'), c = document.createElement('canvas'), b = document.createElement('b'), n = document.createElement('span'); size(c, 960); draw(c.getContext('2d'), c.width, c.height, at); c.onclick = () => { set(false); t = at; paint(); film.scrollIntoView({ block: 'center' }); }; b.textContent = name; n.textContent = what; d.append(c, b, n); return d; })); };
-ready.then(() => { const q = new URLSearchParams(location.search); t = +(q.get('t') ?? 1.9); layout(q.get('shape') === 'phone' ? 'phone' : 'wide'); document.body.dataset.ready = 1; });
-$('play').onclick = () => set(!playing); $('seek').oninput = (e) => { set(false); t = +e.target.value; paint(); }; $('wide').onclick = () => layout('wide'); $('phone').onclick = () => layout('phone');
+  $('frames').replaceChildren(...beats.map(([at, name, what]) => { const d = document.createElement('div'), c = document.createElement('canvas'), b = document.createElement('b'), n = document.createElement('span'), go = document.createElement('button'); go.setAttribute('aria-label', `Jump to ${name}`); size(c, 960); draw(c.getContext('2d'), c.width, c.height, at); go.onclick = () => { set(false); preview = false; t = at; paint(); film.scrollIntoView({ block: 'center' }); }; b.textContent = name; n.textContent = what; go.append(c); d.append(go, b, n); return d; })); };
+ready.then(() => { const q = new URLSearchParams(location.search); preview = !q.has('t'); t = +(q.get('t') ?? 1.9); layout(q.get('shape') === 'phone' ? 'phone' : 'wide'); document.body.dataset.ready = 1; });
+$('play').onclick = () => set(!playing); $('seek').oninput = (e) => { set(false); preview = false; t = +e.target.value; paint(); }; $('wide').onclick = () => layout('wide'); $('phone').onclick = () => layout('phone');
 </script></body></html>

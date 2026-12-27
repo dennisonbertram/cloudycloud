@@ -71,8 +71,8 @@ const main=fbo(W,H),chain=[];{let w=W,h=H;for(let i=0;i<6;i++){w=Math.max(2,w>>1
 const N3=noise3(),tDesk=tex(),tA=tex(),tB=tex(),tSky=tex(),tText=tex(),panes=[...Array(12)].map(()=>{const c=document.createElement('canvas');c.width=1024;c.height=640;return{c,x:c.getContext('2d'),t:tex(true),k:''}});
 const oc=document.createElement('canvas');oc.width=W;oc.height=H;const X=oc.getContext('2d');
 // ---- footage
-const cache=new Map(),frame=async(k,i)=>{const n=k==='day'?120:192;i=clamp(Math.round(i),0,n);const u=`fr${G.dir}/${k}/${String(i).padStart(4,'0')}.jpg`;if(!cache.has(u)){cache.set(u,fetch(u).then(r=>r.blob()).then(b=>createImageBitmap(b)));if(cache.size>12){const f=cache.keys().next().value;(await cache.get(f)).close();cache.delete(f)}}return cache.get(u)};
-let bound=['',''];async function foot(k,f){const i=Math.floor(f),[a,b]=await Promise.all([frame(k,i),frame(k,i+1)]);if(bound[0]!==k+i){up(tA,a);up(tB,b);bound=[k+i,'']}return f-i}
+const cache=new Map(),frame=async(k,i)=>{const n=k==='day'?120:192;i=clamp(Math.round(i),0,n);const u=`fr${G.dir}/${k}/${String(i).padStart(4,'0')}.jpg`;if(!cache.has(u)){cache.set(u,fetch(u).then(r=>r.blob()).then(b=>createImageBitmap(b)));}const v=cache.get(u);cache.delete(u);cache.set(u,v);return v};
+let bound=['',''];async function foot(k,f){const i=Math.floor(f),[a,b]=await Promise.all([frame(k,i),frame(k,i+1)]);if(bound[0]!==k+i){up(tA,a);up(tB,b);bound=[k+i,'']}while(cache.size>12){const[u,v]=cache.entries().next().value;cache.delete(u);(await v).close()}return f-i} // drop the oldest only after both are used
 // ---- screen quad homography: image uv -> unit square
 function homo([a,b,c,d]){const dx1=b[0]-c[0],dx2=d[0]-c[0],sx=a[0]-b[0]+c[0]-d[0],dy1=b[1]-c[1],dy2=d[1]-c[1],sy=a[1]-b[1]+c[1]-d[1],D=dx1*dy2-dx2*dy1,g=(sx*dy2-dx2*sy)/D,h=(dx1*sy-sx*dy1)/D;
 const m=[b[0]-a[0]+g*b[0],d[0]-a[0]+h*d[0],a[0],b[1]-a[1]+g*b[1],d[1]-a[1]+h*d[1],a[1],g,h,1],[A1,B1,C1,D1,E1,F1,G1,H1,I1]=m;const inv=[E1*I1-F1*H1,C1*H1-B1*I1,B1*F1-C1*E1,F1*G1-D1*I1,A1*I1-C1*G1,C1*D1-A1*F1,D1*H1-E1*G1,B1*G1-A1*H1,A1*E1-B1*D1];return new Float32Array([inv[0],inv[3],inv[6],inv[1],inv[4],inv[7],inv[2],inv[5],inv[8]])}
