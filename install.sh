@@ -1904,7 +1904,7 @@ main() {
     esac
   done
   provider_arg=${provider_arg:-${CLOUDY_CLOUD_PROVIDER:-}} # an exported name resolves like the flag, so the launcher's setup offer follows the shell's provider
-  case $provider_arg in ""|instabox|self-hosted|microsandbox|host|boat|e2b) ;; *) bad "Unknown provider \"$provider_arg\"" "use --provider instabox, self-hosted, microsandbox, boat or e2b" >&2; exit 2 ;; esac
+  case $provider_arg in ""|instabox|self-hosted|microsandbox|host|boat|e2b) ;; *) bad "Unknown provider \"$provider_arg\"" "use --provider instabox, self-hosted, microsandbox, host, boat or e2b" >&2; exit 2 ;; esac
   if [ -n "$default_profile_arg" ]; then
     if [ "$default_profile_arg" != claude ] && ! [[ $default_profile_arg =~ ^[A-Za-z][A-Za-z0-9_-]{0,31}$ ]]; then bad "Invalid default profile name" "use claude or a profile name from profiles.json" >&2; exit 2; fi
   fi

@@ -24,6 +24,7 @@ import { OPENCODE_VERSION, OPENCODE_SESSION, opencodeDir, opencodeInstructions, 
 import { createLocalStream, pruneStreams, streamsDir } from './stream.mjs';
 import { redact, redactText, GH_PULL_URL } from './events.mjs';
 import { writeSecretFile } from './providers/index.mjs';
+import { PROVIDERS } from './providers/facts.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
 import { createSnapshotManager, markShallow } from './snapshot.mjs';
@@ -739,14 +740,14 @@ async function turnOnce(a, message, ctx, t, deadline) {
 // Stay 1 MiB under the provider's upload limit. Over that, upload only the commits GitHub lacks.
 const BUNDLE_MARGIN = 1024 * 1024;
 
-const limitText = (e, plan, kind) => {
+const limitText = (e, plan, kind, provider) => {
   const s = `${e?.code ?? ''} ${e?.message ?? ''}`;
   const waitedQuota = Math.round(QUOTA_GIVE_UP_MS / 60_000); // minutes the queue already retried quota and concurrency limits
   const waitedRate = Math.round(((e?.retryAfterSeconds ?? e?.retryAfter) > 0 ? (e.retryAfterSeconds ?? e.retryAfter) : 60) * ((MAX_START_TRIES - 1) * MAX_START_TRIES / 2) / 60); // backoff 1x, 2x, 3x ... between the tries
   if (e?.code === 'machine_not_on_plan') return `${guide('machine_not_on_plan', { plan, kind })}\nProvider message: ${e?.message}`;
-  if (/concurrency_limit/.test(s)) return `${guide('concurrency_limit', { plan, waited: waitedQuota })}\nProvider message: ${e?.message}`;
-  if (/quota_exceeded/.test(s)) return `${guide('quota_exceeded', { plan, waited: waitedQuota })}\nProvider message: ${e?.message}`;
-  if (/rate_limited/.test(s)) return `${guide('rate_limited', { plan, waited: waitedRate })}\n(Still limited after ${MAX_START_TRIES} tries.) Provider message: ${e?.message}`;
+  if (/concurrency_limit/.test(s)) return `${guide('concurrency_limit', { plan, provider, waited: waitedQuota })}\nProvider message: ${e?.message}`;
+  if (/quota_exceeded/.test(s)) return `${guide('quota_exceeded', { plan, provider, waited: waitedQuota })}\nProvider message: ${e?.message}`;
+  if (/rate_limited/.test(s)) return `${guide('rate_limited', { plan, provider, waited: waitedRate })}\n(Still limited after ${MAX_START_TRIES} tries.) Provider message: ${e?.message}`;
 };
 
 // Label values: letters, digits, "_", "." and "-" only, at most 60 characters, so no provider rejects them.
@@ -806,7 +807,7 @@ function credentialsFor(candidate, a, env) {
 }
 
 // For cloud_agent_explain: why this provider's credentials would be refused, or undefined. Names keys, never values.
-const HOSTED_KEYS = { INSTABOX_API_KEY: ['INSTABOX_API_KEY', 'CLOUDY_CLOUD_INSTABOX_API_KEY'], BOAT_API_KEY: ['BOAT_API_KEY'], E2B_API_KEY: ['E2B_API_KEY'], CLOUDY_CLOUD_HOSTS: ['CLOUDY_CLOUD_HOSTS'] };
+const HOSTED_KEYS = Object.fromEntries(Object.values(PROVIDERS).filter((p) => p.needsKey).map((p) => [p.keyName, [p.keyName, ...(p.altKeys ?? [])]]));
 function credentialProblem(p, a, env) {
   const missing = (name) => `${name} is not set, and provider ${p.name} needs it.\nNext step: run cloudycloud setup, or add ${name}=... to ~/.config/cloudy-cloud/env, then call cloud_agent_explain again.`;
   if (HOSTED_KEYS[p.keyName]?.every((n) => !env[n])) return missing(p.keyName);
@@ -901,6 +902,7 @@ async function setup(a, ctx) {
             addStartupTiming(a, 'provider_creation', performance.now() - createStarted);
           } catch (error) {
             addStartupTiming(a, 'provider_creation', performance.now() - createStarted, 'failed');
+            if (error && typeof error === 'object' && !error.provider && Object.isExtensible(error)) error.provider = p.name; // whose limit it was
             throw error;
           }
           finally { delete a.machineCreatingProvider; }
@@ -1547,7 +1549,7 @@ async function work(a, message, first, ctx, t) {
     if (!a.recoveryCreateAttempted) await releaseRecoveryLock(a).catch(() => {});
     a.job?.reason(e);
     log('error:', ctx.scrub(e?.message));
-    r = { error: true, text: limitText(e, ctx.queue.plan?.(), a.kind?.label) ?? e?.guideText ?? (e?.code === 'size_not_allowed' && a.size ? await sizeGuide(a.size, a.provider ?? ctx.provider, true) : guide(classify(e?.message), { message: e?.message })) };
+    r = { error: true, text: limitText(e, ctx.queue.plan?.(), a.kind?.label, e?.provider ?? (a.provider ?? ctx.provider)?.name) ?? e?.guideText ?? (e?.code === 'size_not_allowed' && a.size ? await sizeGuide(a.size, a.provider ?? ctx.provider, true) : guide(classify(e?.message), { message: e?.message })) };
     if (e?.tried?.length && (a.providers?.length ?? 0) > 1) r = { ...r, text: `${r.text}\nProviders tried: ${e.tried.map((t) => `${t.name} (${[t.code, t.message].filter(Boolean).join(': ')})`).join(', ')}` };
     if (e?.lossText) r = { ...r, text: `${r.text}\n\n${e.lossText}` };
   }

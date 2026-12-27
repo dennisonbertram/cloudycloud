@@ -6,12 +6,13 @@ import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { helpText } from './cli-help.mjs';
 import { egressAllow, envLine, loadEnv, proxySecrets, savedEnv } from './config.mjs';
+import { PROVIDERS, sandboxNames } from './providers/facts.mjs';
 import { loadProviders, providerNames } from './providers/index.mjs';
 
-const KNOWN = ['instabox', 'self-hosted', 'microsandbox', 'host', 'boat', 'e2b'];
+const KNOWN = sandboxNames();
 // The setting that lets a provider keep keys off its machines. It is only suggested when loading the adapter
 // with it set really reports hasProxySecrets.
-const OPT_IN = { e2b: 'CLOUDY_CLOUD_E2B_KEYS_AT_PROXY' };
+const OPT_IN = Object.fromEntries(KNOWN.flatMap((n) => (PROVIDERS[n].optInFlag ? [[n, PROVIDERS[n].optInFlag]] : [])));
 const CLAUDE_KEYS = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'];
 
 const configFile = (env) => env.CLOUDY_CLOUD_CONFIG || join(homedir(), '.config/cloudy-cloud/env');
@@ -21,15 +22,14 @@ export const keepsKeysOff = (p) => Boolean(p.caps.hasProxySecrets);
 const handling = (off) => (off ? 'keeps your keys off its machines' : 'puts your keys on its machines');
 
 function hasKey(p, env) {
-  if (p.name === 'instabox') return !!(env.INSTABOX_API_KEY || env.CLOUDY_CLOUD_INSTABOX_API_KEY);
   // microsandbox has no key: it needs its msb program, found the way the adapter finds it.
   if (p.name === 'microsandbox') {
     return !!env.CLOUDY_CLOUD_MSB_BIN || [join(env.HOME || homedir(), '.local/bin'), ...String(env.PATH ?? '').split(delimiter)].some((d) => d && existsSync(join(d, 'msb')));
   }
-  return !!env[p.keyName];
+  return [p.keyName, ...(PROVIDERS[p.name]?.altKeys ?? [])].some((k) => env[k]);
 }
 
-const setupStep = (name) => (name === 'host' ? 'cloudycloud host start on the computer that will run sandboxes, then the command it prints here' : name === 'microsandbox' ? 'curl -fsSL https://install.microsandbox.dev | sh' : `cloudycloud setup --provider ${name}`);
+const setupStep = (name) => PROVIDERS[name]?.setupStep ?? `cloudycloud setup --provider ${name}`;
 
 // Things that would stop this provider running a job, as far as this computer can tell.
 function problems(p, env) {
@@ -157,7 +157,7 @@ async function change(cmd, name, atFront, ctx) {
     if (!hasKey(added, env)) {
       let next = `Next step: run ${setupStep(name)}\nThen run: cloudycloud providers add ${name}${atFront ? ' --first' : ''}`;
       // Without a saved list, setup makes NAME the only provider, so the follow-up puts the current one back.
-      if (!['microsandbox', 'host'].includes(name) && !saved.CLOUDY_CLOUD_PROVIDERS && names.length === 1) {
+      if (!PROVIDERS[name].setupStep && !saved.CLOUDY_CLOUD_PROVIDERS && names.length === 1) {
         next = `Next step: run ${setupStep(name)}\nSetup makes ${name} your only provider, so then run: cloudycloud providers add ${names[0]}${atFront ? '' : ' --first'}`;
       }
       ctx.err(`Not added: ${added.keyName} is not set.\n${next}`);

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { agentOn } from './always-on.mjs';
 import { defaultWorkerNote, loadEnv } from './config.mjs';
 import { PI_VERSION } from './profiles.mjs';
+import { PROVIDERS } from './providers/facts.mjs';
 import { resolveMsbBin } from './providers/microsandbox.mjs';
 
 // Pinned like the workers' installs. free-pi-cli updates itself in place when its server blocks an old version.
@@ -24,10 +25,8 @@ export const onPath = (name, env = process.env) => String(env.PATH ?? '').split(
 export function missingSetup(env) {
   if (env.CLOUDY_CLOUD_PROVIDER === 'self-hosted') return env.CLOUDY_CLOUD_SELF_HOSTED_LOCAL === '1' || env.CLOUDY_CLOUD_SSH_HOST ? '' : 'self-hosted machine (CLOUDY_CLOUD_SSH_HOST)';
   if (env.CLOUDY_CLOUD_PROVIDER === 'microsandbox') return resolveMsbBin(env) ? '' : 'microsandbox CLI (CLOUDY_CLOUD_MSB_BIN)';
-  if (env.CLOUDY_CLOUD_PROVIDER === 'boat') return env.BOAT_API_KEY ? '' : 'Boat API key';
-  if (env.CLOUDY_CLOUD_PROVIDER === 'host') return env.CLOUDY_CLOUD_HOSTS ? '' : 'registered host (cloudycloud host add)';
-  if (env.CLOUDY_CLOUD_PROVIDER === 'e2b') return env.E2B_API_KEY ? '' : 'E2B API key (E2B_API_KEY)';
-  return env.INSTABOX_API_KEY ? '' : 'Instabox API key';
+  const row = PROVIDERS[env.CLOUDY_CLOUD_PROVIDER]?.needsKey ? PROVIDERS[env.CLOUDY_CLOUD_PROVIDER] : PROVIDERS.instabox;
+  return env[row.keyName] ? '' : row.missing ?? `${row.label} API key`;
 }
 
 // -> { setup?: { cmd, args }, run: { cmd, args } }. Argument arrays only, nothing goes through a shell.

@@ -649,3 +649,21 @@ test('doctor --json says what is missing and on --status which agents have cloud
   assert.equal(typeof d.agents_on, 'object');
   assert.equal(spawnSync('/bin/sh', [launcher, 'on', '--status'], { encoding: 'utf8', input: '', env }).status, 0);
 });
+
+test('a list that starts with Instabox still forwards the other providers\' variables to the MCP server', () => {
+  const r = run({ config: `CLOUDY_CLOUD_PROVIDERS=instabox,boat\nINSTABOX_API_KEY=${IBK}\nCLAUDE_CODE_OAUTH_TOKEN=${TOK}\n`, cwd: repo('https://github.com/test/repo.git') });
+  assert.equal(r.status, 0, r.stderr);
+  const env = mcpEnv(r.argv);
+  for (const name of ['INSTABOX_API_KEY', 'BOAT_API_KEY', 'E2B_API_KEY', 'CLOUDY_CLOUD_HOSTS', 'CLOUDY_CLOUD_BOAT_TOKEN_ON_BOX', 'CLOUDY_CLOUD_E2B_TOKEN_ON_BOX', 'CLOUDY_CLOUD_E2B_KEYS_AT_PROXY']) assert.equal(env[name], `\${${name}:-}`);
+});
+
+test('plain Instabox starts no node to check the setup; another provider starts one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cc-nonode-'));
+  writeFileSync(join(dir, 'node'), `#!/bin/sh\necho "$@" >> "${join(dir, 'calls')}"\n`);
+  chmodSync(join(dir, 'node'), 0o755);
+  const check = (config) => run({ config, extraEnv: { PATH: `${dir}:/usr/bin:/bin` } });
+  assert.match(check('CLOUDY_CLOUD_PROVIDER=instabox\n').stderr, /Instabox API key/);
+  assert.equal(existsSync(join(dir, 'calls')), false);
+  check('CLOUDY_CLOUD_PROVIDER=boat\n');
+  assert.match(readFileSync(join(dir, 'calls'), 'utf8'), /facts-cli\.mjs boat/);
+});

@@ -1,9 +1,11 @@
 // Parser for `claude -p --output-format stream-json --verbose` output, and the progress line shown to the user.
 // Only these events matter: `assistant` (tool_use blocks, usage per message id) and `result` (the final answer).
 // Lines that are not JSON (stderr mixed into a Instabox background log) are ignored.
+import { PROVIDERS } from './providers/facts.mjs';
 
 const ARG_KEYS = ['file_path', 'path', 'notebook_path', 'command', 'pattern', 'url', 'query', 'description'];
-const TOKEN_LIKE = /\b(?:sk-|ghp_|gho_|github_pat_|ibk_|cch_)[A-Za-z0-9_-]+/g;
+const PREFIXES = ['sk-', 'ghp_', 'gho_', 'github_pat_', ...Object.values(PROVIDERS).flatMap((p) => p.keyPrefix ?? [])];
+const TOKEN_LIKE = new RegExp(`\\b(?:${PREFIXES.join('|')})[A-Za-z0-9_-]+`, 'g');
 const STEP_MAX = 60;
 export const STATUS_MAX = 200;
 export const LOCAL_ALIAS = 'worker';
