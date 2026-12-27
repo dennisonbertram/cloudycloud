@@ -163,3 +163,14 @@ test('model cost keeps the latest total of each session and sums different sessi
   assert.match(run('s1', undefined), /model unknown/);
   assert.match(run('s1', 0.0115), /model unknown/);
 });
+
+test('jobs <id> refuses a run ID and an unknown job id, each with a next step', async () => {
+  const f = await setup();
+  createJobs(f.env).track({ id: 'ffffffff', branch: 'cloudy-cloud/ffffffff' });
+  const runId = '123e4567-e89b-12d3-a456-426614174000';
+  assert.deepEqual(jobsCommand([runId], { env: f.env }), { code: 2, err: `${runId} is a run ID, not a job ID.\nNext step: cloudycloud resume ${runId}` });
+  const missing = jobsCommand(['00000000'], { env: f.env });
+  assert.equal(missing.code, 1);
+  assert.match(missing.err, /No job record for 00000000\.\nNext step: run cloudycloud jobs/);
+  assert.equal(jobsCommand(['ffffffff'], { env: f.env }).code, 0);
+});
