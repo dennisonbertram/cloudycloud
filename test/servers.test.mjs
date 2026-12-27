@@ -271,6 +271,9 @@ test('list: used slots, servers from elsewhere, a provider that fails, and one t
   await thrown(w.make({ tty: false }).releaseElsewhere('cc-ffffffff-00000001'));
   await s.releaseElsewhere('cc-ffffffff-00000001');
   w.servers.clear();
+  w.left = [{ kind: 'ip', id: 'ip-1', price: null }];
+  assert.equal((await s.list()).servers[0].state, 'returning'); assert.equal(w.records().length, 1, 'an address that still bills keeps the record');
+  updateServers(w.env, (st) => { st.servers[0].state = 'ready'; }); w.left = [];
   assert.equal((await s.list()).servers[0].state, 'gone');
   assert.deepEqual((await s.list()).servers, []);
 });

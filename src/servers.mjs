@@ -406,8 +406,11 @@ export function createServers(env = process.env, deps = {}) {
       const a = asked.find((x) => x.provider === s.provider);
       let state = s.state;
       if (s.id && s.state === 'ready' && a && !a.error && !a.rows.some((r) => r.marker === s.marker)) {
-        const there = await driverOf(s.provider).then((x) => x.get(s.id)).catch(() => true);
-        if (!there) { state = 'gone'; forget(s.name); }
+        // An address or a disk can bill after the server itself is gone. Then the timer keeps trying to return the rest.
+        const bills = await driverOf(s.provider).then(async (x) => await x.get(s.id) ? 'ready' : (await x.leftovers({ id: s.id, marker: s.marker })).length ? 'returning' : undefined).catch(() => 'ready');
+        if (bills === 'returning') patch(s.name, { state: 'returning' }, ['ready']);
+        else if (!bills) forget(s.name);
+        state = bills ?? 'gone';
       }
       if (!a && !problems.some((p) => p.provider === s.provider)) problems.push({ provider: s.provider, problem: 'its key is not saved here.' });
       const hourly = hourlyTotal(s.price), hours = Math.max(1, Math.ceil((d.now() - Date.parse(s.orderedAt)) / HOUR));
