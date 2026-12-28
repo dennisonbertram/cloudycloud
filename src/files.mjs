@@ -220,11 +220,10 @@ export async function fetchFiles(a, ctx, until = Infinity) {
         left -= data.length;
       }
       unpack(deps, badPath, path.join(work, 'parts'), path.join(work, 'out'), list);
-      if (fs.existsSync(target)) { // keep who may read it; rmdir refuses a folder that got a file meanwhile
-        fs.chmodSync(path.join(work, 'out'), fs.statSync(target).mode & 0o777);
-        fs.rmdirSync(target);
-      }
-      fs.renameSync(path.join(work, 'out'), target);
+      let mode; // keep who may read an existing folder
+      if (fs.existsSync(target)) { mode = fs.statSync(target).mode & 0o777; fs.chmodSync(path.join(work, 'out'), mode | 0o700); fs.rmdirSync(target); } // rmdir refuses a folder that got a file meanwhile
+      fs.renameSync(path.join(work, 'out'), target); // Linux does not move a folder that is read-only
+      if (mode !== undefined) fs.chmodSync(target, mode);
     }
     a.files.out = { dir: to.dir, status: 'copied', machine_dir: filesOut(a.home), files: list.files, skipped: list.skipped };
     a.filesUnsaved = false;
