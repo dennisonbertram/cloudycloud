@@ -462,52 +462,58 @@ setup_service() {
 
 # claude_saved NAME [DETAIL]: check_setup's line for the Claude credential cloud agents use. A token readable here is
 # tested with one tiny request, once per run. It updates the caller's fails and setupfix.
-CLAUDE_RESULT=""
+CLAUDE_RESULT=""; CLAUDE_ACCOUNT=""
+# Prints the saved account only when it is an email address, so a damaged file cannot put a key on the screen.
+saved_account() { get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT | grep -E '^[^[:space:]@]+@[^[:space:]@]+$' || true; }
 claude_saved() {
   local token acct="" reason last who
   token=$(eff CLAUDE_CODE_OAUTH_TOKEN)
   if [ "$1" != CLAUDE_CODE_OAUTH_TOKEN ]; then ok "A Claude credential is saved" "${2:-}"; return; fi
   if [ -z "$token" ] || { [ "$provider" = instabox ] && is_proxied "$1"; }; then # agents get the stored secret
-    acct=$(get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT)
+    acct=$(saved_account)
     ok "A Claude credential is saved" "${acct:+account $acct}"
     [ -n "$acct" ] || hint "Its account is not known. Setup saves it with the next token you add."
     hint "Instabox keeps the value, so it cannot be tested from this computer."
-    # Job records name no account, so this says "last Claude job", never that it ran on the account above.
+    # Job records name no account, so this never says that it ran on the account above. A job that ended for
+    # another reason says nothing about the account and is passed over.
     last=$(node --input-type=module -e '
       const { createJobs } = await import(process.argv[1]);
-      const said = (j) => ({ usage_limit: "warn|at its usage limit", account_rejected: "warn|the account was rejected" })[j.reason] ?? (j.outcome === "done" ? "ok|finished" : "");
+      const said = (j) => ({ usage_limit: "warn|the account was at its usage limit", account_rejected: "warn|the account was rejected" })[j.reason] ?? (j.outcome === "done" ? "ok" : "");
       const j = createJobs().list().filter((j) => j.agent === "claude" && !j.profile && j.ended && said(j)).sort((a, b) => b.ended - a.ended)[0];
       if (j) {
         const min = Math.max(1, Math.floor((Date.now() - j.ended) / 60000)), [n, unit] = min < 60 ? [min, "minute"] : min < 1440 ? [Math.floor(min / 60), "hour"] : [Math.floor(min / 1440), "day"];
-        const [status, what] = said(j).split("|");
-        console.log(`${status}|Last Claude job, ${n} ${unit}${n === 1 ? "" : "s"} ago: ${what}`);
+        const [status, why] = said(j).split("|"), ago = `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+        console.log(why ? `${status}|A Claude job stopped ${ago}: ${why}` : `ok|A Claude job completed ${ago}`);
       }' "file://$root/src/jobs.mjs" 2>/dev/null) || last=""
     [ -z "$last" ] || "${last%%|*}" "${last#*|}"
     return
   fi
-  if command -v claude >/dev/null 2>&1; then acct=$(claude_account "$token"); fi
-  # The saved account describes the saved token, not a different one exported in the shell.
-  if [ -z "$acct" ] && [ "$token" = "$(get_saved CLAUDE_CODE_OAUTH_TOKEN)" ]; then acct=$(get_saved CLOUDY_CLOUD_TOKEN_ACCOUNT); fi
   if ! command -v claude >/dev/null 2>&1; then
-    warn "A Claude credential is saved" "${acct:+account $acct}"
+    warn "A Claude credential is saved"
     hint "It could not be checked: claude is not installed on this computer."
     return
   fi
   if [ -z "$CLAUDE_RESULT" ]; then
     [ "$UI" != 1 ] || spin_start "Checking the Claude token" # no line when piped: doctor --json reads these
     CLAUDE_RESULT=$(claude_check "$token")
+    CLAUDE_ACCOUNT=$(claude_account "$token")
     spin_stop
   fi
+  acct=$CLAUDE_ACCOUNT
+  # The saved account describes the saved token, not a different one exported in the shell.
+  if [ -z "$acct" ] && [ "$token" = "$(get_saved CLAUDE_CODE_OAUTH_TOKEN)" ]; then acct=$(saved_account); fi
   who=${acct:+account $acct}; reason=${CLAUDE_RESULT#* }
   case $CLAUDE_RESULT in
     ok) ok "The Claude token works" "$who" ;;
     limit*) warn "The Claude account is at its usage limit" "$who"
       hint "$reason"
       hint "Cloud agents cannot run on it until the limit resets." ;;
-    fail*) bad "Claude rejected the saved token" "$who"; fails=1
+    fail*) bad "Claude rejected the token" "$who"; fails=1
       hint "$reason"
-      [ "$token" = "$(get_saved "$1")" ] || hint "The token comes from $1 in your shell. Unset it first."
-      if [ "$provider" = microsandbox ] || [ "$provider" = host ]; then
+      if [ "$token" != "$(get_saved "$1")" ]; then
+        hint "The token comes from $1 in your shell, not from"
+        hint "$(cfg). Unset it, then run cloudycloud doctor again."
+      elif [ "$provider" = microsandbox ] || [ "$provider" = host ]; then
         hint "Sign in with another account: run claude setup-token, then"
         hint "replace $1 in $(cfg)."
       else setupfix=1; hint "Run setup again and sign in with another account."; fi ;;
@@ -1119,12 +1125,12 @@ as_token() {
 
 # claude_account [TOKEN]: prints the email of the Claude account (the local login, or the one the token belongs to).
 claude_account() {
-  local json
-  if [ -n "${1:-}" ]; then json=$(as_token "$1" claude auth status </dev/null 2>/dev/null) || true
-  else json=$(claude auth status </dev/null 2>/dev/null) || true; fi
-  printf '%s' "$json" | node -e '
-    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
-    const e=j.email||(j.account&&j.account.email)||j.emailAddress||"";console.log(/^[^\s@]+@[^\s@]+$/.test(e)?e:"")}catch{console.log("")}})' 2>/dev/null || true
+  local run='
+    const r=require("child_process").spawnSync("claude",["auth","status"],{encoding:"utf8",stdio:["ignore","pipe","ignore"],timeout:15000,killSignal:"SIGKILL"});
+    try{const j=JSON.parse(r.stdout);
+    const e=j.email||(j.account&&j.account.email)||j.emailAddress||"";console.log(/^[^\s@]+@[^\s@]+$/.test(e)?e:"")}catch{console.log("")}'
+  if [ -n "${1:-}" ]; then (as_token "$1" node -e "$run") 2>/dev/null || true
+  else node -e "$run" 2>/dev/null || true; fi
 }
 
 # claude_check TOKEN: one tiny request. Prints "ok", "limit REASON", "fail REASON" or "unrun REASON". The token goes in the environment only.
@@ -1132,9 +1138,9 @@ claude_check() {
   local f rc pid wd out reason secs=${CLOUDY_CLOUD_CHECK_SECONDS:-60}
   f=$(mktemp) || { echo "unrun could not create a temporary file"; return; }
   trap 'rm -f "${f:-}"' EXIT # runs in $(...), so an interrupted check leaves no file
-  ( as_token "$1" claude -p --model haiku "Reply with ok" ) </dev/null >"$f" 2>&1 &
+  ( as_token "$1" claude -p --model haiku --no-session-persistence --settings '{"disableAllHooks":true}' "Reply with ok" ) </dev/null >"$f" 2>&1 &
   pid=$!
-  ( sleep "$secs" & sp=$!; trap 'kill $sp 2>/dev/null; exit 0' TERM; wait $sp; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+  ( sleep "$secs" & sp=$!; trap 'kill $sp 2>/dev/null; exit 0' TERM; wait $sp; kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
   wd=$!
   wait "$pid" 2>/dev/null; rc=$?
   kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null

@@ -263,7 +263,7 @@ test('check-only warns, and passes, when the Claude account is at its usage limi
 test('check-only fails when Claude rejects the saved token, and says what to do', () => {
   const r = doctorRig({ claude: claudeStub({ fail: '401 invalid authentication credentials\n' }) }).run();
   assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stdout, /Claude rejected the saved token[\s\S]*401 invalid[\s\S]*sign in with another account/);
+  assert.match(r.stdout, /Claude rejected the token[\s\S]*401 invalid[\s\S]*sign in with another account/);
   assert.match(r.stdout, /Check failed.*--provider boat/);
 });
 
@@ -286,24 +286,37 @@ function proxyRig(...records) {
 
 test('check-only cannot test a proxy-secret token and warns when the last Claude job hit a usage limit', () => {
   const out = proxyRig([2 * 60 + 5, 'failed', 'usage_limit'], [300, 'done'], [1, 'stopped', 'cancelled']); // a cancelled job says nothing about the account
-  assert.match(out, /(!|warn) +Last Claude job, 2 hours ago: at its usage limit/);
+  assert.match(out, /(!|warn) +A Claude job stopped 2 hours ago: the account was at its usage limit/);
 });
 
 test('check-only warns, without failing, when the last Claude job was rejected', () => {
   const out = proxyRig([3 * 1440, 'failed', 'account_rejected']);
-  assert.match(out, /(!|warn) +Last Claude job, 3 days ago: the account was rejected/);
+  assert.match(out, /(!|warn) +A Claude job stopped 3 days ago: the account was rejected/);
   assert.doesNotMatch(out, /Claude rejected|\[x\].*Claude/);
 });
 
 test('check-only shows a finished last Claude job and ignores a newer profile job', () => {
   const out = proxyRig([10, 'done'], [1, 'failed', 'usage_limit', 'kimi']);
-  assert.match(out, /(\[ok\]|ok) +Last Claude job, 10 minutes ago: finished/);
+  assert.match(out, /(\[ok\]|ok) +A Claude job completed 10 minutes ago/);
   assert.doesNotMatch(out, /usage limit/);
 });
 
 test('check-only leaves out the last job line without a usable record', () => {
-  assert.doesNotMatch(proxyRig(), /last Claude job/i);
-  assert.doesNotMatch(proxyRig([1, 'failed', 'usage_limit', 'kimi']), /last Claude job/i);
+  assert.doesNotMatch(proxyRig(), /A Claude job/);
+  assert.doesNotMatch(proxyRig([1, 'failed', 'usage_limit', 'kimi']), /A Claude job/);
+});
+
+test('check-only never prints a saved account that is not an email address', () => {
+  const g = doctorRig({ claude: claudeStub(), provider: 'instabox', saved: `INSTABOX_API_KEY=ibk_x\nCLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\nCLOUDY_CLOUD_TOKEN_ACCOUNT=${TOKEN}\n` });
+  assert.match(g.run().stdout, /Its account is not known/); // run() checks that the token is not in the output
+});
+
+test('check-only does not blame the saved token for one exported in the shell', () => {
+  const g = doctorRig({ claude: claudeStub({ fail: '401 invalid authentication credentials\n' }) });
+  g.env.CLAUDE_CODE_OAUTH_TOKEN = `${TOKEN}zz`;
+  const out = g.run().stdout;
+  assert.match(out, /comes from CLAUDE_CODE_OAUTH_TOKEN in your shell/);
+  assert.doesNotMatch(out, /Run setup again and sign in/);
 });
 
 test('doctor --json carries the Claude account and result', () => {
@@ -313,7 +326,7 @@ test('doctor --json carries the Claude account and result', () => {
   assert.deepEqual(line, { status: 'ok', message: 'The Claude token works', detail: 'account me@example.com' });
   const bad = JSON.parse(doctorRig({ claude: claudeStub({ fail: '401 invalid authentication credentials\n' }) }).run([launcher, 'doctor', '--json']).stdout);
   assert.equal(bad.ok, false);
-  assert.equal(bad.checks.find((c) => c.message === 'Claude rejected the saved token').status, 'fail');
+  assert.equal(bad.checks.find((c) => c.message === 'Claude rejected the token').status, 'fail');
   assert.match(bad.next_step, /--provider boat/);
 });
 
