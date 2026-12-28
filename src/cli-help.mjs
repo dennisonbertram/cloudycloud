@@ -119,7 +119,7 @@ const cmds = {
     ['--repo PATH', 'Bind cloud agents to this workspace (default: the current directory)'],
     ['--session NAME', 'Share cloud agents across MCP client connections and reconnects; combine with --repo'],
   ], note: 'Named sessions use one private local owner process while agents are open. The server reads its keys from ~/.config/cloudy-cloud/env itself; run `cloudycloud setup` once first. For Claude Code, Codex, opencode, pi and OMP, `cloudycloud on` registers this server for you.' },
-  run: { desc: 'Give one cloud agent a task and print its result when it finishes.', usages: [['run', '[--repo PATH]', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--max-minutes N]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
+  run: { desc: 'Give one cloud agent a task and print its result when it finishes.', usages: [['run', '[--repo PATH]', '[--profile NAME]', '[--workspace PATH]', '[--session NAME]', '[--timeout SECONDS]', '[--description TEXT]', '[--model NAME]', '[--issue N]', '[--base REF]', '[--check COMMAND]', '[--check-rounds N]', '[--check-timeout MINUTES]', '[--on-loss continue]', '[--max-minutes N]', '[--files-in DIR]', '[--files-out DIR]', '[--explain]', '[--json]', '--', '<prompt>']], rows: [
     ['--repo PATH', 'Repository with a github.com origin (default: the one you are in)'],
     ['--profile NAME', 'Profile (model and agent program) (default: saved default profile)'],
     ['--workspace PATH', 'Run the agent in a directory inside the bound repository'],
@@ -134,10 +134,12 @@ const cmds = {
     ['--check-timeout MINUTES', 'Time limit for one check run, 1 to 60 (default: 15)'],
     ['--on-loss continue', 'If the machine is confirmed gone during a turn, continue the job once on a new machine from the last pushed commit'],
     ['--max-minutes N', 'Cap for the whole job, 15 or more, counted from the machine start; its work is pushed and the machine deleted before then (default: no cap)'],
+    ['--files-in DIR', 'Folder to copy to the agent\'s machine, outside the repo, before it starts'],
+    ['--files-out DIR', 'Empty or new folder that gets the files the agent made for you, copied before its machine is deleted'],
     ['--explain', 'Preview local eligibility without starting an agent'],
     ['--prompt TEXT', 'Task prompt, equivalent to text after --'],
     ['--json', 'Write one structured result object to stdout'],
-  ], note: 'A real run prints its run ID to stderr once the agent is accepted, before waiting. Resume it as the same local user with `cloudycloud resume RUN-ID`; the saved repo is used. Use -- to separate options from the prompt. Any legacy-config migration notice is written to stderr.' },
+  ], note: 'A real run prints its run ID to stderr once the agent is accepted, before waiting. Resume it as the same local user with `cloudycloud resume RUN-ID`; the saved repo is used. Use -- to separate options from the prompt. Each files folder holds at most 500 MB and 2,000 files; links and .git folders are skipped and listed. If the files cannot be copied back, the machine is kept. Any legacy-config migration notice is written to stderr.' },
   resume: { desc: 'Reconnect to a foreground run started on this computer.', usages: [['resume', 'RUN-ID', '[--json]', '[--timeout SECONDS]']], rows: [
     ['RUN-ID', 'The ID printed by `cloudycloud run`'],
     ['--json', 'Write one structured result object to stdout'],

@@ -10,9 +10,10 @@ import { createNamedSessionTransport } from './session-transport.mjs';
 import { currentRepo, loadEnv } from './config.mjs';
 import { combine, loadProviders } from './providers/index.mjs';
 import { explainSubagent } from './run-subagent.mjs';
+import { FILES_META } from './files.mjs';
 import { CONDITIONAL_STOP_EXTENSION } from './mcp.mjs';
 
-const usage = 'Usage: cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--json] [--explain] -- PROMPT';
+const usage = 'Usage: cloudycloud run [--repo PATH] [--profile NAME] [--workspace PATH] [--session NAME] [--timeout SECONDS] [--check COMMAND] [--check-rounds N] [--check-timeout MINUTES] [--on-loss continue] [--max-minutes N] [--files-in DIR] [--files-out DIR] [--json] [--explain] -- PROMPT';
 const resumeUsage = 'Usage: cloudycloud resume RUN-ID [--json] [--timeout SECONDS]';
 const MAX_TIMEOUT_SECONDS = 86_400;
 const packageVersion = createRequire(import.meta.url)('../package.json').version;
@@ -56,7 +57,7 @@ export function parse(argv) {
     if (arg === '--json') { out.json = true; continue; }
     if (arg === '--explain') { out.explain = true; continue; }
     if (arg === '--help' || arg === '-h') { out.help = true; continue; }
-    if (['--repo', '--profile', '--workspace', '--session', '--timeout', '--description', '--model', '--issue', '--base', '--prompt', '--check', '--check-rounds', '--check-timeout', '--on-loss', '--max-minutes'].includes(arg)) {
+    if (['--repo', '--profile', '--workspace', '--session', '--timeout', '--description', '--model', '--issue', '--base', '--prompt', '--check', '--check-rounds', '--check-timeout', '--on-loss', '--max-minutes', '--files-in', '--files-out'].includes(arg)) {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw new Error(`${arg} needs a value`);
       if (arg === '--timeout') {
@@ -67,7 +68,8 @@ export function parse(argv) {
         out[{ '--check-rounds': 'check_rounds', '--check-timeout': 'check_timeout_minutes', '--max-minutes': 'max_minutes' }[arg]] = Number(value);
       } else if (arg === '--on-loss' && value !== 'continue') {
         throw new Error('--on-loss takes the value continue');
-      } else out[arg.slice(2).replaceAll('-', '_')] = value;
+      } else if (arg.startsWith('--files-')) out[arg.slice(2).replace('-', '_')] = resolve(value);
+      else out[arg.slice(2).replaceAll('-', '_')] = value;
       continue;
     }
     if (arg.startsWith('-')) throw new Error(`unknown option ${arg}`);
@@ -112,7 +114,7 @@ function rpcClient(transport) {
   return { request, notify };
 }
 
-const toolCall = async (client, name, args) => client.request('tools/call', { name, arguments: args }, name === 'cloud_agent_wait' ? ((args.timeout_seconds ?? 600) * 1000 + 5000) : 15_000);
+const toolCall = async (client, name, args, more) => client.request('tools/call', { name, arguments: args, ...more }, name === 'cloud_agent_wait' ? ((args.timeout_seconds ?? 600) * 1000 + 5000) : 15_000);
 const outputText = (result) => result?.content?.find((block) => block.type === 'text')?.text ?? '';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -143,6 +145,7 @@ const applyStopOutcomeCheckpoint = (record, outcome) =>
     ? { ...record, cached_result: { ...record.cached_result, checkpoint_sha: outcome.checkpoint_sha } }
     : record;
 
+const filesMeta = (o) => (o.files_in || o.files_out ? { _meta: { [FILES_META]: { files_in: o.files_in, files_out: o.files_out } } } : {});
 const jobOptions = (o) => ({ ...(o.max_minutes !== undefined && { max_minutes: o.max_minutes }), ...checkOptions(o) });
 const checkOptions = (o) => (o.check ? { check: o.check, ...(o.check_rounds !== undefined && { check_rounds: o.check_rounds }), ...(o.check_timeout_minutes !== undefined && { check_timeout_minutes: o.check_timeout_minutes }) } : {});
 // A check that failed or did not run makes the command exit non-zero, even though the worker itself succeeded.
@@ -164,13 +167,13 @@ async function run(options, resumeRecord) {
       ...(options.base && { base: options.base }),
       ...jobOptions(options),
       ...(options.on_loss && { on_loss: options.on_loss }),
-    }, { env, cwd: repo, provider, providers, open: new Map(), tasks: new Map() });
+    }, { env, cwd: repo, provider, providers, open: new Map(), tasks: new Map(), mcpReq: filesMeta(options) });
     return explained.structuredContent ?? { status: 'failed', error: true, message: outputText(explained) || 'No explanation was returned.' };
   }
   if (resumeRecord && repo !== resumeRecord.repo) throw new Error(`Run ${resumeRecord.id} belongs to ${resumeRecord.repo}; resume it from that repository.`);
   const id = resumeRecord?.id ?? randomUUID();
   const name = resumeRecord?.session ?? options.session ?? `run-${randomBytes(6).toString('hex')}`;
-  let record = resumeRecord ?? { id, uid: currentUid(), repo, session: name, agent_id: null, description: options.description ?? options.prompt.replace(/\s+/g, ' ').slice(0, 80), ...(options.check && { check: options.check }), created_at: Date.now() };
+  let record = resumeRecord ?? { id, uid: currentUid(), repo, session: name, agent_id: null, description: options.description ?? options.prompt.replace(/\s+/g, ' ').slice(0, 80), ...(options.check && { check: options.check }), ...((options.files_in || options.files_out) && { files: true }), created_at: Date.now() };
   if (!resumeRecord) {
     writeRunRecord(record);
   }
@@ -207,7 +210,7 @@ async function run(options, resumeRecord) {
         if (!record.agent_id) throw new Error('The worker start was not confirmed before the original terminal disconnected; refusing to start a duplicate worker.');
         agentId = record.agent_id;
         started = { structuredContent: { agent_id: agentId, branch: record.branch, provider: record.provider, profile: record.profile } };
-      } else started = await toolCall(client, 'cloud_agent', args);
+      } else started = await toolCall(client, 'cloud_agent', args, filesMeta(options));
     }
     catch (error) {
       final = {
@@ -239,8 +242,8 @@ async function run(options, resumeRecord) {
       ? `Keep the worker open. Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}, call cloud_agent_message for ${agentId} to ask it to commit and push the remaining workspace changes, then inspect cloud_agent_result before stopping it.`
       : `Keep the worker open. Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_result and cloud_agent_list for ${agentId}; workspace status was not confirmed, so do not stop it until you have checked for uncommitted work.`;
     const preserveFailure = (agent) => ({ ...agent, status: 'failed', error: true, preserve_worker: true, recoverable: true, session: name, repo,
-      message: agent.workspace_dirty === true ? 'The worker left uncommitted workspace changes; the CLI kept it open for recovery.' : 'The worker workspace status could not be confirmed; the CLI kept it open for inspection.',
-      action: preserveAction(agent) });
+      message: agent.files?.out?.status === 'failed' ? `The files of the agent could not be copied to ${agent.files.out.dir}: ${agent.files.out.error}. The machine is kept.` : agent.workspace_dirty === true ? 'The worker left uncommitted workspace changes; the CLI kept it open for recovery.' : 'The worker workspace status could not be confirmed; the CLI kept it open for inspection.',
+      action: agent.files?.out?.status === 'failed' ? `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)}. ${agent.files.out.next}` : preserveAction(agent) });
     const changedTurnFailure = () => ({ status: 'failed', error: true, recoverable: true, preserve_worker: true, agent_id: agentId, session: name, repo,
       message: 'The worker has a newer turn than the one attached to this run; the CLI left it open.',
       action: `Reconnect with cloudycloud mcp-server --session ${name} --repo ${shellQuote(repo)} and inspect cloud_agent_list and cloud_agent_result for ${agentId} before deciding what to stop.` });
@@ -290,6 +293,11 @@ async function run(options, resumeRecord) {
     }
     // An older session owner ignores `check`; that must not read as success, now or when `resume` replays the saved result.
     if (record.check && !final.check && !final.error) final.check = { status: 'not_run', command: record.check, reason: 'the session owner did not run it; restart the session with an updated cloudy-cloud' };
+    // An older session owner ignores the files options, so the agent ran without them.
+    if (record.files && !final.files && final.status === 'completed') {
+      final = { ...final, status: 'failed', error: true, preserve_worker: !final.cap_reached, recoverable: true, session: name, repo, message: 'The session owner is an older version that ignored --files-in and --files-out, so the agent ran without your files and none came back.',
+        action: `Stop agent ${agentId} when its work is safe (cloudycloud machines stop ${agentId}), then run the command again without --session or with a new session name.` };
+    }
     if (final.status === 'completed' && !final.cap_reached) {
       if (final.preserve_worker) {
         final = preserveFailure(final);
@@ -330,7 +338,8 @@ async function run(options, resumeRecord) {
       status: final.status,
       ...(final.turn_id && { turn_id: final.turn_id }),
       ...(final.cleanup_error && { cleanup_error: true }), // cleanup is recorded separately; the completed result above stays replayable
-      ...(!record.cached_result && !timedOut && final.turn_id && typeof final.result === 'string' && { cached_result: final }),
+      ...(!record.cached_result && !timedOut && final.files?.out?.status !== 'failed' && // resume asks the owner again: the copy may have worked since
+         final.turn_id && typeof final.result === 'string' && { cached_result: final }),
       updated_at: Date.now(),
     };
     writeRunRecord(record);

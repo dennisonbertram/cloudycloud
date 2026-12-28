@@ -25,6 +25,11 @@ reply() {
 commit() { git add -A; git -c user.name=x -c user.email=x@x commit -qm "$1"; }
 case "$p" in
   OWN-*) n=\${p#OWN-}; echo "$n" > "own-$n.txt"; commit "own $n"; git push -q origin HEAD; reply "own $n" ;;
+  FILESLINK*) mv ../files-out ../moved; ln -s /etc ../files-out; reply "linked" ;; # a folder that cannot be copied back
+  FILESFIX*) mv ../files-out ../moved2; mv ../moved ../files-out; echo ok > ../files-out/late.txt; reply "fixed" ;;
+  FILES*) # copies what it was given, and adds a page, a link, a repo and a big file
+    o=../files-out; cp -R ../files-in/. $o/ 2>/dev/null; mkdir -p $o/site $o/.git; echo '<h1>hi</h1>' > $o/site/page.html; chmod +x $o/site/page.html
+    echo evil > $o/.git/config; ln -s /etc/passwd $o/link; head -c 9000000 /dev/zero > $o/big.bin; reply "files" ;;
   UNPUSHED*) echo unpushed > unpushed.txt; commit unpushed; reply "\${resumed}committed only" ;;
   PUSH_DIRTY*) echo pushed > pushed.txt; commit pushed; git push -q origin HEAD; echo dirty > dirty-after-push.txt; reply "pushed with dirty changes" ;;
   DIRTY*) echo newfile > notes.txt; echo dirty >> a.txt; reply "dirty" ;;
@@ -87,7 +92,11 @@ export async function fakeSandbox(github = currentGithub) {
     killed: false,
     files: {
       write: (p, d) => { sbx.writes.push(p); sbx.writeAt[p] = sbx.cmds.length; return writeFile(map(p), d); },
-      read: (p) => readFile(map(p)),
+      read: async (p, o) => { // like the Instabox SDK: a file that is not text needs format 'bytes'
+        const data = await readFile(map(p));
+        if (o?.format !== 'bytes' && !data.equals(Buffer.from(data.toString()))) throw new Error("file is not UTF-8 text; read it with { format: 'bytes' }");
+        return data;
+      },
     },
     cmds: [],
     writes: [],

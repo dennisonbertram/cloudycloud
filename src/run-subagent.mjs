@@ -36,6 +36,7 @@ import { byPrice, routeMode } from './pricing.mjs';
 import { continueOnFallback, definiteModelError, providerErrorOf } from './model-fallback.mjs';
 import { saveWork, savedText } from './rescue.mjs';
 import { capArg, capFits, capTooLong, machineSeconds, countLostMachine, startCap, carryCap, workLeft, capDue, capWhy, capRefusal, capText } from './job-cap.mjs';
+import { FILES_META, fetchFiles, filesArg, filesHint, filesText, sendFiles } from './files.mjs';
 import { jobText, repoOf, REQUEST_ID, shownOutcome } from './jobs.mjs';
 
 const run = promisify(execFile);
@@ -237,7 +238,7 @@ const addStartupTiming = (a, phase, durationMs, status = 'complete') => {
 const finishStartupTimings = (a) => {
   for (const phase of STARTUP_PHASES) if (!a.startupTimings?.[phase]) endStartupTiming(a, phase, 'unavailable', null);
 };
-const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.providers && { route: routeOf(a, harnessOf(a)) }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...(a.result?.check && { check: a.result.check }), ...(a.rescue && { rescue: a.rescue }), ...(a.maxMinutes && { max_minutes: a.maxMinutes, ...(a.capAt && { cap_at: iso(a.capAt) }) }), ...(a.result?.capped && { cap_reached: true }), ...extra });
+const lifecycle = (a, extra = {}) => ({ status: a.status, agent_id: a.id, ...(a.branch && { branch: a.branch }), ...(a.profile?.name && { profile: a.profile.name }), ...(a.sandbox && a.provider?.name && { provider: a.provider.name }), ...(a.providers && { route: routeOf(a, harnessOf(a)) }), ...(a.recoveryRecord && { checkpoint_sha: a.recoveryRecord.checkpointSha, workspace: a.workspaceRel || '.' }), ...(a.turn && { turn_id: a.turn.id, turn_status: a.turn.status }), ...(a.startupTimings && { startup_timings: { ...a.startupTimings } }), ...(a.result && { result: a.result.text, error: !!a.result.error, ...pushLifecycle(a.result) }), ...(a.result?.check && { check: a.result.check }), ...(a.files && { files: structuredClone(a.files) }), ...(a.rescue && { rescue: a.rescue }), ...(a.maxMinutes && { max_minutes: a.maxMinutes, ...(a.capAt && { cap_at: iso(a.capAt) }) }), ...(a.result?.capped && { cap_reached: true }), ...extra });
 const remoteWorkspace = (a) => `${a.home}/repo${a.workspaceRel ? `/${a.workspaceRel.split(/[\\/]/).join('/')}` : ''}`;
 const harnessOf = (a) => a.profile?.harness ?? 'claude'; // 'claude' | 'pi' | 'omp' | 'codex' | 'opencode'
 const PROGRESS = { claude: createProgress, pi: createPiProgress, omp: createOmpProgress, codex: createCodexProgress, opencode: createOpencodeProgress };
@@ -428,8 +429,14 @@ async function endWork(a, ctx) {
   if (!a.sandbox || a.machineDeleted) return {};
   if (now >= deadline) return a.unsaved ? { note: `The machine reached its deadline at ${iso(deadline)} and was deleted. Its unsaved work is lost, because it could not be saved (${a.unsaved}).\nNext step: git fetch origin ${a.branch} for the work that was pushed.` } : {};
   a.saving = saveWork(a, ctx, { push: safetyPush, gone: goneProblem });
-  const s = await a.saving;
+  let s = await a.saving;
   a.saving = undefined;
+  let copied = '';
+  if (a.filesUnsaved && !moved()) {
+    await fetchFiles(a, ctx, deadline - 30_000);
+    if (a.filesUnsaved) s = { ...s, ok: false, why: [!s.ok && s.why, `its files could not be copied to ${a.files.out.dir}: ${a.files.out.error}`].filter(Boolean).join('; ') };
+    else copied = filesText(a);
+  }
   if (s.rescue) { a.rescue = s.rescue; a.rescueOld = false; a.job?.rescued(s.rescue); }
   if (moved()) return { moved: true };
   await keepCheckpoint(a, ctx, s.push);
@@ -440,7 +447,7 @@ async function endWork(a, ctx) {
     a.unsaved = s.why;
     return { kept: true, push: s.push, note: told ? '' : cap ? capText(a, s) : `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then.\nNext step: ${a.status === 'failed' ? `this agent takes no messages; ${(a.provider ?? ctx.provider)?.caps?.hasShell ? `run cloudycloud shell ${a.id} and push the work by hand` : 'read the result above'}` : `call cloud_agent_message with agent_id ${a.id} and ask it to commit and push`}, then call cloud_agent_stop.` };
   }
-  const saved = savedText(s);
+  const saved = [savedText(s), copied].filter(Boolean).join('\n');
   if (cap) return { push: s.push, note: capText(a, s, saved) };
   return { push: s.push, note: saved && `${why}, so it was stopped and its machine deleted.\n${saved}\nNext step: ${s.rescue ? `git fetch origin ${s.rescue.branch}, or call cloud_agent with base "${s.rescue.branch}" to continue from it` : 'call cloud_agent again if those files are still needed'}.` };
 }
@@ -636,7 +643,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
   // turnMs is what is left of the caller-visible turn's one deadline (computed in turn()); retries share it, they never restart it
   const turnMs = Math.max(Math.round((deadline - Date.now()) / 1000) * 1000, 1000), turnEnd = new Date(deadline).toISOString(); // the value was checked when the agent started
   const bashMs = Math.max(turnMs - 60_000, 1000); // a turn cut short by max_minutes can have less than a minute
-  const hint = `${commitHint(a.branch, a.deleteAt, a.serverTtl, turnEnd)}${a.profile ? ` ${profileHint(a.profile)}` : ''}${coord ? ` ${COORDINATOR_HINT}` : ''}`;
+  const hint = `${commitHint(a.branch, a.deleteAt, a.serverTtl, turnEnd)}${a.profile ? ` ${profileHint(a.profile)}` : ''}${coord ? ` ${COORDINATOR_HINT}` : ''}${filesHint(a)}`;
   // A Claude worker starts with one merged MCP file and --strict-mcp-config, so a repo's .mcp.json is never loaded: the image's
   // servers except `instabox` (no sign-in on the box) plus the shared ones (#145). A coordinator keeps its own flags.
   const worker = !coord && harnessOf(a) === 'claude';
@@ -1081,6 +1088,7 @@ async function setup(a, ctx) {
       addStartupTiming(a, 'repo_preparation', performance.now() - repoSetupStarted, 'failed');
       throw error;
     }
+    await sendFiles(a);
     const apt = aptPackages(env).list; // validated at start
     if (apt.length) await a.sandbox.commands.run(`sudo -n apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${apt.join(' ')}`, { cwd: a.home, timeoutMs: INSTALL_MS }).catch((e) => { throw new Error(`Could not install the apt packages ${apt.join(' ')} on the worker: ${ctx.scrub(tail(e?.stderr ?? e?.message))}`); });
     if (a.role === 'coordinator') await installCoordinator(a, ctx, a.envs);
@@ -1555,6 +1563,12 @@ async function work(a, message, first, ctx, t) {
     if (e?.lossText) r = { ...r, text: `${r.text}\n\n${e.lossText}` };
   }
   if (a.status === 'stopped' || a.stopPending) return;
+  const files = a.files?.out && (first || a.filesUnsaved); // a later turn tries a failed copy again
+  if (files && ready && a.filesReady && !r.gone) {
+    if (capDue(a)) a.filesUnsaved = true; // endWork copies them, after it saved the work in the repo
+    else await fetchFiles(a, ctx, a.capAt ? a.capAt - 3 * 60_000 : a.deleteAt ? new Date(a.deleteAt).getTime() - 30_000 : Infinity);
+  }
+  if (a.status === 'stopped' || a.stopPending) return;
   if (ready && a.sandbox && !r.gone && capDue(a)) { // the job's cap: save what is left, delete the machine, and lead the result with that
     ended = await endWork(a, ctx);
     if (ended.moved) return;
@@ -1589,6 +1603,10 @@ async function work(a, message, first, ctx, t) {
   if (r.error && a.recoveryPreviousAgent?.result) r = { ...r, text: `${r.text}\n\nOriginal agent result retained from before recovery:\n${a.recoveryPreviousAgent.result.text}` };
   if (a.check && fresh && !r.check) r = { ...r, check: { status: 'not_run', command: redactText(ctx.scrub(a.check.command)), rounds: 0, reason: 'the worker turn did not finish' } };
   if (r.check) r = { ...r, text: `${checkText(a, r)}\n\n${r.text}` }; // the outcome is the first line
+  if (files || (first && a.files)) {
+    r = { ...r, text: [r.text, filesText(a)].filter(Boolean).join('\n\n') };
+    if (a.filesUnsaved) r = { ...r, error: true, preserve_worker: !a.machineDeleted, text: `${r.text} ${a.machineDeleted ? 'The machine reached its deadline and was deleted, so they are lost.' : `The machine is kept while this session is open.\nNext step: ${a.files.out.next}.`}` };
+  }
   finishStartupTimings(a);
   a.job?.turn(r);
   a.result = { text: ctx.scrub(r.text), error: r.error, reported: false, startup_timings: { ...a.startupTimings }, ...pushLifecycle(r), ...(r.check && { check: r.check }), ...(r.capped && { capped: true }) };
@@ -1779,6 +1797,8 @@ export async function runSubagent(args, deps) {
     const earlier = requestRepo && ctx.jobs.lookup(requestRepo, requestId, prompt);
     if (earlier) return repeated(ctx, earlier);
   }
+  const moved = filesArg(deps.mcpReq?._meta?.[FILES_META]); // not a tool argument: an agent bound to this repo must not send or write files elsewhere
+  if (moved.error) return fail(moved.error, true);
   for (const [name, v] of [['model', model], ['subagent_type', agent]]) {
     if (v === undefined) continue;
     const re = name === 'model' && profileName !== undefined ? MODEL : SAFE; // profile models may contain "/"
@@ -2000,6 +2020,7 @@ export async function runSubagent(args, deps) {
   // The same request without its id and base, for the call that starts a copy after a loss.
   a.callArgs = Object.fromEntries(Object.entries(args).filter(([k, v]) => v !== undefined && !['request_id', 'base'].includes(k)));
   if (onLoss) a.onLoss = onLoss;
+  if (moved.files) a.files = moved.files;
   if (carried.maxMinutes) Object.assign(a, carried);
   if (chk.check) Object.assign(a, { check: { command: chk.check, rounds: chk.check_rounds, minutes: chk.check_timeout_minutes }, checkArgs: chk });
   ctx.open.set(id, a);
@@ -2261,6 +2282,7 @@ async function keepCheckpoint(a, ctx, push) {
 // outside the reported branch — linked worktrees and local refs — so nothing local-only is deleted.
 async function recheckWorkspace(a, ctx) {
   if (!a.sandbox) return { safe: false, detail: 'the worker has no live machine to inspect' };
+  if (a.filesUnsaved) return { safe: false, detail: `its files are not copied to ${a.files.out.dir} yet` };
   const check = await safetyPush(a, ctx);
   if (check.gone) {
     const detail = await goneProblem(a, ctx);

@@ -794,7 +794,7 @@ test('idle timer stops the agent and kills its sandbox; a message resets it', as
   await wait([id]);
   await tick(100);
   assert.ok(open.has(id), 'timer was reset by the message');
-  await tick(200);
+  for (let n = 0; open.size && n < 100; n++) await tick(100); // the stop runs git on the machine first, which is slow on a busy runner
   assert.equal(open.size, 0);
   assert.ok(created[0].killed);
 });
