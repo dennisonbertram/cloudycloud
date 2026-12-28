@@ -500,3 +500,54 @@ test('run --max-minutes caps the job; at the cap the command returns the owner\'
   assert.notEqual(result.cleanup_error, true);
   assert.doesNotMatch(stderr, /does not support --max-minutes/);
 });
+
+test('run --files-in and --files-out copy files both ways, and a failed copy keeps the machine', async (t) => {
+  const f = await fixture(t);
+  const start = (session, out, prompt) => {
+    t.after(() => stopOwner(session, f.repo, f.home));
+    return exec(resolve(root, 'bin/cloudy-cloud'), ['run', '--repo', f.repo, '--session', session, '--timeout', '30', '--files-in', join(f.home, 'in'), '--files-out', out, '--json', '--', prompt], { env: f.env, timeout: 40_000 }).catch((error) => error);
+  };
+  await mkdir(join(f.home, 'in'));
+  await writeFile(join(f.home, 'in', 'brief.txt'), 'read me');
+  const good = await start(`${f.session}-files`, join(f.home, 'out'), 'FILES make a page');
+  assert.equal(good.code ?? 0, 0, `stdout=${good.stdout} stderr=${good.stderr}`);
+  const result = JSON.parse(good.stdout.trim());
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(result.files.out.files.map((x) => x.path), ['big.bin', 'brief.txt', 'site/page.html']);
+  assert.deepEqual(result.files.out.skipped.map((x) => x.path), ['.git', 'link']);
+  assert.equal(await readFile(join(f.home, 'out', 'brief.txt'), 'utf8'), 'read me');
+
+  const session = `${f.session}-files-bad`;
+  const bad = await start(session, join(f.home, 'out2'), 'FILESLINK break it');
+  assert.equal(bad.code, 1, `stdout=${bad.stdout} stderr=${bad.stderr}`);
+  const failed = JSON.parse(bad.stdout.trim());
+  assert.equal(failed.preserve_worker, true);
+  assert.equal(failed.files.out.status, 'failed');
+  assert.match(failed.message, /could not be copied to/);
+  assert.match(failed.action, /mcp-server --session[^]*cloud_agent_message[^]*cloudycloud shell [0-9a-f]{8} -- tar -C \/home\/user\/files-out/);
+  const mcp = rpcProcess(process.execPath, [resolve(root, 'src/server.mjs'), '--session', session, '--repo', f.repo], f.repo, f.env);
+  t.after(() => mcp.child.kill());
+  await mcp.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'files-test', version: '1' } });
+  // A follow-up that leaves a good folder brings the files back.
+  await mcp.request('tools/call', { name: 'cloud_agent_message', arguments: { agent_id: failed.agent_id, message: 'FILESFIX the folder' } });
+  const waited = await mcp.request('tools/call', { name: 'cloud_agent_wait', arguments: { agent_ids: [failed.agent_id], timeout_seconds: 9 } });
+  const again = waited.result.structuredContent.agents[0];
+  assert.equal(again.files.out.status, 'copied', again.result);
+  assert.equal(again.error, false);
+  const stopped = await mcp.request('tools/call', { name: 'cloud_agent_stop', arguments: { agent_ids: [failed.agent_id] } });
+  assert.equal(stopped.result.structuredContent.agents[0].status, 'stopped', 'the machine was still there');
+});
+
+test('cloud_agent ignores files folders in its arguments, so an agent cannot reach outside its repo', async (t) => {
+  const f = await fixture(t);
+  await mkdir(join(f.home, 'in'));
+  await writeFile(join(f.home, 'in', 'private.txt'), 'x');
+  t.after(() => stopOwner(f.session, f.repo, f.home));
+  const mcp = rpcProcess(process.execPath, [resolve(root, 'src/server.mjs'), '--session', f.session, '--repo', f.repo], f.repo, f.env);
+  t.after(() => mcp.child.kill());
+  await mcp.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'files-test', version: '1' } });
+  const r = await mcp.request('tools/call', { name: 'cloud_agent', arguments: { prompt: 'OK', description: 'x', files_in: join(f.home, 'in'), files_out: join(f.home, 'out') } });
+  const started = r.result.structuredContent;
+  assert.equal(started?.files, undefined);
+  if (started?.agent_id) await mcp.request('tools/call', { name: 'cloud_agent_stop', arguments: { agent_ids: [started.agent_id] } });
+});

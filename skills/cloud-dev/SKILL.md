@@ -103,7 +103,7 @@ Put these rules in every coordinator task file:
 
 A local session needs the cloud tools: run `cloudycloud on` once to add them to every session of Claude Code, Codex, opencode, pi and OMP (`cloudycloud on --status` shows which have them), or start one session with `cloudycloud`, `cloudycloud codex` and so on. With the tools, call `cloud_agent` for a task and `cloud_exec` for one command.
 
-From a shell or a script, `cloudycloud run -- PROMPT` gives one agent a task and waits for the result, and `cloudycloud exec -- COMMAND` runs one command; both take `--json`.
+From a shell or a script, `cloudycloud run -- PROMPT` gives one agent a task and waits for the result, and `cloudycloud exec -- COMMAND` runs one command; both take `--json`. For material that is not in the repo, `run --files-in DIR` puts a folder on the machine first, and `run --files-out DIR` (a new or empty folder) brings back the files the agent made for the user before the machine is deleted. If they cannot be copied, the machine is kept and the result gives the command to save them.
 
 To start a headless Claude Code session that manages several agents itself:
 
