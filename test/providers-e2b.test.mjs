@@ -904,9 +904,11 @@ test('e2b: provisioning runs exactly once inside create', async () => {
 // install.sh --check-only: key presence and the consent — never a value. Tools are not stubbed,
 // so the verdict may fail; the provider lines are what is asserted.
 const checkOnly = (cfgText) => {
+  const bin = mkdtempSync(join(tmpdir(), 'cce-bin-'));
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 }); // never the real one: check-only tests the token
   const cfg = join(mkdtempSync(join(tmpdir(), 'cce-')), 'env');
   writeFileSync(cfg, cfgText, { mode: 0o600 });
-  return spawnSync('/bin/bash', [SCRIPT, '--check-only'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: mkdtempSync(join(tmpdir(), 'h-')), CLOUDY_CLOUD_CONFIG: cfg } });
+  return spawnSync('/bin/bash', [SCRIPT, '--check-only'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, HOME: mkdtempSync(join(tmpdir(), 'h-')), CLOUDY_CLOUD_CONFIG: cfg } });
 };
 
 test('setup --check-only on e2b checks only the E2B key, the consent, GH_TOKEN and a Claude credential', () => {
@@ -925,7 +927,7 @@ test('setup --check-only on e2b checks only the E2B key, the consent, GH_TOKEN a
 
   r = checkOnly(`CLOUDY_CLOUD_PROVIDER=e2b\nE2B_API_KEY=${KEY}\nCLOUDY_CLOUD_E2B_TOKEN_ON_BOX=yes\nGH_TOKEN=${GH}\nCLAUDE_CODE_OAUTH_TOKEN=${OAT}\n`);
   assert.match(r.stdout, /GH_TOKEN is saved/);
-  assert.match(r.stdout, /Claude credential is saved/);
+  assert.match(r.stdout, /The Claude token works/);
   for (const v of [KEY, GH, OAT]) assert.doesNotMatch(r.stdout, new RegExp(esc(v)));
 });
 

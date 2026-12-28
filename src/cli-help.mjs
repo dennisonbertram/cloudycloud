@@ -155,7 +155,7 @@ const cmds = {
     ['owner/repo', 'The repo (default: the repo of the current folder)'],
     ['--yes', 'Do not ask first (you are saying yes to the change shown)'],
   ], note: 'Changes need a pull request, no force pushes, no deletion, and no bypass actors (it covers you and the cloud agents). A repo admin can still edit or disable the ruleset. Uses your own gh sign-in; you must be a repo admin.' },
-  doctor: { desc: 'Check that everything cloud agents need is set up and working.', usages: [['doctor', '[--json]']], rows: [['--json', 'Write one object to stdout: ok, checks (status, message, detail, hints), next_step and agents_on']], note: 'Changes nothing. Checks your tools, keys and provider like `cloudycloud setup --check-only`; with the self-hosted provider it checks your own machine.' },
+  doctor: { desc: 'Check that everything cloud agents need is set up and working.', usages: [['doctor', '[--json]']], rows: [['--json', 'Write one object to stdout: ok, checks (status, message, detail, hints), next_step and agents_on']], note: 'Changes nothing. Checks your tools, keys and provider like `cloudycloud setup --check-only`. A Claude token saved here is tested, which uses a very small amount of Claude usage. With the self-hosted provider it checks your own machine instead.' },
   dashboard: { desc: 'Open a read-only web page about your cloud machines.', usages: [['dashboard', '[--demo]', '[--port N]', '[--no-open]'], ['dashboard', '--prune']], rows: [
     ['--demo', 'Show made-up machines instead of yours'],
     ['--port N', 'Listen on port N (default: 4477)'],
