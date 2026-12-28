@@ -489,7 +489,8 @@ claude_saved() {
     return
   fi
   if ! command -v claude >/dev/null 2>&1; then
-    warn "A Claude credential is saved"
+    [ "$token" != "$(get_saved CLAUDE_CODE_OAUTH_TOKEN)" ] || acct=$(saved_account)
+    warn "A Claude credential is saved" "${acct:+account $acct}"
     hint "It could not be checked: claude is not installed on this computer."
     return
   fi

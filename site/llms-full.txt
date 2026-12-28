@@ -2409,9 +2409,16 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.13.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.14.0.
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.14.0 — 2026-12-27
+
+- **Files in and out of a cloud job.** `cloudycloud run --files-in DIR` puts a folder that is not in your repository on the agent's machine before it starts. `--files-out DIR` brings back the files it made for you before the machine is deleted, up to 500 MB and 2,000 files each way. If the copy fails, the machine is kept and the result says what to do.
+- **Doctor checks your Claude account.** `cloudycloud doctor` names the account your cloud agents use and says whether its token works, was rejected or is at its usage limit. A token stored as an Instabox secret cannot be tested from your computer, so doctor says how the last Claude job ended.
+- Setup tests a new Claude token before it saves it, and names an account that was rejected or is at its limit.
+- `cloudycloud host keys` forgets the old account name when you replace the Claude token.
 
 ## 0.13.0 — 2026-12-27
 

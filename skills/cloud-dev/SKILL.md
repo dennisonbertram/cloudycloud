@@ -103,7 +103,7 @@ Put these rules in every coordinator task file:
 
 A local session needs the cloud tools: run `cloudycloud on` once to add them to every session of Claude Code, Codex, opencode, pi and OMP (`cloudycloud on --status` shows which have them), or start one session with `cloudycloud`, `cloudycloud codex` and so on. With the tools, call `cloud_agent` for a task and `cloud_exec` for one command.
 
-From a shell or a script, `cloudycloud run -- PROMPT` gives one agent a task and waits for the result, and `cloudycloud exec -- COMMAND` runs one command; both take `--json`. For material that is not in the repo, `run --files-in DIR` puts a folder on the machine first, and `run --files-out DIR` (a new or empty folder) brings back the files the agent made for the user before the machine is deleted. If they cannot be copied, the machine is kept and the result gives the command to save them.
+From a shell or a script, `cloudycloud run -- PROMPT` gives one agent a task and waits for the result, and `cloudycloud exec -- COMMAND` runs one command; both take `--json`. For material that is not in the repo, `run --files-in DIR` puts a folder on the machine first, and `run --files-out DIR` (a new or empty folder) brings back the files the agent made for the user before the machine is deleted. At most 500 MB and 2,000 files each way. If the copy fails, the machine is kept and the result says what to do; with `--json`, `files.out` lists what came back and what was skipped.
 
 To start a headless Claude Code session that manages several agents itself:
 
@@ -153,7 +153,7 @@ Cloudy Cloud stores most keys as Instabox secrets tied to hosts. The machine see
 ## When something fails
 
 - Every error says what happened and has a `Next step:` line. Follow it, and pass on a `Tell the user:` line.
-- `cloudycloud doctor --json` checks the whole setup: `ok`, `checks`, `next_step`, and `agents_on` (which coding agents have cloud agents in every session).
+- `cloudycloud doctor --json` checks the whole setup: `ok`, `checks`, `next_step`, and `agents_on` (which coding agents have cloud agents in every session). It names the Claude account your cloud agents use and tests its token. A token that only the provider holds cannot be tested here, so it says how the last Claude job ended.
 - **Usage limit.** If the account behind an agent has reached its limit, do not retry on it before the reset. Call `cloud_agent_capabilities` and start the work with a profile that uses another key (for example `deepseek` or `glm`). Commands need no model: `cloudycloud shell <agent-id> -- <command>` or `cloud_exec` still works.
 - **Two versions.** Under nvm, `cloudycloud` exists only for the Node version it was installed with. `cloudycloud --version` prints the version and its folder.
 - **Machine image.** Agents run as a non-root user. A test that needs root or a missing system package fails because of the machine, not the code.
