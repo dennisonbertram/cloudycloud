@@ -342,7 +342,7 @@ test('claude_check: ok, rejected, no network and timeout; token only in the envi
   const d = claudeStub();
   let r = fn('claude_check "$1"', [TOKEN], withPath(d));
   assert.equal(out1(r), 'ok');
-  assert.match(readFileSync(join(d, 'argv'), 'utf8'), /^-p --model haiku Reply with ok$/m);
+  assert.match(readFileSync(join(d, 'argv'), 'utf8'), /^-p --model haiku --no-session-persistence --settings \{"disableAllHooks":true\} Reply with ok$/m);
   assert.ok(!readFileSync(join(d, 'argv'), 'utf8').includes(TOKEN));
   assert.equal(readFileSync(join(d, 'seen'), 'utf8').trim(), TOKEN);
   const bad = claudeStub({ fail: '401 invalid authentication credentials\n' });
