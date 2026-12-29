@@ -125,21 +125,21 @@ test('cloud_agent_explain is registered as read-only and leaves the server start
 test('cloud_agent_capabilities says from the job records whether agents already pushed to this repo', async () => {
   const { trackRecord } = await import('../src/mcp.mjs');
   const { createJobs } = await import('../src/jobs.mjs');
-  const root = mkdtempSync(join(tmpdir(), 'cc-record-'));
+  const root = await mkdtemp(join(tmpdir(), 'cc-record-'));
   const env = { CLOUDY_CLOUD_JOBS: join(root, 'jobs') };
   try {
-    execFileSync('git', ['init', '-q', root]);
+    await promisify(execFile)('git', ['init', '-q', root]);
     assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /no github\.com origin/);
-    execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
+    await promisify(execFile)('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
     assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /o\/r: no agent has pushed here/);
     const { dir } = createJobs(env);
-    mkdirSync(dir, { recursive: true });
+    await mkdir(dir, { recursive: true });
     const job = { version: 1, id: 'abcdef12', repo: 'O/r', branch: 'cloudy-cloud/abcdef12', base_sha: null, pushed_sha: 'a'.repeat(40), provider: 'instabox', agent: 'claude', profile: null, model: null, size: null, machine: 'linux', created: 1, started: 1, ended: 60_000, start_ms: 1, outcome: 'done', reason: null, check: null, placements: [], usd_per_hour: null, deleted: null, prior_s: null, prior_usd: null, machine_s: null, machine_usd: null, model_usd: null, owner: null, pid: 1, claim: null };
-    writeFileSync(join(dir, 'abcdef12.json'), JSON.stringify(job));
+    await writeFile(join(dir, 'abcdef12.json'), JSON.stringify(job));
     const record = await trackRecord({ cwd: root }, env, 120_000);
     assert.equal(record.pushed, 1);
     assert.match(record.lines.join(' '), /1 agent has pushed work here, last 1m ago, so GitHub access works/);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('cloud_exec takes a shell line as command', async () => {
