@@ -64,7 +64,7 @@ export function shareMachines(raw, { n, owner, install = INSTALL, now = Date.now
     clearTimeout(p.timer);
     p.freeing = true;
     try {
-      if (![...m.places.values()].every((x) => x.freeing)) await onMachine(m, `CC_FREE=${q(p.dir)} "$HOME/.cc-shared/run" --free`);
+      if (![...m.places.values()].every((x) => x.freeing)) await onMachine(m, `CC_FREE=${q(p.dir)} "$HOME/.cc-shared/run" --end`);
     } catch (e) {
       if (gone(e)) m.dead = true;
       else if (!m.removal) throw e; // the last agent may have finished meanwhile, and then the machine is already on its way out
@@ -79,7 +79,14 @@ export function shareMachines(raw, { n, owner, install = INSTALL, now = Date.now
   }
 
   function placeSandbox(m, p) {
-    const run = (cmd, { cwd, ...opts } = {}) => m.sandbox.commands.run(`"$HOME/.cc-shared/run" ${q(p.dir)} ${q(cwd ?? p.dir)} ${q(cmd)}`, { ...opts, cwd: m.sandbox.home });
+    const run = async (cmd, { cwd, ...opts } = {}) => {
+      const id = randomBytes(8).toString('hex');
+      try { return await m.sandbox.commands.run(`CC_ID=${id} "$HOME/.cc-shared/run" ${q(p.dir)} ${q(cwd ?? p.dir)} ${q(cmd)}`, { ...opts, cwd: m.sandbox.home }); } catch (e) {
+        // A cancel or a timeout reaches only the first process; Verso runs the command in a process group of its own.
+        if (opts.signal?.aborted || typeof e?.exitCode !== 'number' || e.exitCode === 124) await onMachine(m, `CC_END=${id} "$HOME/.cc-shared/run" --end`).catch(() => {});
+        throw e;
+      }
+    };
     // ponytail: files are written by the machine's own user, outside Verso. All agents here belong to one person; if that changes, write through the runner.
     return { id: p.id, name: p.id, home: p.dir, shared: true, files: m.sandbox.files, commands: { run }, kill: () => free(p.id), loadName: async () => p.id };
   }

@@ -50,7 +50,7 @@ test('agents that start together fill one machine before the next, each in its o
   assert.equal(new Set(s.map((x) => x.home)).size, 4);
   assert.equal(new Set(s.map((x) => x.id)).size, 4);
   await s[1].commands.run('echo "it\'s"', { cwd: `${s[1].home}/repo` });
-  assert.equal(ran.at(-1)[1], `"$HOME/.cc-shared/run" '${s[1].home}' '${s[1].home}/repo' 'echo "it'\\''s"'`);
+  assert.equal(ran.at(-1)[1].replace(/^CC_ID=[0-9a-f]{16} /, ''), `"$HOME/.cc-shared/run" '${s[1].home}' '${s[1].home}/repo' 'echo "it'\\''s"'`);
   const rows = await p.list({ purpose: 'cloudy-cloud', agent: 'b' });
   assert.deepEqual(rows.map((r) => [r.id, r.labels.agent]), [[s[1].id, 'b']]);
   assert.equal((await p.list({ owner: 'me' })).length, 4);
@@ -85,6 +85,17 @@ test('agents that finish at the same moment share one deletion', async () => {
   await Promise.all(s.map((x) => x.kill()));
   assert.deepEqual(deleted, ['m_1']);
   assert.equal(up.size, 0);
+});
+
+test('a cancelled command is ended on the machine, a failed one is not', async () => {
+  const { raw, up, ran } = fake(), p = share(raw), a = await p.create(opts('a')), stop = new AbortController();
+  const machine = up.get('m_1').sandbox, plain = machine.commands.run;
+  machine.commands.run = async (cmd, o) => { if (cmd.includes('fails')) throw Object.assign(new Error('1'), { exitCode: 1 }); if (cmd.includes('long')) { stop.abort(); throw new Error('aborted'); } return plain(cmd, o); };
+  const before = ran.length;
+  await assert.rejects(a.commands.run('fails'));
+  assert.equal(ran.length, before);
+  await assert.rejects(a.commands.run('long', { signal: stop.signal }), /aborted/);
+  assert.match(ran.at(-1)[1], /^CC_END=[0-9a-f]{16} .*--end$/);
 });
 
 test('agents that need something else get a machine of their own', async () => {
@@ -146,10 +157,15 @@ test('the runner passes variables by name, keeps the exit code, and ends an agen
   assert.match(args, /-E\nTOKEN\n/);
   assert.ok(!args.includes('secret-value') && !args.includes('HTTPS_PROXY'));
   assert.throws(() => execFileSync('bash', [run, dir, dir, 'exit 7'], { env }), { status: 7 });
-  const mine = spawn('bash', [run, dir, dir, 'sleep 60 & wait'], { env }), theirs = spawn('bash', [run, other, other, 'exec sleep 60'], { env });
+  const cut = spawn('bash', [run, dir, dir, 'sleep 60 & wait'], { env: { ...env, CC_ID: 'one' } }), cutEnded = new Promise((r) => cut.on('exit', r));
+  const mine = spawn('bash', [run, dir, dir, 'sleep 60 & wait'], { env: { ...env, CC_ID: 'two' } }), theirs = spawn('bash', [run, other, other, 'exec sleep 60'], { env });
   await new Promise((r) => setTimeout(r, 500));
   const ended = new Promise((r) => mine.on('exit', r));
-  execFileSync('bash', [run, '--free'], { env: { ...env, CC_FREE: dir } });
+  execFileSync('bash', [run, '--end'], { env: { ...env, CC_END: 'one' } }); // one command only
+  await cutEnded;
+  assert.equal(mine.exitCode ?? mine.signalCode, null);
+  assert.ok(existsSync(dir));
+  execFileSync('bash', [run, '--end'], { env: { ...env, CC_FREE: dir } });
   await ended;
   assert.ok(!existsSync(dir) && !existsSync(`${dir}.env`) && existsSync(other));
   assert.equal(theirs.exitCode, null);
