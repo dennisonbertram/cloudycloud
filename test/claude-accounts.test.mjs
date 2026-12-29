@@ -19,6 +19,7 @@ async function start(answers, env = envOf(), usage = async () => ({})) {
   g.hook = (cmd) => {
     if (!isTurn(cmd)) return undefined;
     const key = /CLAUDE_CODE_OAUTH_TOKEN="\$(\w+)"/.exec(cmd)?.[1] ?? T;
+    assert.ok(!cmd.includes(`${T}_2`) || cmd.includes(` ${T}_2= `) || cmd.startsWith(`${T}_2= `), 'the second token is not left for the commands that Claude runs');
     turns.push({ key, resumed: cmd.includes(`--resume ${SID}`), prompt: g.prompts.at(-1) });
     return result(answers[key] ?? { is_error: false, result: 'all done' });
   };

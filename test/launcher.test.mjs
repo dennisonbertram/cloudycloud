@@ -410,7 +410,7 @@ test('only CLOUDY_CLOUD_COORDINATOR=1 marks a coordinator: "0" and "false" keep 
   for (const v of ['0', 'false']) {
     const r = run({ config: full, cwd: d, extraEnv: { CLOUDY_CLOUD_COORDINATOR: v } });
     assert.match(r.argv, /"deny":\["Agent","Workflow"\]/, v);
-    assert.doesNotMatch(r.argv, /--dangerously-skip-permissions|--strict-mcp-config|deadline-hook|"hooks"/, v);
+    assert.doesNotMatch(r.argv, /--dangerously-skip-permissions|--strict-mcp-config|deadline-hook/, v);
     assert.doesNotMatch(r.argv, /permission checks are off|built-in Agent tool is enabled/, v);
   }
 });

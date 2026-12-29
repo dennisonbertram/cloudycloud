@@ -1349,7 +1349,7 @@ test('conditional automatic stop rechecks the completed turn after the workspace
   };
   const pending = stopAgents({ agent_ids: [id], expected_turn_id: turn, expected_status: 'idle' }, deps);
   await gateEntered;
-  await msg(id, 'OK more work');
+  await msg(id, 'SLOW more work'); // still running when the stop is decided
   release();
   const r = await pending;
   assert.equal(r.structuredContent.agents[0].status, 'not-stopped');

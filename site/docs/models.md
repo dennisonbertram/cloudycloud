@@ -25,6 +25,8 @@ Claude Code subagents need one Claude credential. The setup step (`cloudycloud s
 
 If both are saved, subagents use the token and not the API key.
 
+To keep working past a usage limit, save more than one Claude account: run `cloudycloud accounts add` once for each and sign in with that account in the browser. When an agent reaches the session or weekly limit of its account, the same conversation goes on with the next account, on the same machine and with the same files, and the result says so. New agents start on the account with the most room. If [Claw Router](https://github.com/dennisonbertram/claw-router) (`cr`) is installed, its reading of each account decides which one that is; otherwise the saved order does, and an account at its limit is left out until it resets. On Vercel, Modal, E2B, Daytona and Cloudflare a running agent keeps the account it started on, and the next agent starts on another.
+
 Setup saves all keys to `~/.config/cloudy-cloud/env`. Setup creates the folder with mode 700 and writes the file so that only your user account can read it. The file is plain text with one `NAME=value` line per key. To use another location, set `CLOUDY_CLOUD_CONFIG`.
 
 ## Default model and choosing another

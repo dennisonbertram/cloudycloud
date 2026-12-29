@@ -672,7 +672,9 @@ async function turnOnce(a, message, ctx, t, deadline) {
   // A nested coordinator runs the launcher with its coordinator marks on the environment, exactly as a
   // top-level one does through tmux: COORDINATOR=1 enables the built-in Agent tool and the deadline hook
   // in bin/cloudy-cloud; DELETE_AT gives the hook and the prompt the machine's real deadline.
-  const account = worker && a.claudeKey && a.claudeKey !== CLAUDE_TOKENS[0] ? `CLAUDE_CODE_OAUTH_TOKEN="$${a.claudeKey}" ` : '';
+  // Claude Code hides CLAUDE_CODE_OAUTH_TOKEN from the commands it runs, but not the other accounts' names, so they are emptied after use.
+  const others = worker ? (a.claudeKeys ?? []).filter((n) => n !== CLAUDE_TOKENS[0]) : [];
+  const account = `${others.includes(a.claudeKey) ? `CLAUDE_CODE_OAUTH_TOKEN="$${a.claudeKey}" ` : ''}${others.map((n) => `${n}= `).join('')}`;
   const cmd = [worker && merge, `${account}${a.profile ? `${claudeEnv(a.profile)} ` : ''}CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLOUDY_CLOUD_TURN_DEADLINE=${turnEnd} BASH_DEFAULT_TIMEOUT_MS=${bashMs} BASH_MAX_TIMEOUT_MS=${bashMs} ${coord ? `${a.deleteAt ? `CLOUDY_CLOUD_DELETE_AT=${new Date(a.deleteAt).toISOString()} ` : ''}CLOUDY_CLOUD_COORDINATOR=1 CLOUDY_CLOUD_EXTRA_PROMPT='${hint}' ${a.home}/cloudy-cloud/bin/cloudy-cloud` : 'claude'} -p`, a.sessionId && `--resume ${a.sessionId}`, '--dangerously-skip-permissions --output-format stream-json --verbose',
     worker ? '--mcp-config $D/mcp.json --strict-mcp-config' : hasMcp(a) && harnessOf(a) === 'claude' && `--mcp-config ${a.home}/.config/cloudy-cloud/mcp.json --strict-mcp-config`,
     !coord && `--append-system-prompt '${hint}'`, !a.profile && a.model && `--model ${a.model}`, a.agent && `--agent ${a.agent}`,

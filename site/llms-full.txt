@@ -495,6 +495,8 @@ Claude Code subagents need one Claude credential. The setup step (`cloudycloud s
 
 If both are saved, subagents use the token and not the API key.
 
+To keep working past a usage limit, save more than one Claude account: run `cloudycloud accounts add` once for each and sign in with that account in the browser. When an agent reaches the session or weekly limit of its account, the same conversation goes on with the next account, on the same machine and with the same files, and the result says so. New agents start on the account with the most room. If [Claw Router](https://github.com/dennisonbertram/claw-router) (`cr`) is installed, its reading of each account decides which one that is; otherwise the saved order does, and an account at its limit is left out until it resets. On Vercel, Modal, E2B, Daytona and Cloudflare a running agent keeps the account it started on, and the next agent starts on another.
+
 Setup saves all keys to `~/.config/cloudy-cloud/env`. Setup creates the folder with mode 700 and writes the file so that only your user account can read it. The file is plain text with one `NAME=value` line per key. To use another location, set `CLOUDY_CLOUD_CONFIG`.
 
 ## Default model and choosing another
@@ -1077,10 +1079,13 @@ Runs on the coordinator machine, started by the coordinator itself when its work
 ### cloudycloud accounts
 
 ```
+cloudycloud accounts add
 cloudycloud accounts ls [--json]
 cloudycloud accounts rm LABEL
 cloudycloud accounts sync [--watch]
 ```
+
+`add` signs in with one more Claude account for cloud agents, in a browser. An agent that reaches the limit of its account goes on with the next one; see [Claude credentials](https://cloudycloud.tech/docs/models.html#claude-credentials). Any number of agents can share such an account. `ls` lists these accounts first, with the time a limit ends. The rest of this section is about the accounts that coordinators sign in with.
 
 Manages the saved Claude accounts that coordinators sign in with. A finished `coordinator login` sign-in is saved automatically under `~/.config/cloudy-cloud/accounts/` (mode 700; each `<label>.json` is the machine's credential file at mode 600; `index.json` tracks labels, emails, leases and usage limits — never a token). One account serves one coordinator at a time: `coordinator start` leases it to the new machine and delivers its credential before the session starts.
 
@@ -2416,6 +2421,8 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 ## 0.15.0 — 2026-12-29
 
 - **Agents start the real work straight away.** `cloud_agent_capabilities` opens with whether Cloudy Cloud is ready and what has already worked in your repository. The bundled skills no longer have agents ask you about the GitHub token or the cost of default machines. Write access to GitHub is tested while a machine starts, before any model runs.
+- **Agents keep working past a Claude usage limit.** Save several Claude accounts with `cloudycloud accounts add`. When an agent reaches the session or weekly limit of its account, the same conversation goes on with the next account, on the same machine and with the same files. New agents start on the account with the most room, by the reading of Claw Router if it is installed.
+- **Claude Code asks before it leaves a machine running.** A session that is about to finish while its own cloud agents sit idle is held once and told which ones to stop or explain. Run `cloudycloud on` again to add this to plain `claude` sessions.
 - **Idle agents stop after 10 minutes** instead of 60. Their work is saved and pushed first, and the machine is kept if that fails. An agent that shows no new step for 30 minutes is stopped the same way.
 - **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The start check does the same for work that shows no progress. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
 - **`cloudycloud exec` and `cloud_exec` work with large repositories.** When the git history is too big to send, only the latest files are sent, and the result says so. Uploads over a provider's file limit are sent in parts.

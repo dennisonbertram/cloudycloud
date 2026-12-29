@@ -34,7 +34,11 @@ A request for cloud work is the go-ahead. Do not run a trial agent, ask whether 
 Idle machines cost money.
 
 - **Start:** `cloud_agent_capabilities` lists the agents running from this computer and which are idle. Stop idle ones that this session started. Tell the user about idle ones of other sessions, with their ids and idle time, and leave them running. If you use coordinators or rented servers, also run `cloudycloud coordinator ls` and `cloudycloud servers`: the list of agents does not include them.
-- **End:** before your final report, stop every agent this session has no more work for. The result of the last `cloud_agent_stop` must say that no agents of this session are left open. Delete a machine that `cloud_exec` kept with the `cleanup_command` in its result. Release a server you rented for this job. Then follow "Clean up and report".
+- **End:** before your final report, stop every agent this session has no more work for. The result of the last `cloud_agent_stop` must say that no agents of this session are left open. Delete a machine that `cloud_exec` kept with the `cleanup_command` in its result. Release a server you rented for this job. Claude Code holds the session once if you forget, and names the idle agents. Then follow "Clean up and report".
+
+## When a Claude account reaches its limit
+
+With several accounts saved, an agent goes on with the next one by itself, on the same machine and in the same conversation; the result names both accounts. Do nothing. If the result says the account is out of usage and no other one took over, tell the user to run `cloudycloud accounts add` in a terminal and sign in with another Claude account. `cloudycloud accounts ls` shows each account and when its limit ends.
 
 ## Choose a mode
 
