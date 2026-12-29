@@ -158,6 +158,6 @@ Keep coordinators on Claude Code, because merging and judging results needs a st
 
 Every machine in a tree counts against your Instabox machine limit and start rate. If many agents stay `queued`, the machine limit is full. Wait, or use fewer, larger tasks. Stop agents you no longer need with `cloud_agent_stop`, because idle agents cost money until they time out.
 
-> Warning: Only work pushed to GitHub survives. A worker's unpushed work is lost with its machine. When you stop a coordinator, its workers are deleted by its cleanup process or at their own deadline (6 hours by default), so stop or collect them first. Machines your laptop session started are deleted when that session ends, so push or collect their work before you exit.
+> Warning: Only work pushed to GitHub survives. A worker's unpushed work is lost with its machine. When you stop a coordinator, its workers keep running until their own deadline (6 hours by default), so have it stop them first. Machines your laptop session started are deleted when that session ends, so push or collect their work before you exit.
 
 To see what is running, use the [dashboard](https://cloudycloud.tech/docs/dashboard.html).

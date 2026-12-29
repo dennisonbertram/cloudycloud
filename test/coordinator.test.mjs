@@ -454,7 +454,7 @@ test('stop deletes only the named coordinator', async () => {
   ] });
   await main(['stop', 'b'], f.deps);
   assert.deepEqual(f.log.killed, ['m2']);
-  assert.match(f.log.out.join('\n'), /cleanup process/);
+  assert.match(f.log.out.join('\n'), /workers keep running until their own delete deadline/);
   // piped output keeps the provider CLI line scripts saw on origin/main (#185: terminal wording only in fields)
   assert.match(f.log.out.join('\n'), /Check with: cloudycloud machines/);
   await assert.rejects(main(['stop', 'zzz'], f.deps), /No coordinator named zzz/);
@@ -1863,7 +1863,7 @@ test('stop on a terminal keeps its hints inside 80 cells', async () => {
   await main(['stop', 'a'], f.deps);
   const text = plainText(f.log.out.join('\n'));
   assert.match(text, /✔ Deleted coordinator a/);
-  assert.match(text, /Its workers go with its cleanup or at their own deadline\./);
+  assert.match(text, /Its workers keep running until their own deadline\./);
   assert.match(text, /List machines: cloudycloud machines/);
   for (const l of text.split('\n')) assert.ok(cellWidth(l) <= 80, l);
 });

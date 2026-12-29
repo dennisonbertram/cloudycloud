@@ -193,7 +193,7 @@ git push origin fleet/&lt;topic&gt;</code></pre></li>
 </tbody>
 </table>
 <p>Every machine in a tree counts against your Instabox machine limit and start rate. If many agents stay <code>queued</code>, the machine limit is full. Wait, or use fewer, larger tasks. Stop agents you no longer need with <code>cloud_agent_stop</code>, because idle agents cost money until they time out.</p>
-<div class="warn"><p>Only work pushed to GitHub survives. A worker's unpushed work is lost with its machine. When you stop a coordinator, its workers are deleted by its cleanup process or at their own deadline (6 hours by default), so stop or collect them first. Machines your laptop session started are deleted when that session ends, so push or collect their work before you exit.</p></div>
+<div class="warn"><p>Only work pushed to GitHub survives. A worker's unpushed work is lost with its machine. When you stop a coordinator, its workers keep running until their own deadline (6 hours by default), so have it stop them first. Machines your laptop session started are deleted when that session ends, so push or collect their work before you exit.</p></div>
 <p>To see what is running, use the <a href="dashboard.html">dashboard</a>.</p>
     </article>
     <nav class="pn" aria-label="Previous and next page">

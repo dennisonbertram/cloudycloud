@@ -412,7 +412,7 @@ cloudycloud coordinator status docs-fleet
 
 #### coordinator stop
 
-Deletes the coordinator's machine now. When the machine holds a saved-account lease, its newest credential is first synced back to the laptop and the lease released. Its workers are deleted by the coordinator's cleanup process, or at their own deadline (6 hours by default). Anything the coordinator did not push to GitHub is lost.
+Deletes the coordinator's machine now. When the machine holds a saved-account lease, its newest credential is first synced back to the laptop and the lease released. Its workers keep running until their own delete deadline (6 hours by default). Anything the coordinator did not push to GitHub is lost.
 
 ```
 cloudycloud coordinator stop docs-fleet

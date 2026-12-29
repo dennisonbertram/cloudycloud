@@ -199,7 +199,7 @@ const oneDeleted = (c, m) => (c.ui.term
 
 // A coordinator's workers are not deleted with it — say so once per stop that removed one. The hint
 // is terminal-only: piped output keeps exactly the lines scripts already parse.
-const WORKER_HINT = 'Its workers go with its cleanup or at their own deadline.';
+const WORKER_HINT = 'Its workers keep running until their own deadline.';
 const workerHint = (c) => { if (c.ui.term) c.out(c.ui.hint(WORKER_HINT)); };
 
 const reportOtherProviderErrors = (c, rows, owner, reported) => {

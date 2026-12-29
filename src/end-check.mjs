@@ -18,7 +18,7 @@ export function idleHere(agents, table, pid, held = {}) {
 }
 
 export const holdText = (agents, now) => `These cloud agents of this session are idle, and their machines still cost money: ${agents.map((a) => `${a.id} (${a.description ? `${a.description}, ` : ''}idle ${Math.max(0, Math.floor((now - (a.idleSince ?? now)) / 60_000))} min)`).join('; ')}.
-Next step: call cloud_agent_stop with the ones you have no more work for. If one has to stay, tell the user which one, why, and that it stops by itself after ${IDLE_MS / 60_000} idle minutes. Then finish.`;
+Next step: call cloud_agent_stop with the ones you have no more work for. If one has to stay, tell the user which one, why, and that it stops by itself after ${IDLE_MS / 60_000} idle minutes, once its work is saved. Then finish.`;
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {

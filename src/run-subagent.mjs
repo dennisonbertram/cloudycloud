@@ -56,6 +56,7 @@ const GITHUB_SSH = /^git@github\.com:([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(\.git
 const NO_ORIGIN = guide('no_origin');
 // A real key was about to go to a machine whose provider keeps keys off machines.
 export const refused = (name) => Object.assign(new Error(`${name} is set as a real value, not as a proxy secret.\n${guide('key_on_machine_refused')}`), { code: 'key_on_machine_refused', credentialRefusal: true });
+const STOP_RETRY_MS = 60_000;
 const LAST_SAVE_MS = 10 * 60_000; // before the deadline of a machine kept with unsaved work: the last try to save it
 const SETUP_MS = 120_000;
 const WAIT_DEFAULT_S = 600;
@@ -383,6 +384,12 @@ async function stop(a, open, gone) {
   };
   a.stopPromise = attempt();
   try { await a.stopPromise; }
+  catch (e) {
+    // The machine still costs money, so the delete is tried again until it works or the provider no longer knows the machine.
+    a.idleTimer = setTimeout(() => { stop(a, open, gone).catch(() => {}); }, a.stopRetryMs ?? STOP_RETRY_MS);
+    a.idleTimer.unref?.();
+    throw e;
+  }
   finally { a.stopPromise = undefined; }
 }
 
@@ -420,7 +427,7 @@ function idleIn(a, ctx, ms) {
 }
 
 // Before this server deletes a machine by itself: make the work on it safe. Returns { moved } when a message or a stop came
-// first, { kept, note } when the work could not be saved, else { note }. A kept machine gets one more try, then its deadline ends it.
+// first, { kept, note } when the work could not be saved, else { note }. A kept machine gets another try every IDLE_MS, then its deadline ends it.
 async function endWork(a, ctx) {
   const turn = a.turn, moved = () => a.turn !== turn || a.stopPending || a.status === 'stopped';
   const deadline = a.capAt ?? (a.deleteAt ? new Date(a.deleteAt).getTime() : Date.now() + IDLE_MS), now = Date.now();
@@ -441,12 +448,12 @@ async function endWork(a, ctx) {
   await keepCheckpoint(a, ctx, s.push);
   if (moved()) return { moved: true };
   if (!s.ok) {
-    const again = cap ? now + (deadline - now) / 2 : deadline - LAST_SAVE_MS, told = a.unsaved;
-    idleIn(a, ctx, (told || again <= Date.now() ? deadline : again) - Date.now());
+    const again = cap ? now + (deadline - now) / 2 : Math.min(deadline - LAST_SAVE_MS, Date.now() + IDLE_MS), told = a.unsaved;
+    idleIn(a, ctx, ((cap && told) || again <= Date.now() ? deadline : again) - Date.now());
     a.unsaved = s.why;
-    return { kept: true, push: s.push, note: told ? '' : cap ? capText(a, s) : `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then.\nNext step: ${a.status === 'failed' ? `this agent takes no messages; ${(a.provider ?? ctx.provider)?.caps?.hasShell ? `run cloudycloud shell ${a.id} and push the work by hand` : 'read the result above'}` : `call cloud_agent_message with agent_id ${a.id} and ask it to commit and push`}, then call cloud_agent_stop.` };
+    return { kept: true, push: s.push, note: told ? '' : cap ? capText(a, s) : `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then. Saving is tried again every ${IDLE_MS / 60_000} minutes, and the machine is deleted as soon as it works.\nNext step: ${a.status === 'failed' ? `this agent takes no messages; ${(a.provider ?? ctx.provider)?.caps?.hasShell ? `run cloudycloud shell ${a.id} and push the work by hand` : 'read the result above'}` : `call cloud_agent_message with agent_id ${a.id} and ask it to commit and push`}, then call cloud_agent_stop.` };
   }
-  const saved = [savedText(s), copied].filter(Boolean).join('\n');
+  const saved = [savedText(s), copied].filter(Boolean).join('\n') || (a.unsaved && `Its work is saved now, on branch ${a.branch}.`);
   if (cap) return { push: s.push, note: capText(a, s, saved) };
   return { push: s.push, note: saved && `${why}, so it was stopped and its machine deleted.\n${saved}\nNext step: ${s.rescue ? `git fetch origin ${s.rescue.branch}, or call cloud_agent with base "${s.rescue.branch}" to continue from it` : 'call cloud_agent again if those files are still needed'}.` };
 }

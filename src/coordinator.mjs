@@ -1374,9 +1374,9 @@ async function stop(c, args) {
   }
   // Both name our own command when the provider has one (listMachinesUi), so the provider stays behind cloudy-cloud.
   if (c.ui.term) return c.out([statusLine(c.ui, 'ok', `Deleted coordinator ${name}`, [`${(c.provider.providers?.length ?? 1) > 1 ? `${selected.name} ` : ''}machine ${safeText(mach(m))}`]),
-    c.ui.hint('Its workers go with its cleanup or at their own deadline.'),
+    c.ui.hint('Its workers keep running until their own deadline.'),
     hintFit(c.ui, `List machines: ${c.provider.text.listMachinesUi ?? c.provider.text.listMachines}`)].join('\n'));
-  c.out(`Deleted coordinator ${name} (${(c.provider.providers?.length ?? 1) > 1 ? `${selected.name} ` : ''}machine ${safeText(mach(m))}). Its workers are deleted by its cleanup process, or by their own delete deadline (6 hours by default). Check with: ${selected.text.listMachinesUi ?? selected.text.listMachines}`);
+  c.out(`Deleted coordinator ${name} (${(c.provider.providers?.length ?? 1) > 1 ? `${selected.name} ` : ''}machine ${safeText(mach(m))}). Its workers keep running until their own delete deadline (6 hours by default). Check with: ${selected.text.listMachinesUi ?? selected.text.listMachines}`);
 }
 
 // Run ON a coordinator machine by the coordinator itself: checks that nothing is lost, then deletes this machine.
