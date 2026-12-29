@@ -1595,9 +1595,37 @@ setup_claude() {
   else warn "Stopped the Claude step after 3 tries. No token is saved. Run $(rerun_cmd) again to retry."; fi
 }
 
-# add_account: one more Claude account for cloud agents (cloudycloud accounts add). The same account again replaces its token.
+# import_accounts: the Claude accounts that Claw Router (cr) knows and that are not saved here yet, one sign-in each. Its own
+# sign-ins are not copied: they renew themselves, and a renewed copy signs the other one out.
+import_accounts() {
+  local list email n saved="" todo="" total i=0 missed=0
+  if ! have_tty; then add_account; return 1; fi # says that a person has to run it
+  command -v cr >/dev/null 2>&1 || { bad "Claw Router (cr) is not installed on this computer" "to add an account without it: cloudycloud accounts add" >&2; return 1; }
+  list=$(cr status --json 2>/dev/null </dev/null | node -e '
+    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const e=JSON.parse(s).accounts.filter(a=>a.provider==="claude"&&a.kind==="subscription"&&a.enabled!==false&&/^[^\s@,=*?]+@[^\s@,=*?]+$/.test(a.email)).map(a=>a.email);
+    console.log([...new Set(e)].join("\n"))}catch{process.exit(1)}})') || { bad "Could not read the accounts of Claw Router" "check: cr status" >&2; return 1; }
+  [ -n "$list" ] || { bad "Claw Router has no Claude subscription that is turned on" "check: cr list" >&2; return 1; }
+  for n in "" _2 _3 _4 _5 _6 _7 _8 _9; do
+    if [ -n "$(eff "CLAUDE_CODE_OAUTH_TOKEN$n")" ] || is_proxied "CLAUDE_CODE_OAUTH_TOKEN$n"; then saved="$saved $(get_saved "CLOUDY_CLOUD_TOKEN_ACCOUNT$n")"; fi
+  done
+  for email in $list; do
+    if printf '%s\n' $saved | grep -qixF -- "$email"; then ok "Already saved: $email"; else todo="$todo $email"; fi
+  done
+  [ -n "$todo" ] || { ok "Every Claude account of Claw Router is saved for cloud agents"; return 0; }
+  total=$(printf '%s\n' $todo | wc -l | tr -d ' ')
+  hint "Each account needs one sign-in in the browser. It lasts a year and does not change the sign-in that Claw Router uses."
+  for email in $todo; do
+    i=$((i + 1))
+    printf '\n  %s%s of %s: %s%s\n' "$C_B" "$i" "$total" "$email" "$C_X"
+    add_account "$email" || missed=$((missed + 1))
+  done
+  [ "$missed" = 0 ] || { bad "$missed of $total accounts were not saved" "run again for the rest: cloudycloud accounts import" >&2; return 1; }
+}
+
+# add_account [EMAIL]: one more Claude account for cloud agents (cloudycloud accounts add). The same account again replaces its
+# token. EMAIL is the account that import_accounts asks for.
 add_account() {
-  local n name="" free="" email acct key result email_var
+  local n name="" free="" email acct key result email_var want=${1:-}
   if ! have_tty; then
     cat >&2 <<EOT
 This opens a browser to sign in to Claude, so a person has to run it in a terminal: cloudycloud accounts add
@@ -1615,8 +1643,8 @@ EOT
     bad "Could not read the secrets of your Instabox workspace, so nothing was changed." "check your sign-in: cloudycloud doctor" >&2; return 1
   fi
   trap 'cleanup_capture; ui_cleanup; stty echo 2>/dev/null' EXIT
-  hint "First switch to the account you want to add on claude.ai in your browser."
-  yn_yes "Sign in to that account now?" || return 0
+  hint "First switch to ${want:-the account you want to add} on claude.ai in your browser."
+  if ! yn_yes "Sign in to ${want:-that account} now?"; then [ -z "$want" ]; return; fi
   key=$(capture_token) || return 1
   parse_claude "$key" || return 1
   key=$PARSED
@@ -1627,6 +1655,7 @@ EOT
     fail*) bad "Claude rejected this token: ${result#* }" >&2; return 1 ;;
     *) warn "Could not check the token (${result#* })" "saving it, since Claude issued it a moment ago" ;;
   esac
+  if [ -z "$acct" ] && [ -n "$want" ] && yn_yes "Did you sign in as $want?"; then acct=$want; fi
   if [ -z "$acct" ]; then
     ask_line "Email of that Claude account (it names the account in results):"
     IFS= read -r acct </dev/tty || acct=""
@@ -1646,6 +1675,10 @@ EOT
   write_env "CLOUDY_CLOUD_TOKEN_ACCOUNT${name#CLAUDE_CODE_OAUTH_TOKEN}" "$acct" || { bad "Could not write $(cfg)." >&2; return 1; }
   forget_limit "$name" "$acct"
   ok "Saved the Claude account $acct"
+  if [ -n "$want" ]; then
+    [ "$(printf '%s' "$acct" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$want" | tr '[:upper:]' '[:lower:]')" ] || { warn "That sign-in was for $acct, so $want is still missing"; return 1; }
+    return 0
+  fi
   hint "Agents started from now on can use it. An agent that reaches the limit of one account goes on with the next."
   hint "See all accounts: cloudycloud accounts ls"
 }
@@ -2067,6 +2100,7 @@ main() {
       --more) more=1; shift ;;
       --check-only) check_only=1; shift ;;
       --add-account) add_account; exit $? ;;
+      --import-accounts) import_accounts; exit $? ;;
       *) usage; exit 2 ;;
     esac
   done
