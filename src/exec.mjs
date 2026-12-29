@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createSnapshotManager, markShallow } from './snapshot.mjs';
+import { PART } from './files.mjs';
 import { currentRepo, egressAllow, loadEnv } from './config.mjs';
 import { loadProviders, writeSecretFile } from './providers/index.mjs';
 import { classifyCreateFailure, reconcileCreate } from './create-routing.mjs';
@@ -49,14 +50,15 @@ function failed(message, extra = {}) {
   return { status: 'failed', error: true, message, ...extra };
 }
 
+const LATEST_ONLY_MAX = 200 * 2 ** 20; // read into memory once, so it stays well under a laptop's
+
 async function deleteAndConfirm(provider, id) {
   await provider.delete(id);
 }
 
-async function place(providers, env, labels, bundleSize, egress, timeoutSeconds) {
+async function place(providers, env, labels, egress, timeoutSeconds) {
   const requestedTtl = timeoutSeconds + SANDBOX_OVERHEAD_SECONDS;
   const eligible = providers.filter((provider) => (provider.caps?.machineKinds ?? ['linux']).includes('linux')
-    && (provider.caps?.uploadMaxBytes ?? Infinity) >= bundleSize
     && (provider.caps?.maxTtlSeconds ?? Infinity) >= requestedTtl
     && (!egress.length || provider.caps?.hasEgressPolicy));
   const rejected = providers.filter((provider) => !eligible.includes(provider));
@@ -100,13 +102,16 @@ async function place(providers, env, labels, bundleSize, egress, timeoutSeconds)
   }
   if (!eligible.length) {
     throw new Error(rejected.length
-      ? `No configured provider can run a Linux sandbox with this ${bundleSize}-byte local snapshot, a ${timeoutSeconds}-second timeout plus setup/inspection time, and the current network policy. ${rejected.map((p) => `${p.name} is not Linux-compatible, its upload limit or machine lifetime is too small, or it cannot enforce the configured network policy.`).join(' ')}`
+      ? `No configured provider can run a Linux sandbox with a ${timeoutSeconds}-second timeout plus setup/inspection time and the current network policy. ${rejected.map((p) => `${p.name} is not Linux-compatible, its machine lifetime is too short, or it cannot enforce the configured network policy.`).join(' ')}`
       : 'No configured providers are available.');
   }
   const detail = tried.map((item) => `${item.provider}${item.code ? ` (${item.code})` : ''}: ${item.message}`).join('; ');
   const next = tried.some((item) => item.code === 'no_key') ? 'cloudycloud setup' : 'cloudycloud doctor';
   throw new Error(`No configured provider could create the exec sandbox.${detail ? ` ${detail}` : ''}\nNext step: run ${next}, then run the command again.`);
 }
+
+// Installed packages and tool caches: the next run makes them again, so they are not work to keep a machine for. Build output is.
+const REINSTALLED = /^!! (?:.*\/)?(?:node_modules|\.venv|venv|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.npm|\.pnpm-store)\/$/;
 
 async function inspectWorkspace(sandbox, repoPath, originalSha, originalRefs) {
   try {
@@ -120,7 +125,7 @@ async function inspectWorkspace(sandbox, repoPath, originalSha, originalRefs) {
     const headAt = raw.lastIndexOf(headMark);
     const refsAt = raw.lastIndexOf(refsMark);
     const wtAt = raw.lastIndexOf(wtMark);
-    const status = headAt < 0 ? '' : raw.slice(0, headAt).trim();
+    const status = headAt < 0 ? '' : raw.slice(0, headAt).split('\n').filter((line) => line.trim() && !REINSTALLED.test(line)).join('\n');
     const currentSha = headAt < 0 || refsAt < headAt ? '' : raw.slice(headAt + headMark.length, refsAt).trim();
     const refs = refsAt < 0 || wtAt < refsAt ? '' : raw.slice(refsAt + refsMark.length, wtAt).trim();
     const worktrees = wtAt < 0 ? NaN : Number(raw.slice(wtAt + wtMark.length).trim());
@@ -134,7 +139,7 @@ async function inspectWorkspace(sandbox, repoPath, originalSha, originalRefs) {
 
 async function runExec(options, deps) {
   if (!Array.isArray(options.argv) || options.argv.length === 0 || options.argv.some((value) => typeof value !== 'string')) {
-    throw new Error('argv must be a non-empty list of strings');
+    throw new Error('A command is needed: pass command (a shell line such as "npm ci && npm test") or argv (a list of strings). Nothing was started.');
   }
   if (!Number.isInteger(options.timeout) || options.timeout < 1 || options.timeout > MAX_TIMEOUT_SECONDS) {
     throw new Error(`timeout must be from 1 to ${MAX_TIMEOUT_SECONDS} seconds`);
@@ -154,7 +159,7 @@ async function runExec(options, deps) {
   // caller's index or worktree. Like worker snapshots, untracked files are not uploaded.
   const dirtySnapshot = await git(root, '-c', 'core.quotePath=false', 'stash', 'create');
   const maxUpload = Math.max(...providers.map((p) => Math.max(0, (p.caps?.uploadMaxBytes ?? Infinity) - 1024)));
-  const snapshots = createSnapshotManager({ git, remoteRefs: async () => '' });
+  const snapshots = createSnapshotManager({ git, latestOnlyMax: deps.latestOnlyMax ?? LATEST_ONLY_MAX });
   const snapshot = await snapshots.acquire(root, head, dirtySnapshot || undefined, maxUpload);
   const ownerId = `exec-${randomBytes(4).toString('hex')}`;
   const labels = { purpose: 'cloudy-cloud', owner: ownerId };
@@ -165,7 +170,7 @@ async function runExec(options, deps) {
   let bundleFile;
   let originalRefs = '';
   try {
-    placement = await place(providers, env, labels, snapshot.size, network.list, options.timeout);
+    placement = await place(providers, env, labels, network.list, options.timeout);
     sandbox = placement.sandbox;
     remoteRepo = `${sandbox.home ?? '/home/user'}/repo`;
     const bundle = await snapshot.read();
@@ -173,13 +178,17 @@ async function runExec(options, deps) {
     const home = sandbox.home ?? '/home/user';
     // The bundle can carry a credential inside tracked history, so it uses the upload-only route (writeSecret fails closed).
     bundleFile = `${home}/in.bundle`;
-    await writeSecretFile(sandbox, bundleFile, bundle);
+    // A bundle over the provider's limit for one file goes up in parts, which the setup command joins.
+    const parts = bundle.length <= (placement.provider.caps?.uploadMaxBytes ?? Infinity) - 1024 ? 0 : Math.ceil(bundle.length / PART);
+    if (!parts) await writeSecretFile(sandbox, bundleFile, bundle);
+    for (let n = 0; n < parts; n++) await writeSecretFile(sandbox, `${bundleFile}.${String(n).padStart(4, '0')}`, bundle.subarray(n * PART, (n + 1) * PART));
     // argv can hold a credential too, so it is never interpolated into the provider's command string: the script is uploaded
     // through the same secret route and the remote command names only its path.
     argvFile = `${home}/exec-argv.sh`;
     await writeSecretFile(sandbox, argvFile, `${shellCommand(options.argv)}\n`);
     const setup = [
       `chmod 600 ${quote(argvFile)}`,
+      ...(parts ? [`(umask 077; cat ${quote(bundleFile)}.* > ${quote(bundleFile)})`, `rm -f ${quote(bundleFile)}.*`] : []),
       'git init -q repo',
       'cd repo',
       'git config user.name cloudy-cloud',
@@ -194,7 +203,7 @@ async function runExec(options, deps) {
     if (sandbox && placement) {
       // The uploaded argv script (and bundle) can hold a credential: remove it before a possibly
       // preserved machine is handed back, then delete.
-      if (argvFile) await sandbox.commands.run(`rm -f ${quote(argvFile)} ${quote(bundleFile)}`, { timeoutMs: 10_000 }).catch(() => {});
+      if (bundleFile) await sandbox.commands.run(`rm -f ${quote(argvFile ?? bundleFile)} ${quote(bundleFile)}*`, { timeoutMs: 10_000 }).catch(() => {});
       try { await deleteAndConfirm(placement.provider, sandbox.id); }
       catch (deleteError) {
         const owner = placement.owner;
@@ -283,6 +292,7 @@ async function runExec(options, deps) {
     stderr: bounded(stderrState),
     stderr_streamed: streamedErrChars > 0,
     output_truncated: stdoutState.truncated || stderrState.truncated,
+    ...(snapshot.latestOnly && { history: 'The machine has your files but only the latest commit, because the full git history is too large to send.' }),
     workspace_dirty: inspection.dirty,
     workspace_changed: inspection.changed,
     refs_changed: inspection.refsChanged,
@@ -328,6 +338,8 @@ function parse(argv) {
 }
 
 export const parseExecArgs = parse;
+// A cloud_exec call may pass one shell line instead of argv: agents write that first.
+export const shellArgv = (command) => (typeof command === 'string' && command.trim() ? ['bash', '-lc', command] : undefined);
 export const executeRemoteArgv = (argv, deps = {}) => runExec({ repo: deps.repo ?? deps.cwd ?? process.cwd(), argv, timeout: deps.timeout ?? 35 * 60 }, deps);
 
 export async function main(argv = process.argv.slice(2), deps = {}) {

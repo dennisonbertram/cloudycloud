@@ -124,8 +124,11 @@ const clean = (a, dir) => a.sandbox.commands.run(`rm -rf ${q(dir)}`, { cwd: a.ho
 
 // The folder of --files-out must be new or empty, so nothing of the user is ever replaced. Returns its real path.
 function emptyFolder(dir) {
-  const st = fs.statSync(dir, { throwIfNoEntry: false });
-  if (!st) return path.resolve(dir);
+  let st;
+  try { st = fs.statSync(dir); } catch (e) {
+    if (e.code === 'ENOENT') return path.resolve(dir);
+    throw e;
+  }
   if (!st.isDirectory()) throw new Error('it is not a folder');
   if (fs.readdirSync(dir).length) throw new Error('it is not empty');
   return fs.realpathSync(dir);

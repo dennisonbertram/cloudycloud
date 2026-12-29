@@ -62,22 +62,19 @@ Never ask for these keys in chat.
 
 ## Before using a repo
 
-Check these once per repo, before the first subagent or coordinator. Tell the user plainly about any that fail. Never change GitHub settings yourself; the one command that does, `cloudycloud protect`, asks the user for a yes itself.
+Check 1 and 2 once per repo, in the same step as starting the work: they are quick reads and need no reply from the user. Tell the user plainly about any that fail. Never change GitHub settings yourself; the one command that does, `cloudycloud protect`, asks the user for a yes itself.
 
 1. **GitHub origin.** Run `git remote get-url origin`. It must be a github.com URL, because subagents push there. If it isn't, stop and tell the user how to add one.
 2. **Main branch protected.** Subagents run with permission checks off and can push to any branch the token reaches.
    - Check with `gh api repos/OWNER/REPO/rulesets --jq 'length'` and `gh api repos/OWNER/REPO/branches/<default>/protection` (a 404 means unprotected).
    - You act as the user, so a ruleset that lets admins bypass does not stop you; only one with no bypass actors does.
    - If the default branch is unprotected, tell the user and offer this exact command: `cloudycloud protect OWNER/REPO`. It shows what it will do, asks for a yes, and creates a ruleset on the default branch (pull request required, no force pushes, no deletion, no bypass actors) using the user's own `gh` sign-in (they must be a repo admin). Tell the user that after it runs their own direct pushes to the default branch are blocked too, and changes go through pull requests. Never run it with `--yes` yourself unless the user told you to in this conversation.
-   - If it reports gh not signed in, no admin rights, or a plan without rulesets, relay its next step to the user. Continue without protection only if they say so.
-3. **Token access: ask the user.** The GitHub token stored in Instabox as `GH_TOKEN` must include this repo, and you cannot check that from here.
-   - The first time you use a repo, ask with the structured question tool if you have one: "Is OWNER/REPO in your cloudycloud GitHub token?" Offer three options:
-     - **Already included:** continue.
-     - **Add it to my current token** (recommended): at https://github.com/settings/personal-access-tokens, open the cloudycloud token, add the repo under "Only select repositories", and save. Permissions apply to every repo in the token: check it has Contents, Pull requests and Workflows read and write, and Actions and Commit statuses read (Autofix cannot open pull requests without Pull requests, or read CI without the other two). The value does not change, so nothing else needs updating.
-     - **Generate a new token:** create a fine-grained token at https://github.com/settings/personal-access-tokens/new with "Only select repositories" set to **every** repo they use with cloudycloud, not just this one, with Contents, Pull requests and Workflows read and write, and Actions and Commit statuses read. Then store it with `npx instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, pasting the token at the prompt.
+   - If it reports gh not signed in, no admin rights, or a plan without rulesets, relay its next step to the user. An unprotected branch is something to report with your first result, not a reason to wait: agents push to their own `cloudy-cloud/<id>` branches.
+3. **Token access: do not ask, start.** `cloud_agent` tests write access to the repo while the machine starts, before any model runs. `cloud_agent_capabilities` says whether agents have already pushed to this repo. Only if a start fails with "The GitHub access check failed", tell the user the repo is not in their token and offer:
+   - **Add it to the current token** (recommended): at https://github.com/settings/personal-access-tokens, open the cloudycloud token, add the repo under "Only select repositories", and save. Permissions apply to every repo in the token: check it has Contents, Pull requests and Workflows read and write, and Actions and Commit statuses read (Autofix cannot open pull requests without Pull requests, or read CI without the other two). The value does not change, so nothing else needs updating.
+   - **Generate a new token:** create a fine-grained token at https://github.com/settings/personal-access-tokens/new with "Only select repositories" set to **every** repo they use with cloudycloud, not just this one, with the same permissions. Then store it with `npx instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, pasting the token at the prompt.
    - There is only one `GH_TOKEN`, so a new token replaces the old one for every repo. Tell the user that, and to delete the old token on GitHub afterwards.
    - Never ask for the token in chat. The user pastes it into the Instabox CLI prompt themselves. Wait until they say it is done.
-   - If the first push of the first agent still fails with a permission error, the repo is not in the token: go back to these options.
    - Never suggest "All repositories". Adding repos one at a time keeps a confused or prompt-injected subagent away from the rest.
 
 ## Handing a job to a cloud coordinator

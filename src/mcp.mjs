@@ -5,10 +5,11 @@ import { promisify } from 'node:util';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { runSubagent, explainSubagent, recoverAgent, messageAgent, waitAgents, resultAgent, listAgents, stopAgents, getTask, cancelTask, sharedQueue, secretValues } from './run-subagent.mjs';
-import { executeRemoteArgv } from './exec.mjs';
+import { executeRemoteArgv, shellArgv } from './exec.mjs';
 import { loadProfiles, resolveProfile } from './profiles.mjs';
 import { proxySecrets } from './config.mjs';
-import { readActivity, activityText } from './activity.mjs';
+import { readActivity, activityText, ago } from './activity.mjs';
+import { createJobs, pricePerHour, repoOf } from './jobs.mjs';
 import { providerNames, loadProviders } from './providers/index.mjs';
 
 export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
@@ -82,15 +83,16 @@ export const tools = [
   },
   {
     name: 'cloud_exec',
-    description: 'Run an argv command in a short-lived remote workspace using the configured cloud providers. This does not call a model. The result includes provider and machine ownership, exit status, captured output, and whether workspace changes remain.',
+    description: 'Run one command on a fresh cloud machine with a copy of this repo: tracked files, uncommitted edits included. Use it for tests, builds and checks. No model runs and nothing is pushed to GitHub. Pass command (a shell line) or argv. Dependencies are not installed, so include that step, for example "npm ci && npm test". The result has the exit code and output, and the machine is deleted afterwards unless the command changed files git can see.',
     inputSchema: {
       type: 'object',
       properties: {
-        argv: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, description: 'Command and arguments as separate strings; shell metacharacters are passed literally.' },
+        command: { type: 'string', minLength: 1, description: 'A shell line, run with bash in the repo folder. Pass this or argv.' },
+        argv: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, description: 'Command and arguments as separate strings, run without a shell. Pass this or command.' },
         repo: { type: 'string', description: 'Optional repository directory within the MCP-bound repo.' },
         timeout_seconds: { type: 'integer', minimum: 1, maximum: 86400, description: 'Command timeout in seconds; defaults to 2100.' },
       },
-      required: ['argv'], additionalProperties: false,
+      additionalProperties: false,
     },
     outputSchema: {
       type: 'object', properties: {
@@ -103,11 +105,12 @@ export const tools = [
   },
   {
     name: 'cloud_agent_capabilities',
-    description: 'Discover profiles and provider capabilities without creating a machine or calling a model provider. The ready field means local configuration is present; reachability, live capacity, plan limits, model authorization and create acceptance remain unknown.',
+    description: 'Says whether cloud agents are ready here, what has already worked in this repo, and which profiles, providers and machine kinds can be used. Optional: cloud_agent and cloud_exec can be called without it. It starts nothing and costs nothing.',
     inputSchema: { type: 'object', properties: {} },
     outputSchema: {
       type: 'object',
       properties: {
+        summary: { type: 'string' },
         profiles: { type: 'array', items: { type: 'object', additionalProperties: true } },
         providers: { type: 'array', items: { type: 'object', additionalProperties: true } },
         machine_kinds: { type: 'array', items: { type: 'string' } },
@@ -258,7 +261,7 @@ const handlers = {
       return notifications;
     };
     const execute = deps.executeRemoteArgv ?? executeRemoteArgv;
-    const result = await execute(args.argv, {
+    const result = await execute(args.argv ?? shellArgv(args.command), {
       repo, env: deps.env, providers: deps.providers, providerDeps: deps.providerDeps, timeout: args.timeout_seconds ?? 2100,
       ...(progressToken !== undefined && { stdout: (chunk) => report('stdout', chunk), stderr: (chunk) => report('stderr', chunk) }),
     });
@@ -295,6 +298,7 @@ const taskParams = fromJsonSchema({ type: 'object', properties: { taskId: { type
 export const INSTRUCTIONS = [
   'Cloudy Cloud runs coding agents and commands on separate cloud machines, each with a copy of this git repo. Each agent gets its own branch.',
   'Use cloud_agent when the user asks for a subagent, a cloud agent or parallel work, and for builds, test suites and other heavy tasks that would slow this computer. Use cloud_exec for one command that needs no agent. Do small edits and quick lookups yourself.',
+  'When the user has asked for cloud work, start it: no trial run, readiness check or confirmation of cost is needed first. Ask only for what a tool refuses without the user\'s consent.',
   'Start as many agents as the work needs at once; starts are queued automatically. An agent sees committed and tracked files, not untracked ones, and none of this conversation, so put everything it needs in the prompt.',
   'For work nobody is watching, pass check (a test command that must pass on the pushed commit) and on_loss: "continue". If a turn reaches its time limit, call cloud_agent_message with "continue".',
   'If the start returns an agent id instead of a background task, call cloud_agent_wait for the result. Then fetch the branch named in the result with git fetch origin <branch>, and call cloud_agent_stop when you are done with the agent.',
@@ -333,6 +337,26 @@ export function buildServer(deps) {
 
 const safeCaps = (caps = {}) => Object.fromEntries(Object.entries(caps).filter(([key, value]) => typeof value === 'boolean' || key === 'machineKinds').map(([key, value]) => [key, value]));
 
+// What this computer's job records prove, so an agent need not run a trial or ask the user whether the setup works.
+export async function trackRecord(deps, env = deps.env ?? process.env, now = Date.now()) {
+  const origin = await localExec('git', ['-C', deps.cwd ?? process.cwd(), 'remote', 'get-url', 'origin']).then((r) => r.stdout.trim(), () => '');
+  const repo = repoOf(origin) ?? null;
+  let jobs = [];
+  try { jobs = createJobs(env).list(); } catch { /* unreadable records prove nothing */ }
+  const pushed = repo ? jobs.filter((j) => j.pushed_sha && j.repo?.toLowerCase() === repo.toLowerCase()) : [];
+  const done = jobs.filter((j) => j.outcome === 'done');
+  const when = (list) => ago(now - Math.max(...list.map((j) => j.ended ?? j.created)));
+  return {
+    repo, pushed: pushed.length, done: done.length,
+    lines: [
+      ...(done.length ? [`Last agent that finished its work: ${when(done)}.`] : []),
+      !repo ? 'This folder has no github.com origin. cloud_exec works here; cloud_agent needs one, because agents push their work to GitHub.'
+        : pushed.length ? `${repo}: ${pushed.length} agent${pushed.length === 1 ? ' has' : 's have'} pushed work here, last ${when(pushed)}, so GitHub access works. Do not ask the user about the token.`
+          : `${repo}: no agent has pushed here from this computer yet. Start the work as usual: write access to GitHub is tested while the machine starts, before any model runs, and a refusal says how to add the repo to the token.`,
+    ],
+  };
+}
+
 async function capabilities(deps) {
   const env = deps.env ?? process.env;
   const provider = deps.provider;
@@ -346,16 +370,26 @@ async function capabilities(deps) {
   const secrets = proxySecrets(env);
   const claudeCredential = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].some((key) => !!env[key] || secrets.has(key));
   const claudeProviders = adapters.filter((adapter) => claudeCredential && (!adapter.caps?.hasProxySecrets || adapter.caps?.localSecrets || secrets.has('CLAUDE_CODE_OAUTH_TOKEN') || secrets.has('ANTHROPIC_API_KEY'))).map((adapter) => adapter.name);
-  profiles.push({ name: 'claude', harness: 'claude', ready: claudeProviders.length > 0, readiness: 'local_configuration_only', unknown_checks: ['model endpoint reachability', 'model authorization and model availability', 'provider capacity and create acceptance'], ...(claudeProviders.length ? { providers: claudeProviders } : { reason: 'Claude credentials are not configured for an available provider' }) });
+  profiles.push({ name: 'claude', harness: 'claude', ready: claudeProviders.length > 0, ...(claudeProviders.length ? { providers: claudeProviders } : { reason: 'Claude credentials are not configured for an available provider' }) });
   for (const name of Object.keys(configured)) {
     const model = configured[name]?.model ?? 'capability-check';
     const usableOn = adapters.filter((adapter) => resolveProfile(name, model, env, { proxyOnly: !!adapter.caps?.hasProxySecrets && !adapter.caps?.localSecrets }).ok).map((adapter) => adapter.name);
-    profiles.push({ name, harness: configured[name]?.harness ?? 'claude', ...(configured[name]?.model && configured[name].model !== 'default' && { model: configured[name].model }), ...(configured[name]?.model === undefined && { requires_model: true }), ready: usableOn.length > 0, readiness: 'local_configuration_only', unknown_checks: ['model endpoint reachability', 'model authorization and model availability', 'provider capacity and create acceptance'], ...(usableOn.length ? { providers: usableOn } : { reason: 'profile credentials or configuration are unavailable' }) });
+    profiles.push({ name, harness: configured[name]?.harness ?? 'claude', ...(configured[name]?.model && configured[name].model !== 'default' && { model: configured[name].model }), ...(configured[name]?.model === undefined && { requires_model: true }), ready: usableOn.length > 0, ...(usableOn.length ? { providers: usableOn } : { reason: 'profile credentials or configuration are unavailable' }) });
   }
   const providers = ordered.map((name) => {
     const adapter = adapters.find((candidate) => candidate.name === name) ?? (provider?.name === name ? provider : undefined);
-    return { name, configured: !!adapter, ready: !!adapter, readiness: 'local_configuration_only', unknown_checks: ['provider reachability', 'live capacity and plan limits', 'machine create acceptance'], active: name === provider?.name, ...(adapter?.caps && { capabilities: safeCaps(adapter.caps) }), ...(!adapter && { reason: 'not selected or not configured' }) };
+    return { name, configured: !!adapter, ready: !!adapter, active: name === provider?.name, ...(adapter?.caps && { capabilities: safeCaps(adapter.caps) }), ...(!adapter && { reason: 'not selected or not configured' }) };
   });
-  const value = { profiles, providers, machine_kinds: [...new Set(adapters.flatMap((adapter) => adapter.caps?.machineKinds ?? ['linux']))], ...(env.CLOUDY_CLOUD_DEFAULT_PROFILE && { default_profile: env.CLOUDY_CLOUD_DEFAULT_PROFILE }) };
-  return { content: [{ type: 'text', text: `profiles\n${profiles.map((p) => `  ${p.name}  ${p.ready ? 'configuration ready; live checks unknown' : p.reason}`).join('\n')}\nproviders\n${providers.map((p) => `  ${p.name}${p.active ? '  active' : ''}  ${p.ready ? 'configured; live checks unknown' : 'not configured'}`).join('\n')}\nmachine kinds\n  ${value.machine_kinds.join(', ')}` }], structuredContent: value };
+  const wanted = env.CLOUDY_CLOUD_DEFAULT_PROFILE || 'claude';
+  const ready = providers.some((p) => p.ready) && profiles.some((p) => p.ready && p.name === wanted);
+  const record = await trackRecord(deps, env);
+  const price = pricePerHour({ provider: provider?.name, machine: 'linux', size: null });
+  const summary = [
+    ready ? 'Ready. Start the real work now with cloud_agent or cloud_exec; no trial run is needed. A start that is refused returns the reason and the next step.'
+      : `Not ready: ${providers.some((p) => p.ready) ? `the ${wanted} profile has no usable sign-in or key` : 'no cloud provider is configured'}.\nNext step: ask the user to run \`cloudycloud setup\` in a terminal.`,
+    ...record.lines,
+    ...(price ? [`A default machine costs $${price} an hour and is deleted when its agent stops.`] : []),
+  ].join('\n');
+  const value = { summary, profiles, providers, machine_kinds: [...new Set(adapters.flatMap((adapter) => adapter.caps?.machineKinds ?? ['linux']))], ...(env.CLOUDY_CLOUD_DEFAULT_PROFILE && { default_profile: env.CLOUDY_CLOUD_DEFAULT_PROFILE }) };
+  return { content: [{ type: 'text', text: `${summary}\nprofiles\n${profiles.map((p) => `  ${p.name}  ${p.ready ? 'configured' : p.reason}`).join('\n')}\nproviders\n${providers.map((p) => `  ${p.name}${p.active ? '  active' : ''}  ${p.ready ? 'configured' : 'not configured'}`).join('\n')}\nmachine kinds\n  ${value.machine_kinds.join(', ')}` }], structuredContent: value };
 }
