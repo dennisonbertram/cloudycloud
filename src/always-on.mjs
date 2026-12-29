@@ -97,6 +97,8 @@ function claude(args, env) {
 // The Stop hook that holds a session once while its own cloud agents sit idle (src/end-check.mjs).
 const isEndCheck = (h) => /cloudy-?cloud"? end-check$/.test(String(h?.command));
 const stopHooks = (settings) => (Array.isArray(settings.hooks?.Stop) ? settings.hooks.Stop : []);
+// Hooks in a shape we do not know are left as they are.
+const hooksKnown = ({ hooks }) => hooks === undefined || (hooks !== null && typeof hooks === 'object' && !Array.isArray(hooks) && (hooks.Stop === undefined || Array.isArray(hooks.Stop)));
 const hasEndCheck = (settings) => stopHooks(settings).some((g) => g?.hooks?.some?.(isEndCheck));
 function setStop(env, settings, groups) {
   const { Stop: _, ...others } = settings.hooks ?? {}, hooks = { ...others, ...(groups.length && { Stop: groups }) };
@@ -127,7 +129,7 @@ export function turnOn(root, env) {
     writeJson(recordFile(env), record);
     writeAllow(env, settings, [...allow, ...missing]);
   }
-  const [command] = serverCommand(root, env), hold = !hasEndCheck(settings) && !/["$`\\\n]/.test(command); // a path that a shell would read differently gets no hook
+  const [command] = serverCommand(root, env), hold = hooksKnown(settings) && !hasEndCheck(settings) && !/["$`\\\n]/.test(command); // a path that a shell would read differently gets no hook
   if (hold) {
     record.endCheck = `"${command}" end-check`;
     writeJson(recordFile(env), record);
@@ -143,7 +145,14 @@ export function turnOff(env) {
   const record = { registered: false, allow: [], ...readObject(recordFile(env)) };
   const kept = allow.filter((t) => !record.allow.includes(t));
   if (kept.length < allow.length) writeAllow(env, settings, kept);
-  if (record.endCheck) setStop(env, settings, stopHooks(settings).map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => h?.command !== record.endCheck) })).filter((g) => g.hooks.length));
+  const ours = (h) => h?.command === record.endCheck;
+  if (record.endCheck && hooksKnown(settings) && stopHooks(settings).some((g) => g?.hooks?.some?.(ours))) {
+    setStop(env, settings, stopHooks(settings).flatMap((g) => {
+      if (!g?.hooks?.some?.(ours)) return [g];
+      const hooks = g.hooks.filter((h) => !ours(h));
+      return hooks.length ? [{ ...g, hooks }] : [];
+    }));
+  }
   // The user may have put their own entry in place of ours since.
   const added = entry && !Object.keys(entry.env ?? {}).length && JSON.stringify({ command: entry.command, args: entry.args }) === JSON.stringify(record.registered);
   if (added) claude(['mcp', 'remove', NAME, '-s', 'user'], env);

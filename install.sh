@@ -1494,8 +1494,11 @@ setup_gh_on_box() {
   ok "Saved the GitHub token" "$(mask "" "$key")"
 }
 
-# forget_limits: a new token starts without the remembered limit or refusal of an old one (src/claude-accounts.mjs).
-forget_limits() { rm -f "$(dirname "$(cfg)")/claude-limits.json"; }
+# forget_limit NAME EMAIL: a new token starts without the remembered limit or refusal of that account's old one (src/claude-accounts.mjs).
+forget_limit() {
+  node -e 'const fs=require("fs"),[f,...ks]=process.argv.slice(1);try{const j=JSON.parse(fs.readFileSync(f,"utf8"));for(const k of ks)delete j[k];fs.writeFileSync(f,JSON.stringify(j),{mode:0o600})}catch{}' \
+    "$(dirname "$(cfg)")/claude-limits.json" "$@"
+}
 
 setup_claude() {
   local saved key tries=0 auto=1 acct marker result reason shown fresh captured="" again=0 rejected
@@ -1580,8 +1583,8 @@ setup_claude() {
       [ -z "$saved" ] || ok "Kept the saved token"
       return 0
     fi
-    keep_key CLAUDE_CODE_OAUTH_TOKEN "$key"; forget_limits
-    acct=$(claude_account "$key")
+    keep_key CLAUDE_CODE_OAUTH_TOKEN "$key"
+    acct=$(claude_account "$key"); forget_limit CLAUDE_CODE_OAUTH_TOKEN "$acct"
     if [ -n "$acct" ]; then write_env CLOUDY_CLOUD_TOKEN_ACCOUNT "$acct"; else del_env CLOUDY_CLOUD_TOKEN_ACCOUNT; fi
     STATUS_CLAUDE="OK ($(mask sk-ant-oat01- "$key")${acct:+, $acct})"
     ok "Saved the Claude token" "$(mask sk-ant-oat01- "$key")"
@@ -1603,9 +1606,13 @@ EOT
     return 1
   fi
   command -v claude >/dev/null 2>&1 || { bad "Claude Code is missing" "Install it: https://code.claude.com" >&2; return 1; }
-  PROVIDER=$(eff CLOUDY_CLOUD_PROVIDER); PROVIDER=${PROVIDER:-instabox}
+  # The first of the list is the one in use, as in src/config.mjs.
+  PROVIDER=$(eff CLOUDY_CLOUD_PROVIDERS | tr ',' ' ' | awk 'NF { print $1; exit }'); PROVIDER=${PROVIDER:-$(eff CLOUDY_CLOUD_PROVIDER)}; PROVIDER=${PROVIDER:-instabox}
   if [ -z "$(eff CLAUDE_CODE_OAUTH_TOKEN)" ] && ! is_proxied CLAUDE_CODE_OAUTH_TOKEN; then
     bad "No first Claude account is saved yet" "run: cloudycloud setup" >&2; return 1
+  fi
+  if [ "$PROVIDER" = instabox ] && [ -z "$(secrets_list 2>/dev/null)" ]; then
+    bad "Could not read the secrets of your Instabox workspace, so nothing was changed." "check your sign-in: cloudycloud doctor" >&2; return 1
   fi
   trap 'cleanup_capture; ui_cleanup; stty echo 2>/dev/null' EXIT
   hint "First switch to the account you want to add on claude.ai in your browser."
@@ -1629,13 +1636,15 @@ EOT
   for n in "" _2 _3 _4 _5 _6 _7 _8 _9; do
     email_var=CLOUDY_CLOUD_TOKEN_ACCOUNT$n; email=$(get_saved "$email_var")
     if [ "$email" = "$acct" ]; then name=CLAUDE_CODE_OAUTH_TOKEN$n; break; fi
-    if [ -z "$free" ] && [ -z "$(eff "CLAUDE_CODE_OAUTH_TOKEN$n")" ] && ! is_proxied "CLAUDE_CODE_OAUTH_TOKEN$n"; then free=CLAUDE_CODE_OAUTH_TOKEN$n; fi
+    if [ -z "$free" ] && [ -z "$(eff "CLAUDE_CODE_OAUTH_TOKEN$n")" ] && ! is_proxied "CLAUDE_CODE_OAUTH_TOKEN$n" &&
+      ! { [ "$PROVIDER" = instabox ] && secret_named "CLAUDE_CODE_OAUTH_TOKEN$n"; }; then # a secret we did not make is someone else's in the workspace
+      free=CLAUDE_CODE_OAUTH_TOKEN$n; fi
   done
   name=${name:-$free}
   [ -n "$name" ] || { bad "Nine Claude accounts are saved, which is the most." "remove one from $(cfg)" >&2; return 1; }
   keep_key "$name" "$key"
   write_env "CLOUDY_CLOUD_TOKEN_ACCOUNT${name#CLAUDE_CODE_OAUTH_TOKEN}" "$acct" || { bad "Could not write $(cfg)." >&2; return 1; }
-  forget_limits
+  forget_limit "$name" "$acct"
   ok "Saved the Claude account $acct"
   hint "Agents started from now on can use it. An agent that reaches the limit of one account goes on with the next."
   hint "See all accounts: cloudycloud accounts ls"

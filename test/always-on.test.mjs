@@ -56,6 +56,15 @@ test('the end check is added beside your own Stop hooks, and off removes only ou
   assert.deepEqual(g.read(), before);
 });
 
+test('Stop hooks in an unknown shape are left as they are', () => {
+  const before = { hooks: { Stop: { command: 'say done' } }, permissions: { allow: [] } };
+  const g = rig({ settings: JSON.stringify(before) });
+  assert.equal(g.run('on'), 0, g.err.join('\n'));
+  assert.deepEqual(g.read().hooks, before.hooks);
+  assert.equal(g.run('off'), 0);
+  assert.deepEqual(g.read(), before);
+});
+
 test('a settings file that is not valid JSON is left alone and nothing is registered', () => {
   const g = rig({ settings: '{ "model": ' });
   assert.equal(g.run('on'), 1);

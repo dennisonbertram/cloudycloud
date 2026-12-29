@@ -14,7 +14,7 @@ import { loadMcp, checkServer, cleanEntry, isLiteralSecret, mcpFile, mcpConfigTe
 import { ownsRepo, toolBundle, toolInstallCmd } from './toolbundle.mjs';
 import { resolveProfile, preflightProfile, coordinatorKeys, profileHint, profileHost, gatewayConfig, claudeEnv, GATEWAY_PORT, MODEL, PI_VERSION, PI_PROVIDER, piModels, OMP_VERSION, ompModels, ompConfig, ompCommand } from './profiles.mjs';
 import { guide, classify, accountLimit, SECRET_HOSTS, CLAUDE_TOKENS } from './errors.mjs';
-import { claudeTokens, pickClaude, turnLimit, markClaudeLimit, limitedTo, accountLabel } from './claude-accounts.mjs';
+import { accountsNow, claudeTokens, pickClaude, turnLimit, markClaudeLimit, limitedTo, accountLabel } from './claude-accounts.mjs';
 import { createProgress, mcpLine, parseStream, statusLine, totalLine, modelLine, STATUS_MAX } from './progress.mjs';
 import { createPiProgress, parsePiStream } from './progress-pi.mjs';
 import { createOmpProgress, parseOmpStream } from './progress-omp.mjs';
@@ -595,21 +595,25 @@ async function turn(a, message, ctx, t, until) {
   };
   const halted = () => t.cancelled || a.status === 'stopped' || a.stopPending;
   let note = '', moved = false;
+  const accountEnv = a.accountEnv ?? ctx.env, limited = new Set(); // the accounts that ended this turn: none is tried twice, whatever the file says
   // A follow-up on an account that is still at its limit starts on another one at once.
-  if (a.claudeKeys?.length > 1 && limitedTo(ctx.env, a.claudeKey)) a.claudeKey = await pickClaude(ctx.env, a.claudeKeys, { usage: ctx.claudeUsage }) ?? a.claudeKey;
+  if (a.claudeKeys?.length > 1 && limitedTo(accountEnv, a.claudeKey)) a.claudeKey = await pickClaude(accountEnv, a.claudeKeys, { usage: ctx.claudeUsage }) ?? a.claudeKey;
   // After a turn that ended on the account's limit: true when it goes on with the same machine, files and conversation on another account.
   const nextAccount = async (r) => {
     const limit = a.claudeKey && !a.profile && turnLimit(r);
     if (!limit) return false;
-    const from = accountLabel(ctx.env, a.claudeKey);
-    markClaudeLimit(ctx.env, a.claudeKey, limit.until);
-    const next = await pickClaude(ctx.env, a.claudeKeys, { usage: ctx.claudeUsage });
+    const from = accountLabel(accountEnv, a.claudeKey);
+    markClaudeLimit(accountEnv, a.claudeKey, limit.until);
+    limited.add(a.claudeKey);
+    // Without the session the task would start again from nothing, so the agent waits for a message instead.
+    if (!a.sessionId && !validSession(a, r.sessionId)) return false;
+    const next = await pickClaude(accountEnv, a.claudeKeys.filter((n) => !limited.has(n)), { usage: ctx.claudeUsage });
     if (!next || halted() || deadline - Date.now() < RETRY_MIN_LEFT_MS) return false;
     a.claudeKey = next;
-    if (!a.sessionId && validSession(a, r.sessionId)) a.sessionId = r.sessionId;
-    note = `Continued on ${accountLabel(ctx.env, next)}, because ${from} ${limit.why}. The machine, files and conversation are the same.`;
+    a.sessionId ||= r.sessionId;
+    note = `Continued on ${accountLabel(accountEnv, next)}, because ${from} ${limit.why}. The machine, files and conversation are the same.`;
     a.emit?.({ type: 'progress', text: note });
-    if (a.sessionId) message = `The Claude account that ran this conversation ${limit.why}, so another account continues it. The files are as they were left. Check what is already done and do not repeat it, then finish the task. The last message was:\n\n${asked}`;
+    message = `The Claude account that ran this conversation ${limit.why}, so another account continues it. The files are as they were left. Check what is already done and do not repeat it, then finish the task. The last message was:\n\n${asked}`;
     t.progress = PROGRESS[harnessOf(a)]();
     return true;
   };
@@ -823,6 +827,7 @@ async function checkTools(a) {
 // Resolve credentials separately for each provider. A key value is never copied to a provider that promises
 // proxy secrets; local-secret providers receive only the secret name and substitute the local value themselves.
 // `inject` is for a provider that sends the value to its own network proxy (secretRules): which host and header get each secret.
+const claudeNames = (candidate, env) => (candidate.caps.hasProxySecrets && !candidate.caps.localSecrets ? claudeTokens(env).filter((n) => proxySecrets(env).has(n)) : claudeTokens(env).filter((n) => env[n]));
 function credentialsFor(candidate, a, env) {
   const envs = {}, keySecrets = [], named = proxySecrets(env);
   const proxied = candidate.caps.hasProxySecrets ? named : new Set();
@@ -842,9 +847,9 @@ function credentialsFor(candidate, a, env) {
   // The other Claude accounts go along, so a turn that reaches a limit can continue on the next one. A provider that sets the
   // header itself has one key per host, so there the agent keeps the account it started on.
   const claudeKeys = !a.profile && CLAUDE_TOKENS.includes(keyName) ? [keyName] : [];
-  if (claudeKeys.length && a.role === 'worker' && !candidate.secretRules) {
-    for (const n of claudeTokens(env)) {
-      if (n === keyName || (candidate.caps.hasProxySecrets && !candidate.caps.localSecrets ? !proxied.has(n) : !env[n])) continue;
+  if (claudeKeys.length && a.role === 'worker' && !(candidate.secretRules && candidate.caps.hasProxySecrets)) {
+    for (const n of claudeNames(candidate, env)) {
+      if (n === keyName) continue;
       claudeKeys.push(n);
       if (candidate.caps.hasProxySecrets) keySecrets.push(n); else envs[n] = env[n];
     }
@@ -919,7 +924,9 @@ async function setup(a, ctx) {
         if (a.cancelled) throw new Error('cancelled');
         let secrets, deleteAfterSeconds, createdFrom;
         try {
-          if (!a.profile) a.claudeFirst = await pickClaude(env, undefined, { any: true, usage: ctx.claudeUsage });
+          // A nested coordinator gets the first account only (coordinatorKeys), so nothing is picked for it.
+          a.claudeFirst = a.profile || a.role === 'coordinator' ? undefined : await pickClaude(env, claudeNames(p, env), { any: true, usage: ctx.claudeUsage });
+          a.accountEnv = accountsNow(env);
           const { envs, keySecrets, coord, inject, claudeKeys } = credentialsFor(p, a, env);
           a.claudeKeys = claudeKeys;
           a.claudeKey = claudeKeys[0];

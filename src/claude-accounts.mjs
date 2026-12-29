@@ -10,12 +10,16 @@ import { CLAUDE_TOKENS, accountLimit } from './errors.mjs';
 import { limitUntil } from './accounts.mjs';
 
 const BRIEF_MS = 15 * 60_000; // a 429 without a usage-limit message says nothing about a reset
-const REJECTED_MS = 24 * 60 * 60_000; // saving a new token ends it at once (install.sh removes the file)
+const REJECTED_MS = 24 * 60 * 60_000; // saving a new token of that account ends it at once (forget_limit in install.sh)
 const file = (env) => join(dirname(env.CLOUDY_CLOUD_CONFIG || join(homedir(), '.config', 'cloudy-cloud', 'env')), 'claude-limits.json');
 const readLimits = (env) => { try { const j = JSON.parse(readFileSync(file(env), 'utf8')); return j && typeof j === 'object' ? j : {}; } catch { return {}; } };
 
 export const claudeTokens = (env) => { const named = proxySecrets(env); return CLAUDE_TOKENS.filter((n) => env[n] || named.has(n)); };
-export const accountEmail = (env, name) => env[`CLOUDY_CLOUD_TOKEN_ACCOUNT${name.slice(CLAUDE_TOKENS[0].length)}`] || '';
+const emailVar = (name) => `CLOUDY_CLOUD_TOKEN_ACCOUNT${name.slice(CLAUDE_TOKENS[0].length)}`;
+// Shown and saved, so anything else in that line (a pasted token, say) counts as unknown.
+export const accountEmail = (env, name) => (/^[^\s@]+@[^\s@]+$/.test(env[emailVar(name)] ?? '') ? env[emailVar(name)] : '');
+// The names as they are when a machine starts: a token replaced later in the settings must not take the blame for the old one's limit.
+export const accountsNow = (env) => Object.fromEntries(['CLOUDY_CLOUD_CONFIG', 'PATH', 'HOME', ...CLAUDE_TOKENS.map(emailVar)].map((k) => [k, env[k]]));
 export const accountLabel = (env, name) => accountEmail(env, name) || `Claude account ${name.slice(CLAUDE_TOKENS[0].length + 1) || 1}`;
 // By email when it is known, so a new token of another account does not inherit the old one's limit.
 const limitKey = (env, name) => accountEmail(env, name) || name;

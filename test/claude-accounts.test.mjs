@@ -5,13 +5,13 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixture, text } from './worker-fixture.mjs';
-import { pickClaude, markClaudeLimit, limitedTo, turnLimit, claudeTokens } from '../src/claude-accounts.mjs';
+import { accountLabel, pickClaude, markClaudeLimit, limitedTo, turnLimit, claudeTokens } from '../src/claude-accounts.mjs';
 import { limitUntil } from '../src/accounts.mjs';
 
 const T = 'CLAUDE_CODE_OAUTH_TOKEN', SID = '11111111-2222-4333-8444-555555555555';
 const LIMIT = "You've hit your weekly limit · resets Jan 1, 2099, 3pm (UTC)";
 const envOf = (more = {}) => ({ CLOUDY_CLOUD_CONFIG: join(mkdtempSync(join(tmpdir(), 'cc-accounts-')), 'env'), [T]: 'tok-one-aaaaaaaa', [`${T}_2`]: 'tok-two-bbbbbbbb', CLOUDY_CLOUD_TOKEN_ACCOUNT: 'one@example.com', CLOUDY_CLOUD_TOKEN_ACCOUNT_2: 'two@example.com', ...more });
-const result = (r) => ({ stdout: `${JSON.stringify({ type: 'system', subtype: 'init', session_id: SID })}\n${JSON.stringify({ type: 'result', subtype: 'success', session_id: SID, num_turns: 1, ...r })}\n` });
+const result = (r) => ({ stdout: `${'session_id' in r ? '' : `${JSON.stringify({ type: 'system', subtype: 'init', session_id: SID })}\n`}${JSON.stringify({ type: 'result', subtype: 'success', session_id: SID, num_turns: 1, ...r })}\n` });
 const isTurn = (cmd) => cmd.includes('claude -p');
 // answers: what each account says, by the token variable that the command signs in with.
 async function start(answers, env = envOf(), usage = async () => ({})) {
@@ -85,4 +85,23 @@ test('the reset time of a weekly limit is read with its day and zone', () => {
   assert.equal(limitUntil("You've hit your weekly limit · resets Dec 31, 10:30pm (UTC)", now), Date.UTC(2026, 11, 31, 22, 30));
   assert.equal(limitUntil("You've hit your weekly limit · resets Jan 2, 1am (UTC)", now), Date.UTC(2027, 0, 2, 1), 'the year turns');
   assert.equal(limitUntil("You've hit your weekly limit · resets 10pm (UTC)", now), Date.UTC(2026, 11, 29, 22));
+});
+
+test('when the limits cannot be saved, each account is still tried only once', async () => {
+  const env = envOf();
+  env.CLOUDY_CLOUD_CONFIG = '/dev/null/env';
+  const rejected = { is_error: true, api_error_status: 401, result: 'Failed to authenticate' };
+  const { x, turns, id } = await start({ [T]: rejected, [`${T}_2`]: rejected }, env);
+  await x.wait(id);
+  assert.deepEqual(turns.map((t) => t.key), [T, `${T}_2`]);
+});
+
+test('without a session to continue, the task is not started again on another account', async () => {
+  const { x, turns, id } = await start({ [T]: { is_error: true, api_error_status: 429, result: LIMIT, session_id: undefined } });
+  assert.doesNotMatch(await x.wait(id), /Continued on/);
+  assert.equal(turns.length, 1);
+});
+
+test('a token pasted in place of the email is never shown', () => {
+  assert.equal(accountLabel({ CLOUDY_CLOUD_TOKEN_ACCOUNT: 'sk-ant-oat01-secret' }, T), 'Claude account 1');
 });

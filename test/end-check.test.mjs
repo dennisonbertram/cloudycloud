@@ -11,11 +11,11 @@ import { idleHere } from '../src/end-check.mjs';
 const BIN = fileURLToPath(new URL('../bin/cloudy-cloud', import.meta.url));
 
 test('only idle agents of this very session are named', () => {
-  // 10: this session's Claude Code, 11: its server, 12: the hook's shell, 13: the hook. 5: a session that started this one, 6: its server.
-  const parents = { 13: 12, 12: 10, 11: 10, 10: 9, 9: 5, 6: 5, 5: 1, 21: 20, 20: 1 };
+  // 10: this session's Claude Code, 11: its server, 12: the hook's shell, 13: the hook. 5: the session that started this one directly, 6: its server.
+  const table = new Map([[13, 12, 'node'], [12, 10, 'sh'], [11, 10, 'node'], [10, 5, 'claude'], [6, 5, 'node'], [5, 1, 'claude'], [21, 20, 'node'], [20, 1, 'claude']].map(([id, parent, name]) => [id, { parent, name }]));
   const agents = [{ id: 'mine', status: 'idle', pid: 11 }, { id: 'busy', status: 'running', pid: 11 }, { id: 'outer', status: 'idle', pid: 6 }, { id: 'other', status: 'idle', pid: 21 }, { id: 'gone', status: 'idle', pid: 99 }];
-  assert.deepEqual(idleHere(agents, (p) => parents[p], 13).map((a) => a.id), ['mine']);
-  assert.deepEqual(idleHere(agents, (p) => parents[p], 13, { mine: 1 }), [], 'named once');
+  assert.deepEqual(idleHere(agents, table, 13).map((a) => a.id), ['mine']);
+  assert.deepEqual(idleHere(agents, table, 13, { mine: 1 }), [], 'named once');
 });
 
 test('the hook holds a session once, and never one without idle agents', async () => {
