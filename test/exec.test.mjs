@@ -398,3 +398,15 @@ test('installed packages do not keep a machine, build output next to them does',
     }
   } finally { await rm(repo, { recursive: true, force: true }); }
 });
+
+test('jobs that start together wait for each other\'s git index lock', async () => {
+  const { stashCreate } = await import('../src/snapshot.mjs');
+  const { writeFile } = await import('node:fs/promises');
+  const repo = await localRepo(), lock = join(repo, '.git', 'index.lock');
+  await writeFile(join(repo, 'tracked.txt'), 'edited\n');
+  await writeFile(lock, '');
+  setTimeout(() => rm(lock), 150);
+  const git = (cwd, ...args) => run('git', args, { cwd }).then((r) => r.stdout.trim());
+  const sha = await stashCreate(git, repo);
+  assert.equal(await git(repo, 'show', `${sha}:tracked.txt`), 'edited');
+});

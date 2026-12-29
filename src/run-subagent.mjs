@@ -28,7 +28,7 @@ import { writeSecretFile } from './providers/index.mjs';
 import { PROVIDERS } from './providers/facts.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
-import { createSnapshotManager, markShallow } from './snapshot.mjs';
+import { createSnapshotManager, markShallow, stashCreate } from './snapshot.mjs';
 import { checkArgs, checkText, runCheck } from './check.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
 import { assessLoss, continuedNote, continuedText, lossSuspected, lossText, onLossArg, replacementPrompt } from './continue.mjs';
@@ -876,14 +876,7 @@ async function setup(a, ctx) {
   try {
     beginStartupTiming(a, 'repo_preparation');
     // Snapshot tracked files (including uncommitted edits) without touching the worktree or index.
-    // Many agents starting together can collide on index.lock here; wait and retry.
-    let snap;
-    for (let i = 1; !a.base; i++) {
-      try { snap = await git(a.root, ...IDENT, 'stash', 'create'); break; } catch (e) {
-        if (i >= 8 || !/index\.lock|could not write index/i.test(`${e?.stderr ?? ''} ${e?.message ?? ''}`)) throw e;
-        await new Promise((r) => setTimeout(r, 100 * i));
-      }
-    }
+    const snap = a.base ? undefined : await stashCreate(git, a.root);
     const head = a.base?.sha ?? await git(a.root, 'rev-parse', 'HEAD');
     const uploadLimit = (p) => p.caps.uploadMaxBytes ?? Infinity;
     const usableLimit = (p) => Math.max(0, uploadLimit(p) - BUNDLE_MARGIN);
