@@ -173,7 +173,7 @@ test('the machine limit counts shared machines, not the agents on them', async (
   const { raw } = fake(), p = share(raw, 2), open = new Map(), agent = (more) => ({ status: 'running', kind: { name: 'linux' }, ...more });
   const queue = startQueue({ CLOUDY_CLOUD_MAX_MACHINES: '1' }, Object.assign(p, { text: {} }), () => open.values(), { sleep: () => new Promise(() => {}) });
   const admitted = async (a) => { let went = false; queue.create(a, async () => { went = true; }).catch(() => {}); await new Promise((r) => setTimeout(r, 20)); return went; };
-  open.set('a', agent({ sandbox: await p.create(opts('a')) }));
+  open.set('a', agent({ sandbox: await p.create(opts('a', { ttlSeconds: 80_000 })) })); // enough time left for an agent with the default limit
   assert.equal(await admitted(agent({ status: 'starting' })), true);
   open.set('b', agent({ sandbox: await p.create(opts('b')) }));
   assert.equal(await admitted(agent({ status: 'starting' })), false);
