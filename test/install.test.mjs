@@ -2260,7 +2260,7 @@ test('accounts add takes the next free place, never a secret of someone else, an
 test('accounts import asks for one sign-in for each Claw Router account that is not saved', () => {
   const run = (answers, accounts, stubs = '') => {
     const cfg = join(tmp(), 'env');
-    writeFileSync(cfg, 'CLAUDE_CODE_OAUTH_TOKEN=x\nCLOUDY_CLOUD_TOKEN_ACCOUNT=One@example.com\nCLOUDY_CLOUD_PROVIDER=boat\nCLOUDY_CLOUD_TOKEN_ACCOUNT_4="o'three@example.com"\n');
+    writeFileSync(cfg, 'CLAUDE_CODE_OAUTH_TOKEN=x\nCLOUDY_CLOUD_TOKEN_ACCOUNT=One@example.com\nCLOUDY_CLOUD_PROVIDER=boat\nCLOUDY_CLOUD_TOKEN_ACCOUNT_4="o\'three@example.com"\n');
     const cr = `#!/bin/sh\ncat <<'J'\n${JSON.stringify({ accounts })}\nJ\n`;
     const r = fn(`have_tty() { return 0; }; yn_yes() { return 0; }; yn_strict() { ${answers}; }; capture_token() { echo '${TOKEN}'; }; claude_check() { echo ok; }; claude_account() { :; }; ${stubs} import_accounts`, [], { CLOUDY_CLOUD_CONFIG: cfg, PATH: `${stubDir(['claude', 'cr'], { cr })}:${process.env.PATH}` });
     return { ...r, saved: readFileSync(cfg, 'utf8') };
