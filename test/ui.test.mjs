@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeUi, wrapText } from '../src/ui.mjs';
+import { makeUi, wrapText, fitCells, cellWidth } from '../src/ui.mjs';
 
 const ANSI = /\x1b\[/;
 const plain = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
@@ -81,4 +81,14 @@ test('marks still say what colour used to: ok/warn/err/hint differ by glyph', ()
 test('wrapText still terminates and keeps every character at a nonpositive room', () => {
   const u = tty();
   for (const room of [0, -3]) assert.equal(wrapText(u, 'aaaa b', room).join(''), 'aaaab');
+});
+
+test('fitCells keeps text that fits, else cuts to max cells with an ellipsis, never splitting a wide character', () => {
+  assert.equal(fitCells('abcde', 5), 'abcde');
+  assert.equal(fitCells('界界', 4), '界界');
+  assert.equal(fitCells('abcdef', 5), 'abcd…');
+  assert.equal(fitCells('界界界', 4), '界…');
+  assert.equal(fitCells('a界界', 4), 'a界…');
+  assert.equal(fitCells('abc', 1), '…');
+  for (const [s, max] of [['abcdef', 5], ['界界界', 4], ['a界界界', 6], ['😀😀😀', 5]]) assert.ok(cellWidth(fitCells(s, max)) <= max, s);
 });
