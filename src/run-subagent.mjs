@@ -320,7 +320,8 @@ function wake(a) {
 
 // Kill the sandbox and forget the agent. Idempotent. `gone` keeps the last 500 stopped agents' branches so the
 // not-open error of an issue agent can still name its issue branch after the record is gone.
-async function stop(a, open, gone) {
+// A failed delete is tried again, unless `retry` is false: a stop that checked the workspace first must check it again.
+async function stop(a, open, gone, { retry = true } = {}) {
   clearTimeout(a.idleTimer);
   a.cancelled = true;
   a.cancelQueue?.();
@@ -385,9 +386,12 @@ async function stop(a, open, gone) {
   a.stopPromise = attempt();
   try { await a.stopPromise; }
   catch (e) {
-    // The machine still costs money, so the delete is tried again until it works or the provider no longer knows the machine.
-    a.idleTimer = setTimeout(() => { stop(a, open, gone).catch(() => {}); }, a.stopRetryMs ?? STOP_RETRY_MS);
-    a.idleTimer.unref?.();
+    // The machine still costs money. After its deadline the provider deletes it by itself, where it can.
+    clearTimeout(a.idleTimer);
+    if (retry && !(a.serverTtl && a.deleteAt && Date.now() > new Date(a.deleteAt).getTime() + 5 * STOP_RETRY_MS)) {
+      a.idleTimer = setTimeout(() => { stop(a, open, gone).catch(() => {}); }, a.stopRetryMs ?? STOP_RETRY_MS);
+      a.idleTimer.unref?.();
+    }
     throw e;
   }
   finally { a.stopPromise = undefined; }
@@ -434,28 +438,31 @@ async function endWork(a, ctx) {
   const cap = capDue(a), why = cap ? capWhy(a) : a.turn?.stuck ? stuckWhy(ctx) : `The agent was idle for ${Math.round((ctx.idleMs ?? IDLE_MS) / 60_000)} minutes`;
   if (!a.sandbox || a.machineDeleted) return {};
   if (now >= deadline) return a.unsaved ? { note: `The machine reached its deadline at ${iso(deadline)} and was deleted. Its unsaved work is lost, because it could not be saved (${a.unsaved}).\nNext step: git fetch origin ${a.branch} for the work that was pushed.` } : {};
-  a.saving = saveWork(a, ctx, { push: safetyPush, gone: goneProblem });
-  let s = await a.saving;
-  a.saving = undefined;
-  let copied = '';
+  let copied = '', copyFailed = false;
+  // A new turn waits for all of this, so it cannot change files that are being copied.
+  a.saving = saveWork(a, ctx, { push: safetyPush, gone: goneProblem }).then(async (saved) => {
+    if (a.filesUnsaved && !moved()) await fetchFiles(a, ctx, deadline - 30_000).then(() => { copyFailed = saved.ok && !!a.filesUnsaved; copied = a.filesUnsaved ? '' : filesText(a); });
+    return saved;
+  });
+  let s;
+  try { s = await a.saving; } finally { a.saving = undefined; }
   if (a.filesUnsaved && !moved()) {
-    await fetchFiles(a, ctx, deadline - 30_000);
-    if (a.filesUnsaved) s = { ...s, ok: false, why: [!s.ok && s.why, `its files could not be copied to ${a.files.out.dir}: ${a.files.out.error}`].filter(Boolean).join('; ') };
-    else copied = filesText(a);
+    s = { ...s, ok: false, why: [!s.ok && s.why, `its files could not be copied to ${a.files.out.dir}: ${a.files.out.error}`].filter(Boolean).join('; ') };
   }
   if (s.rescue) { a.rescue = s.rescue; a.rescueOld = false; a.job?.rescued(s.rescue); }
   if (moved()) return { moved: true };
   await keepCheckpoint(a, ctx, s.push);
   if (moved()) return { moved: true };
   if (!s.ok) {
-    const again = cap ? now + (deadline - now) / 2 : Math.min(deadline - LAST_SAVE_MS, Date.now() + IDLE_MS), told = a.unsaved;
+    // Edits that are saved already would go to a new branch at every try, so a failed copy alone waits for the last one.
+    const again = cap ? now + (deadline - now) / 2 : copyFailed ? deadline - LAST_SAVE_MS : Math.min(deadline - LAST_SAVE_MS, Date.now() + IDLE_MS), told = a.unsaved;
     idleIn(a, ctx, ((cap && told) || again <= Date.now() ? deadline : again) - Date.now());
     a.unsaved = s.why;
-    return { kept: true, push: s.push, note: told ? '' : cap ? capText(a, s) : `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then. Saving is tried again every ${IDLE_MS / 60_000} minutes, and the machine is deleted as soon as it works.\nNext step: ${a.status === 'failed' ? `this agent takes no messages; ${(a.provider ?? ctx.provider)?.caps?.hasShell ? `run cloudycloud shell ${a.id} and push the work by hand` : 'read the result above'}` : `call cloud_agent_message with agent_id ${a.id} and ask it to commit and push`}, then call cloud_agent_stop.` };
+    return { kept: true, push: s.push, note: told ? '' : cap ? capText(a, s) : `${why}, but its work could not be saved (${s.why}). Its machine is kept until ${iso(deadline)} and is deleted then. Saving is tried again ${copyFailed ? `once, ${LAST_SAVE_MS / 60_000} minutes before that` : `every ${IDLE_MS / 60_000} minutes`}, and the machine is deleted as soon as it works.\nNext step: ${a.status === 'failed' ? `this agent takes no messages; ${(a.provider ?? ctx.provider)?.caps?.hasShell ? `run cloudycloud shell ${a.id} and push the work by hand` : 'read the result above'}` : `call cloud_agent_message with agent_id ${a.id} and ask it to commit and push`}, then call cloud_agent_stop.` };
   }
-  const saved = [savedText(s), copied].filter(Boolean).join('\n') || (a.unsaved && `Its work is saved now, on branch ${a.branch}.`);
-  if (cap) return { push: s.push, note: capText(a, s, saved) };
-  return { push: s.push, note: saved && `${why}, so it was stopped and its machine deleted.\n${saved}\nNext step: ${s.rescue ? `git fetch origin ${s.rescue.branch}, or call cloud_agent with base "${s.rescue.branch}" to continue from it` : 'call cloud_agent again if those files are still needed'}.` };
+  const saved = [savedText(s), copied].filter(Boolean).join('\n') || (!cap && a.unsaved && (s.push?.gone ? 'The machine no longer exists, so the work that could not be saved is lost.' : `Its work is saved now, on branch ${a.branch}.`));
+  if (cap) return { push: s.push, note: capText(a, s, saved || '') };
+  return { push: s.push, note: saved && `${why}, so it was stopped and its machine deleted.\n${saved}\nNext step: ${s.rescue ? `git fetch origin ${s.rescue.branch}, or call cloud_agent with base "${s.rescue.branch}" to continue from it` : s.untracked || copied ? 'call cloud_agent again if those files are still needed' : `git fetch origin ${a.branch}`}.` };
 }
 
 async function idleStop(a, ctx) {
@@ -2421,7 +2428,7 @@ export async function stopAgents(args = {}, deps) {
       if (staleTurn()) return stale();
     }
     try {
-      await stop(a, ctx.open, ctx.stoppedBranches);
+      await stop(a, ctx.open, ctx.stoppedBranches, { retry: !conditional });
       return { state: lifecycle(a, { status: 'stopped', error: false }), text: `${id}: stopped` };
     } catch (error) {
       const message = ctx.scrub(error?.stderr ?? error?.message ?? 'provider did not confirm deletion');

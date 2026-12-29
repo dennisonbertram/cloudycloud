@@ -770,10 +770,36 @@ test('a delete that failed is tried again without a caller', async () => {
   assert.equal(killCalls, 3);
 });
 
-test('rented servers are named until they are being given back', async () => {
+test('a stop that checked the workspace first is not repeated without a new check', async () => {
+  let sandbox;
+  const { start, wait, open, deps } = await setup({
+    createSandbox: async (envs) => {
+      sandbox = await fakeSandbox(getGithub());
+      sandbox.envs = envs;
+      sandbox.tries = 0;
+      sandbox.kill = async () => { sandbox.tries++; throw new Error('temporary delete failure'); };
+      return sandbox;
+    },
+  });
+  const id = await start();
+  await wait([id]);
+  open.get(id).stopRetryMs = 10;
+  await stopAgents({ agent_ids: [id], expected_turn_id: open.get(id).turn.id, expected_status: 'idle' }, deps);
+  await tick(100);
+  assert.equal(sandbox.tries, 1);
+  await stopAgents({ agent_ids: [id] }, deps);
+  await tick(100);
+  assert.ok(sandbox.tries > 2, 'a plain stop is tried again');
+  sandbox.kill = async () => {};
+  for (let i = 0; i < 100 && open.has(id); i++) await tick(10);
+  assert.ok(!open.has(id));
+});
+
+test('rented servers are named until they are given back', async () => {
   const { serverLine } = await import('../src/mcp.mjs');
-  assert.deepEqual(serverLine([{ name: 'gone', state: 'returning', returnAt: 'x' }]), []);
-  assert.match(serverLine([{ name: 'big', state: 'ready', returnAt: '2027-01-01T00:00:00Z' }])[0], /big \(until 2027-01-01T00:00:00Z\).*cloudycloud servers release NAME/);
+  assert.deepEqual(serverLine(() => ({ servers: [] })), []);
+  assert.match(serverLine(() => ({ servers: [{ name: 'big', state: 'ready', returnAt: '2027-01-01T00:00:00Z' }, { name: 'old', state: 'returning' }] }))[0], /big \(until 2027-01-01T00:00:00Z\), old \(being given back, not confirmed yet\).*cloudycloud servers release NAME/);
+  assert.match(serverLine(() => ({ servers: null }))[0], /could not be read/);
 });
 
 test('failed setup cleanup keeps the sandbox handle available for a later stop retry', async () => {

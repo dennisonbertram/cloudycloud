@@ -245,3 +245,15 @@ test('a worker that reports nothing for too long is stopped, with its work saved
   assert.ok(await x.gone(id));
   assert.equal(x.provider.machines.size, 0);
 });
+
+test('work that a later try saves is reported as saved, and the machine is deleted', async () => {
+  const x = await fixture({ hook: (cmd) => (cmd.includes('PUSHOK') ? { stdout: 'PUSHFAIL\nERR denied\nSHA abc\nSTATUS_OK\n' } : undefined) }, { idleMs: 60 });
+  const id = await x.start({ prompt: `echo x > c.txt && ${COMMIT} one` });
+  await x.wait(id);
+  assert.ok(await until(() => x.deps.open.get(id)?.unsaved));
+  x.g.hook = undefined;
+  x.deps.open.get(id).idleTimer._onTimeout(); // the next try, now
+  assert.ok(await x.gone(id));
+  assert.equal(x.provider.machines.size, 0);
+  assert.match(text(await x.result(id)), /Its work is saved now, on branch cloudy-cloud\/[^]*Next step: git fetch origin cloudy-cloud\//);
+});
