@@ -121,7 +121,7 @@ export function shareMachines(raw, { n, owner, install = INSTALL, now = Date.now
     try {
       if (opts.signal?.aborted) throw new Error('cancelled');
       await onMachine(m, `umask 077; mkdir -p ${q(`${p.dir}/tmp`)} && : > ${q(`${p.dir}.env`)}`);
-      const lines = Object.entries(opts.envs ?? {}).map(([k, v]) => `${k}=${q(v)}\\n`).join('');
+      const lines = Object.entries(opts.envs ?? {}).map(([k, v]) => `${k}=${q(v)}\n`).join('');
       if (lines) await m.sandbox.files.write(`${p.dir}.env`, lines);
     } catch (e) {
       const lost = gone(e);

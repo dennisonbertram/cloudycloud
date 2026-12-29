@@ -106,6 +106,15 @@ test('a clean-up that fails after the deletion was accepted is no error', async 
   assert.deepEqual(deleted, ['m_1']);
 });
 
+test("an agent's variables arrive unchanged", async () => {
+  const { raw } = fake(), p = share(raw), envs = { ONE: "it's a", TWO: 'two\nlines $HOME `x`', THREE: '' }, create = raw.create;
+  let written;
+  raw.create = async (o) => { const s = await create(o); s.files.write = async (path, text) => { if (path.endsWith('.env')) written = text; }; return s; };
+  await p.create(opts('a', { envs }));
+  const out = execFileSync('bash', ['-c', 'eval "$1"; printf "%s|" "$ONE" "$TWO" "$THREE"', '-', written], { encoding: 'utf8' });
+  assert.equal(out, `${envs.ONE}|${envs.TWO}||`);
+});
+
 test('agents that need something else get a machine of their own', async () => {
   const { raw, up } = fake(), p = share(raw);
   await p.create(opts('a'));
