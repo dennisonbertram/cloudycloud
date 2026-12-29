@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { homedir, userInfo } from 'node:os';
 import { resolveProfile } from './profiles.mjs';
 import { egressAllow } from './config.mjs';
+import { machineOf } from './providers/shared.mjs';
 
 const exec = promisify(execFile);
 const ID = /^[0-9a-f]{8}$/;
@@ -147,15 +148,18 @@ export async function confirmOriginalGone(record, provider) {
   if (listErrors.length) return { ok: false, reason: 'the original provider returned an incomplete machine list; its machine state is unknown' };
   const related = rows.filter((m) => m?.labels?.agent === record.id);
   if (related.length > 1) return { ok: false, reason: 'the original provider lists duplicate machines for this agent; recovery is refused' };
-  const machineRows = rows.filter((m) => String(m?.id) === record.machine);
+  // A shared machine is listed without its agents by every process but the one that filled it, so look for the machine itself.
+  const machine = machineOf(record.machine);
+  const machineRows = rows.filter((m) => [record.machine, machine].includes(String(m?.id)));
   if (machineRows.length > 1) return { ok: false, reason: 'the original provider lists duplicate rows for the checkpoint machine; recovery is refused' };
   if (related.some((m) => m.labels?.parent !== record.owner)) return { ok: false, reason: 'the original machine ownership labels do not match the checkpoint' };
   if (related.length && String(related[0].id) !== record.machine) return { ok: false, reason: 'the original agent has a different machine than its checkpoint; refusing recovery' };
   const row = machineRows[0];
-  if (row && (row.labels?.agent !== record.id || row.labels?.parent !== record.owner)) return { ok: false, reason: 'the original machine ownership labels do not match the checkpoint' };
+  if (row && machine === record.machine && (row.labels?.agent !== record.id || row.labels?.parent !== record.owner)) return { ok: false, reason: 'the original machine ownership labels do not match the checkpoint' };
   if (row) return { ok: false, reason: 'the original machine is still listed, so its state is not confirmed gone; recovery will not start a duplicate worker' };
   try {
-    await provider.connect(record.machine);
+    // The session that filled the machine knows whether this agent's place is still there; others can only ask for the machine.
+    await provider.connect(provider.sharing?.holds(machine) ? record.machine : machine);
     return { ok: false, reason: 'the original machine is still reachable, so recovery will not start a duplicate worker' };
   } catch (e) {
     if ((e?.code === 'not_found' || e?.code === 'machine_not_found') && e?.foreign !== true && e?.exists !== true) return { ok: true };

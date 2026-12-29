@@ -2,6 +2,7 @@ import { readServers } from './servers-file.mjs';
 import { randomUUID } from 'node:crypto';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { combine, loadProviders } from './providers/index.mjs';
+import { agentsPerMachine, shareMachines } from './providers/shared.mjs';
 import { appendFileSync, chmodSync, mkdirSync } from 'node:fs';
 import { chdir, cwd } from 'node:process';
 import { dirname } from 'node:path';
@@ -58,6 +59,8 @@ async function createRuntime() {
   const owner = randomUUID().slice(0, 12);
   const env = loadEnv();
   const providers = await loadProviders(env, { owner }).catch((e) => { console.error(e.message); process.exit(1); });
+  const shared = agentsPerMachine(env); // a wrong value is reported by cloud_agent
+  if (shared.n > 1) providers.forEach((p, i) => { if (p.name === 'instabox') providers[i] = shareMachines(p, { n: shared.n, owner }); });
   const provider = providers.length === 1 ? providers[0] : combine(providers);
   return { ...(await createDeps({ owner, env, provider, providers })), owner, env, provider, providers };
 }

@@ -10,6 +10,7 @@ import { loadEnv } from './config.mjs';
 import { eventsFile, readEvents } from './events.mjs';
 import { sandboxNames } from './providers/facts.mjs';
 import { loadProvider, providerNames } from './providers/index.mjs';
+import { machineOf } from './providers/shared.mjs';
 import { providerFor, machineKey, qualifiedMachine, assertProviderListed } from './provider-lookup.mjs';
 import { resolveMsbBin } from './providers/microsandbox.mjs';
 import { safeText } from './terminal.mjs';
@@ -159,7 +160,7 @@ async function ls(c, { json = false } = {}) {
 // machines are deleted, not connected to, so a non-running state is not a reason to refuse.
 const placementFor = (token, events) => {
   let placement;
-  for (const e of events) if (e.type === 'machine' && e.id === token && e.machine) placement = { machine: e.machine, provider: e.provider };
+  for (const e of events) if (e.type === 'machine' && e.id === token && e.machine) placement = { machine: machineOf(e.machine), provider: e.provider, shared: machineOf(e.machine) !== e.machine };
   return placement;
 };
 const lookupScope = (token, rows, placement) => {
@@ -169,6 +170,7 @@ const lookupScope = (token, rows, placement) => {
 };
 function resolve(token, rows, events) {
   const placement = placementFor(token, events);
+  if (placement?.shared && !rows.some((m) => m.id === token)) fail(`Agent ${one(token)} shares machine ${one(placement.machine)} with other agents, so it cannot be deleted from here.\nThe session that started it can stop it with cloud_agent_stop. To delete the machine with every agent on it, run: cloudycloud machines stop ${one(placement.machine)}`);
   const scope = lookupScope(token, rows, placement);
   assertProviderListed(rows, scope, `machine target "${one(token)}"`, placement?.machine ?? token);
   const qualified = qualifiedMachine(token, rows);

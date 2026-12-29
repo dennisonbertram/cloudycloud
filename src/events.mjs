@@ -5,6 +5,7 @@
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { machineOf } from './providers/shared.mjs';
 
 export const eventsFile = (env = process.env) => env.CLOUDY_CLOUD_EVENTS || join(homedir(), '.config/cloudy-cloud/events.jsonl');
 
@@ -116,7 +117,7 @@ export function foldAgents(events, { alive = isAlive, now = Date.now() } = {}) {
       Object.assign(a, { description: e.description, profile: e.profile, role: e.role, model: e.model, branch: e.branch, startedAt: e.t });
       if (HARNESSES.has(e.harness)) a.harness = e.harness;
       a.mcp = Array.isArray(e.mcp) ? e.mcp.filter((n) => typeof n === 'string') : undefined; // names only
-    } else if (e.type === 'machine') { a.machine = e.machine; if (typeof e.provider === 'string') a.provider = e.provider; if (e.deleteAt) a.deleteAt = e.deleteAt; }
+    } else if (e.type === 'machine') { a.machine = machineOf(e.machine); a.shared = a.machine !== e.machine ? e.machine : undefined; if (typeof e.provider === 'string') a.provider = e.provider; if (e.deleteAt) a.deleteAt = e.deleteAt; }
     else if (e.type === 'status') {
       a.status = e.status;
       a.queueNote = e.status === 'queued' ? e.note : undefined;

@@ -49,7 +49,7 @@ export function resolveTarget(id, { machines, events, alive }) {
   const agent = agentTarget;
   if (agent) {
     const m = unique(matchesId(agent.machine, agent.provider), `Agent ${id}`);
-    return m ? check(m, `Agent ${id}`) : fail(`Agent ${id} is not running (its machine is gone).`);
+    return m ? { ...check(m, `Agent ${id}`), ...(agent.shared && { place: agent.shared.slice(agent.shared.lastIndexOf('.s') + 2) }) } : fail(`Agent ${id} is not running (its machine is gone).`);
   }
   const byId = matchesId(id);
   const m = byId.length ? unique(byId, `Machine ${id}`) : unique(machines.filter((x) => x.name === id), `Machine ${id}`);
@@ -73,6 +73,7 @@ export async function run(argv, deps = {}) {
     }
     const events = (deps.events ?? (() => readEvents(eventsFile(env))))();
     const machine = resolveTarget(a.id, { machines, events, alive: deps.alive });
+    if (machine.place) fail(`Agent ${a.id} shares its machine with other agents, and its ports can be reached only from its own commands.\nTo see an app in your browser, start the agent with preview_port: it then gets its own machine.`);
     const selected = providerFor(provider, machine);
     const machineId = machine.id;
     const selectedName = selected.name[0].toUpperCase() + selected.name.slice(1);
