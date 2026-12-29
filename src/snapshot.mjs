@@ -20,6 +20,18 @@ export const markShallow = (commits) => (commits.length ? ` && printf '%s\\n' ${
 // read only when setup is ready to upload them, and the last caller removes the file.
 // `latestOnlyMax`: when the whole history is over the limit, pack only the files of `sha` (one commit, no parents), up to
 // this many bytes, instead of leaving out what GitHub has. The machine then needs no access to GitHub.
+// A commit of the tracked files with their uncommitted edits, or '' when there are none. The worktree is not touched, but git
+// takes index.lock for it, so jobs that start together collide: wait and retry.
+export async function stashCreate(git, root) {
+  for (let i = 1; ; i++) {
+    try { return await git(root, '-c', 'user.name=cloudy-cloud', '-c', 'user.email=cloudy-cloud@localhost', 'stash', 'create'); }
+    catch (e) {
+      if (i >= 8 || !/index\.lock|could not write index/i.test(`${e?.stderr ?? ''} ${e?.message ?? ''}`)) throw e;
+      await new Promise((r) => setTimeout(r, 100 * i));
+    }
+  }
+}
+
 export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), maxEntries = 16, latestOnlyMax }) {
   const entries = new Map();
   let preparations = 0;

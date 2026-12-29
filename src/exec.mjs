@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createSnapshotManager, markShallow } from './snapshot.mjs';
+import { createSnapshotManager, markShallow, stashCreate } from './snapshot.mjs';
 import { PART } from './files.mjs';
 import { currentRepo, egressAllow, loadEnv } from './config.mjs';
 import { loadProviders, writeSecretFile } from './providers/index.mjs';
@@ -158,7 +158,7 @@ async function runExec(options, deps) {
 
   // Include tracked worktree and index edits in a commit-shaped snapshot without changing the
   // caller's index or worktree. Like worker snapshots, untracked files are not uploaded.
-  const dirtySnapshot = await git(root, '-c', 'core.quotePath=false', 'stash', 'create');
+  const dirtySnapshot = await stashCreate(git, root);
   // The first provider that can run this decides whether the full history goes along; a later one with a lower limit gets it in parts.
   const maxUpload = Math.max(0, ((providers.find(canRun(network.list, options.timeout + SANDBOX_OVERHEAD_SECONDS)) ?? providers[0]).caps?.uploadMaxBytes ?? Infinity) - 1024);
   const snapshots = createSnapshotManager({ git, latestOnlyMax: deps.latestOnlyMax ?? LATEST_ONLY_MAX });
