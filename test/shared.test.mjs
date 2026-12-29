@@ -98,6 +98,14 @@ test('a cancelled command is ended on the machine, a failed one is not', async (
   assert.match(ran.at(-1)[1], /^CC_END=[0-9a-f]{16} .*--end$/);
 });
 
+test('a clean-up that fails after the deletion was accepted is no error', async () => {
+  const { raw, deleted, up } = fake(), p = share(raw);
+  const [a, b] = await Promise.all(['a', 'b'].map((x) => p.create(opts(x))));
+  up.get(machineOf(a.id)).sandbox.commands.run = async () => { await new Promise((r) => setTimeout(r, 30)); throw new Error('machine has an active delete operation'); };
+  await Promise.all([a.kill(), b.kill()]);
+  assert.deepEqual(deleted, ['m_1']);
+});
+
 test('agents that need something else get a machine of their own', async () => {
   const { raw, up } = fake(), p = share(raw);
   await p.create(opts('a'));

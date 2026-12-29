@@ -67,11 +67,11 @@ export function shareMachines(raw, { n, owner, install = INSTALL, now = Date.now
       if (![...m.places.values()].every((x) => x.freeing)) await onMachine(m, `CC_FREE=${q(p.dir)} "$HOME/.cc-shared/run" --end`);
     } catch (e) {
       if (gone(e)) m.dead = true;
-      else if (!m.removal) throw e; // the last agent may have finished meanwhile, and then the machine is already on its way out
+      else if (!m.closing) throw e; // the last agent may have finished meanwhile, and then the machine is already on its way out
     }
     if ([...m.places.values()].every((x) => x.freeing)) {
       m.closing = true; // no new agent comes here, also when the deletion has to be tried again
-      m.removal ??= Promise.resolve(raw.delete(m.id)).finally(() => { m.removal = undefined; });
+      m.removal ??= Promise.resolve(raw.delete(m.id)).catch((e) => { m.removal = undefined; throw e; }); // kept once it worked
       try { await m.removal; } catch (e) { if (!gone(e)) throw e; }
     }
     m.places.delete(id);
