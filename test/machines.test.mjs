@@ -481,7 +481,7 @@ test('stop NAME of a coordinator adds the workers hint on a terminal', async () 
   const { provider, out, d } = deps({ tty: true, ui: ttyUi() });
   await make(provider, { name: 'boss', role: 'coordinator' });
   assert.equal(await run(['stop', 'boss'], d), 0);
-  assert.match(out.join('\n'), /Its workers go with its cleanup or at their own deadline\./);
+  assert.match(out.join('\n'), /Its workers keep running until their own deadline\./);
 });
 
 test('stop --all that deletes a coordinator adds the workers hint once', async () => {
@@ -489,7 +489,7 @@ test('stop --all that deletes a coordinator adds the workers hint once', async (
   await make(provider, { name: 'w-one' });
   await make(provider, { name: 'boss', role: 'coordinator' });
   assert.equal(await run(['stop', '--all', '--yes'], d), 0);
-  assert.equal(out.join('\n').match(/Its workers go with its cleanup or at their own deadline\./g).length, 1);
+  assert.equal(out.join('\n').match(/Its workers keep running until their own deadline\./g).length, 1);
 });
 
 test('bad arguments on a terminal print ✖, usage and a help Next', async () => {

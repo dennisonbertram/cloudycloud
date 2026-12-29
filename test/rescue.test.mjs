@@ -110,6 +110,7 @@ test('a failed rescue push keeps the machine, says so once and does not retry in
   assert.equal(a.status, 'idle');
   assert.equal(x.provider.machines.size, 1);
   assert.equal(x.g.cmds.filter((c) => isSave(c.cmd)).length, 2, 'one save with one retry');
+  assert.ok(a.idleTimer._idleTimeout <= 600_000, 'the next try comes within 10 minutes');
   const t = text(await x.result(id));
   assert.equal(t.match(/could not be saved/g).length, 1);
   assert.match(t, /remote: denied \[redacted\][^]*kept until \d{4}-[^]*Next step: call cloud_agent_message/);
@@ -243,4 +244,16 @@ test('a worker that reports nothing for too long is stopped, with its work saved
   assert.equal(await x.origin(`git show ${branch}:a.txt`), 'half');
   assert.ok(await x.gone(id));
   assert.equal(x.provider.machines.size, 0);
+});
+
+test('work that a later try saves is reported as saved, and the machine is deleted', async () => {
+  const x = await fixture({ hook: (cmd) => (cmd.includes('PUSHOK') ? { stdout: 'PUSHFAIL\nERR denied\nSHA abc\nSTATUS_OK\n' } : undefined) }, { idleMs: 60 });
+  const id = await x.start({ prompt: `echo x > c.txt && ${COMMIT} one` });
+  await x.wait(id);
+  assert.ok(await until(() => x.deps.open.get(id)?.unsaved));
+  x.g.hook = undefined;
+  x.deps.open.get(id).idleTimer._onTimeout(); // the next try, now
+  assert.ok(await x.gone(id));
+  assert.equal(x.provider.machines.size, 0);
+  assert.match(text(await x.result(id)), /Its work is saved now, on branch cloudy-cloud\/[^]*Next step: git fetch origin cloudy-cloud\//);
 });

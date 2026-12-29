@@ -10,6 +10,7 @@ import { loadProfiles, resolveProfile } from './profiles.mjs';
 import { proxySecrets } from './config.mjs';
 import { readActivity, activityText, ago } from './activity.mjs';
 import { IDLE_MS } from './events.mjs';
+import { readServers } from './servers-file.mjs';
 import { PROVIDERS } from './providers/facts.mjs';
 import { createJobs, pricePerHour, repoOf } from './jobs.mjs';
 import { providerNames, loadProviders } from './providers/index.mjs';
@@ -373,6 +374,14 @@ export function idleLine(rows, open = new Map(), now = Date.now()) {
     ...(quiet.length ? [`Working without a new step: ${quiet.map((r) => `${r.id} (${r.quietMin} min)`).join(', ')}.`] : []), elsewhere].join(' ');
 }
 
+// Rented servers cost money until they are given back, also with no agent on them.
+export function serverLine(read) {
+  let paid;
+  try { paid = read().servers.map((s) => `${s.name} (${s.state === 'returning' ? 'being given back, not confirmed yet' : `until ${s.returnAt}`})`); }
+  catch { return ['The records of rented servers could not be read, and a server may still cost money. Tell the user to run cloudycloud servers.']; }
+  return paid.length ? [`Rented servers that cost money until they are given back: ${paid.join(', ')}. When no more work is planned on one, tell the user the command that gives it back now: cloudycloud servers release NAME.`] : [];
+}
+
 async function capabilities(deps) {
   const env = deps.env ?? process.env;
   const provider = deps.provider;
@@ -410,6 +419,7 @@ async function capabilities(deps) {
         : `cloud_exec is ready. cloud_agent is not: the ${wanted} profile has no usable sign-in or key.${setup}`,
     ...record.lines,
     idleLine(readActivity({ env: { ...process.env, ...env } }), deps.open),
+    ...serverLine(() => readServers(env)),
     ...(price ? [`A default machine costs $${price} an hour and is deleted when its agent stops.`] : []),
   ].join('\n');
   const value = { summary, profiles, providers, machine_kinds: [...new Set(adapters.flatMap((adapter) => adapter.caps?.machineKinds ?? ['linux']))], ...(env.CLOUDY_CLOUD_DEFAULT_PROFILE && { default_profile: env.CLOUDY_CLOUD_DEFAULT_PROFILE }) };
