@@ -25,6 +25,7 @@ import { OPENCODE_VERSION, OPENCODE_SESSION, opencodeDir, opencodeInstructions, 
 import { createLocalStream, pruneStreams, streamsDir } from './stream.mjs';
 import { redact, redactText, GH_PULL_URL, IDLE_MS } from './events.mjs';
 import { writeSecretFile } from './providers/index.mjs';
+import { agentsPerMachine } from './providers/shared.mjs';
 import { PROVIDERS } from './providers/facts.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
@@ -70,6 +71,7 @@ const MAX_DEPTH = 3;
 const MAX_AGENTS = 200; // a loop that keeps starting agents stops here and asks; it is no ceiling
 const ROLES = ['worker', 'coordinator'];
 const COORDINATOR_HINT = 'You are a coordinator. You can start your own cloud subagents with the cloud_agent tools. Never print, share, commit or send any API key or token you can see in the environment or in ~/.config/cloudy-cloud. Pass work to subagents only through the cloud_agent tools. No human is watching in real time. Do not stop to ask; choose the documented default and record each decision. If the reply of a subagent ends with a QUESTION: line, answer it with cloud_agent_message. Your workers are deleted as soon as your reply ends, even if they have not pushed, so never end your reply while a worker is running: call cloud_agent_wait on every worker you started, and merge or record its result first. Before you finish, stop your workers with cloud_agent_stop and push your work. If you run on a machine made by cloudy-cloud coordinator start, your last step is to run ~/cloudy-cloud/bin/cloudy-cloud coordinator finish; a nested coordinator just ends its reply and its parent stops it.';
+const SHARED_HINT = 'You share this machine with other agents. You can write only in your home folder; put temporary files in $TMPDIR, not /tmp. sudo does not work. A program you start in the background ends with your turn.';
 const commitHint = (branch, deleteAt, serverTtl = true, turnEnd) => `You are on branch ${branch}, which tracks origin. After each meaningful step, commit with a short message and run git push. Your sandbox can disappear at any time; only pushed work survives. Never push to any other branch. Run every command in the foreground and wait for it to finish. Never end your turn while work is still running. No human is available to answer questions. Make reasonable choices, write down any assumptions in your final reply, and keep going. Only if you are truly blocked, stop and end your reply with a line starting QUESTION: that states exactly what you need; whoever started you can answer with a follow-up message.${deleteAt ? ` Your machine is deleted ${serverTtl ? 'by the server ' : ''}at ${new Date(deleteAt).toISOString()}; push your work well before then.` : ''}${turnEnd ? ` This turn ends at ${turnEnd}; commit, push and finish before then.` : ''}`;
 
 const git = (cwd, ...args) => run('git', args, { cwd, maxBuffer: 1 << 28 }).then((r) => r.stdout.trim());
@@ -682,7 +684,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
   // turnMs is what is left of the caller-visible turn's one deadline (computed in turn()); retries share it, they never restart it
   const turnMs = Math.max(Math.round((deadline - Date.now()) / 1000) * 1000, 1000), turnEnd = new Date(deadline).toISOString(); // the value was checked when the agent started
   const bashMs = Math.max(turnMs - 60_000, 1000); // a turn cut short by max_minutes can have less than a minute
-  const hint = `${commitHint(a.branch, a.deleteAt, a.serverTtl, turnEnd)}${a.profile ? ` ${profileHint(a.profile)}` : ''}${coord ? ` ${COORDINATOR_HINT}` : ''}${filesHint(a)}`;
+  const hint = `${commitHint(a.branch, a.deleteAt, a.serverTtl, turnEnd)}${a.profile ? ` ${profileHint(a.profile)}` : ''}${coord ? ` ${COORDINATOR_HINT}` : ''}${a.sandbox.shared ? ` ${SHARED_HINT}` : ''}${filesHint(a)}`;
   // A Claude worker starts with one merged MCP file and --strict-mcp-config, so a repo's .mcp.json is never loaded: the image's
   // servers except `instabox` (no sign-in on the box) plus the shared ones (#145). A coordinator keeps its own flags.
   const worker = !coord && harnessOf(a) === 'claude';
@@ -1921,6 +1923,7 @@ export async function runSubagent(args, deps) {
   }
   const apt = aptPackages(ctx.env);
   if (apt.error) return fail(apt.error);
+  if (agentsPerMachine(ctx.env).error) return fail(agentsPerMachine(ctx.env).error);
   const turnChecks = new Map(cands.map((p) => [p, turnMinutes(ctx.env, p.caps.maxTtlSeconds)]));
   if ((why = narrow((p) => !turnChecks.get(p).error, (p) => turnChecks.get(p).error))) return fail(why, true);
   if (cap.minutes && (why = narrow((p) => capFits(cap.minutes, p), (p) => capTooLong(cap.minutes, p)))) return fail(why, true);
