@@ -16,10 +16,6 @@ async function shallowCommits(git, root, sha) {
 // Run inside the machine's new repository, before it fetches the bundle.
 export const markShallow = (commits) => (commits.length ? ` && printf '%s\\n' ${commits.join(' ')} > .git/shallow` : '');
 
-// Prepared bundles live on disk while their callers wait for a machine. The bytes are
-// read only when setup is ready to upload them, and the last caller removes the file.
-// `latestOnlyMax`: when the whole history is over the limit, pack only the files of `sha` (one commit, no parents), up to
-// this many bytes, instead of leaving out what GitHub has. The machine then needs no access to GitHub.
 // A commit of the tracked files with their uncommitted edits, or '' when there are none. The worktree is not touched, but git
 // takes index.lock for it, so jobs that start together collide: wait and retry.
 export async function stashCreate(git, root) {
@@ -32,6 +28,10 @@ export async function stashCreate(git, root) {
   }
 }
 
+// Prepared bundles live on disk while their callers wait for a machine. The bytes are
+// read only when setup is ready to upload them, and the last caller removes the file.
+// `latestOnlyMax`: when the whole history is over the limit, pack only the files of `sha` (one commit, no parents), up to
+// this many bytes, instead of leaving out what GitHub has. The machine then needs no access to GitHub.
 export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), maxEntries = 16, latestOnlyMax }) {
   const entries = new Map();
   let preparations = 0;

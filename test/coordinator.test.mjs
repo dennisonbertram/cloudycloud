@@ -3946,8 +3946,9 @@ test('accounts ls prints label, email, state and last used; --json prints the sa
   assert.match(text, /limited until/);
   assert.match(text, /needs sign-in/);
   await main(['accounts', 'ls', '--json'], f.deps);
-  const j = JSON.parse(f.log.out.at(-1));
+  const all = JSON.parse(f.log.out.at(-1)), j = all.filter((r) => !r.use);
   assert.equal(j.length, 4);
+  assert.deepEqual(all.filter((r) => r.use), [{ label: 'Claude account 1', state: 'ready', use: 'cloud agents' }]);
   assert.equal(j.find((r) => r.label === 'work').state, 'used by boss');
   assert.equal(j.find((r) => r.label === 'free').state, 'free');
   assert.ok(!JSON.stringify(j).includes(TOK), 'no token in the JSON');
