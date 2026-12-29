@@ -282,7 +282,7 @@ const hosts = {
 // `node cli-help.mjs <command> [subcommand]` (from bin/cloudy-cloud for `help <command>` and `<command> --help`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [name, sub, ...extra] = process.argv.slice(2).filter((a) => a !== '--help' && a !== '-h');
-  const subs = { providers: ['add', 'ls', 'rm', 'test'], mcp: ['add', 'ls', 'rm'], servers: ['types', 'rent', 'extend', 'release', 'resume', 'limit'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
+  const subs = { providers: ['add', 'ls', 'rm', 'test'], mcp: ['add', 'ls', 'rm'], servers: ['types', 'rent', 'extend', 'release', 'resume', 'limit'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['add', 'import', 'ls', 'rm', 'sync'] };
   // Options after a known command do not change which help is shown (e.g. `machines stop --all --help`).
   const opts = extra.every((a) => a.startsWith('-'));
   const ok = (name === 'coordinator' && (sub === undefined || Object.hasOwn(guides, sub)) && opts)
