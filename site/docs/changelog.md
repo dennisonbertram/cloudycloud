@@ -1,10 +1,19 @@
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.14.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.15.0.
 
 Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.15.0 — 2026-12-29
+
+- **Agents start the real work straight away.** `cloud_agent_capabilities` opens with whether Cloudy Cloud is ready and what has already worked in your repository. The bundled skills no longer have agents ask you about the GitHub token or the cost of default machines. Write access to GitHub is tested while a machine starts, before any model runs.
+- **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
+- **`cloudycloud exec` and `cloud_exec` work with large repositories.** When the git history is too big to send, only the latest files are sent, and the result says so. Uploads over a provider's file limit are sent in parts.
+- `cloud_exec` takes a normal shell line as `command`. Installed packages such as `node_modules` no longer keep its machine running.
+- The files that carry a command and your code to an exec machine are removed before the command starts.
+- `--files-out` refuses a path that runs through a file before a machine starts.
 
 ## 0.14.0 — 2026-12-27
 

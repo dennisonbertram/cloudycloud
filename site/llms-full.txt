@@ -407,7 +407,7 @@ One task is stopped after 29 minutes by default. Provider eligibility and machin
 |---|---|
 | `cloud_agent` | Starts a subagent in a new machine. |
 | `cloud_agent_explain` | Previews local request eligibility and reports remote checks that remain unknown without starting a worker. |
-| `cloud_exec` | Runs literal argv in an isolated Linux sandbox without model or GitHub credentials. |
+| `cloud_exec` | Runs a shell line or literal argv in an isolated Linux sandbox without model or GitHub credentials. |
 | `cloud_agent_message` | Sends a follow-up to an open, idle agent. It continues the same session of whichever agent the worker runs, on the same machine: Claude Code resumes its session, pi and oh-my-pi use their session ID, Codex runs `codex exec resume ID`, and opencode passes `--session ses_...`. It is rejected if the agent is busy or gone. |
 | `cloud_agent_wait` | Waits for agents to finish their current turn and returns their results. |
 | `cloud_agent_list` | Lists every agent with its status, idle minutes and progress (tool uses, tokens, elapsed time, current step). |
@@ -1183,7 +1183,7 @@ Previews the same local request eligibility checks used by `cloud_agent`, withou
 
 ### cloud_exec
 
-Runs a command as literal argv in a fresh Linux sandbox from tracked local git state. Arguments are `argv` (required string array), optional `repo` (defaults to the MCP-bound repository), and optional `timeout_seconds` (default 2100, range 1-86400). The repository must be a Git root with at least one commit; it needs no GitHub origin. Untracked files are omitted. It does not send model or GitHub credentials. Captured stdout and stderr are each limited to 131072 bytes and report `output_truncated` when clipped. When the MCP client supplies a `progressToken`, output chunks are also sent as ordered `notifications/progress` messages with increasing integer progress values. Each message identifies `stdout` or `stderr` and contains scrubbed text. Without a token, no progress notifications are sent. Instabox buffers output until the command completes; `stderr_streamed` indicates whether stderr chunks were streamed by the provider. A verified clean, unchanged workspace is deleted, even when the command exits nonzero. Dirty, changed, unverified or transport-lost state is retained with an owner selector and inspection command. Results include exit code, stdout and stderr, workspace state, provider, machine and owner, and whether cleanup or retention occurred.
+Runs a command, as a shell line or literal argv, in a fresh Linux sandbox from tracked local git state. Arguments are `command` (a shell line) or `argv` (string array), one of them required, optional `repo` (defaults to the MCP-bound repository), and optional `timeout_seconds` (default 2100, range 1-86400). The repository must be a Git root with at least one commit; it needs no GitHub origin. Untracked files are omitted. It does not send model or GitHub credentials. Captured stdout and stderr are each limited to 131072 bytes and report `output_truncated` when clipped. When the MCP client supplies a `progressToken`, output chunks are also sent as ordered `notifications/progress` messages with increasing integer progress values. Each message identifies `stdout` or `stderr` and contains scrubbed text. Without a token, no progress notifications are sent. Instabox buffers output until the command completes; `stderr_streamed` indicates whether stderr chunks were streamed by the provider. A verified clean, unchanged workspace is deleted, even when the command exits nonzero. Dirty, changed, unverified or transport-lost state is retained with an owner selector and inspection command. Results include exit code, stdout and stderr, workspace state, provider, machine and owner, and whether cleanup or retention occurred.
 
 ### cloud_agent_recover
 
@@ -2409,9 +2409,18 @@ Source: https://cloudycloud.tech/docs/changelog.html
 
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.14.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.15.0.
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.15.0 — 2026-12-29
+
+- **Agents start the real work straight away.** `cloud_agent_capabilities` opens with whether Cloudy Cloud is ready and what has already worked in your repository. The bundled skills no longer have agents ask you about the GitHub token or the cost of default machines. Write access to GitHub is tested while a machine starts, before any model runs.
+- **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
+- **`cloudycloud exec` and `cloud_exec` work with large repositories.** When the git history is too big to send, only the latest files are sent, and the result says so. Uploads over a provider's file limit are sent in parts.
+- `cloud_exec` takes a normal shell line as `command`. Installed packages such as `node_modules` no longer keep its machine running.
+- The files that carry a command and your code to an exec machine are removed before the command starts.
+- `--files-out` refuses a path that runs through a file before a machine starts.
 
 ## 0.14.0 — 2026-12-27
 

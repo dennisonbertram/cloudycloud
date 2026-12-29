@@ -506,7 +506,7 @@ Full reference with every option and environment variable: [Command and tool ref
 | --- | --- |
 | `cloud_agent` | Starts a subagent. Returns at once. Optional `size` (VCPUSxGIB, such as `8x16`) picks a bigger Instabox machine when your plan allows it; the default is 4x8 (about $0.034 an hour). See [Machine sizes](#machine-sizes). |
 | `cloud_agent_explain` | Previews local eligibility and reports unknown remote checks; it does not start a machine or call a model provider. |
-| `cloud_exec` | Runs literal argv in a fresh Linux sandbox without model or GitHub credentials; dirty or uncertain state is retained for inspection. |
+| `cloud_exec` | Runs a shell line (`command`) or literal `argv` in a fresh Linux sandbox without model or GitHub credentials. A repo with a large history sends only its latest files. The machine is deleted unless the command left changed files or its state is uncertain. |
 | `cloud_agent_message` | Sends a follow-up to an open subagent. |
 | `cloud_agent_capabilities` | Reports locally configured worker profiles, providers and machine kinds without starting a machine or calling a model. |
 | `cloud_agent_recover` | Starts a fresh conversation from a confirmed pushed checkpoint, after verifying the original machine is gone and the branch still points at that checkpoint. `provider: "auto"` tries eligible configured providers other than the original provider. It never replays the old prompt. |

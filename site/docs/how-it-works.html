@@ -103,7 +103,7 @@
 <tbody>
 <tr><td><code>cloud_agent</code></td><td>Starts a subagent in a new machine.</td></tr>
 <tr><td><code>cloud_agent_explain</code></td><td>Previews local request eligibility and reports remote checks that remain unknown without starting a worker.</td></tr>
-<tr><td><code>cloud_exec</code></td><td>Runs literal argv in an isolated Linux sandbox without model or GitHub credentials.</td></tr>
+<tr><td><code>cloud_exec</code></td><td>Runs a shell line or literal argv in an isolated Linux sandbox without model or GitHub credentials.</td></tr>
 <tr><td><code>cloud_agent_message</code></td><td>Sends a follow-up to an open, idle agent. It continues the same session of whichever agent the worker runs, on the same machine: Claude Code resumes its session, pi and oh-my-pi use their session ID, Codex runs <code>codex exec resume ID</code>, and opencode passes <code>--session ses_...</code>. It is rejected if the agent is busy or gone.</td></tr>
 <tr><td><code>cloud_agent_wait</code></td><td>Waits for agents to finish their current turn and returns their results.</td></tr>
 <tr><td><code>cloud_agent_list</code></td><td>Lists every agent with its status, idle minutes and progress (tool uses, tokens, elapsed time, current step).</td></tr>
