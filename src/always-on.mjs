@@ -94,6 +94,16 @@ function claude(args, env) {
   if (r.error || r.status !== 0) throw new Error(`claude ${args.slice(0, 2).join(' ')} failed: ${(r.stderr || r.stdout || r.error?.message || '').trim().split('\n')[0]}\nNext step: run claude mcp list to see your servers, then run this command again.`);
 }
 
+// The Stop hook that holds a session once while its own cloud agents sit idle (src/end-check.mjs).
+const isEndCheck = (h) => /cloudy-?cloud"? end-check$/.test(String(h?.command));
+const stopHooks = (settings) => (Array.isArray(settings.hooks?.Stop) ? settings.hooks.Stop : []);
+const hasEndCheck = (settings) => stopHooks(settings).some((g) => g?.hooks?.some?.(isEndCheck));
+function setStop(env, settings, groups) {
+  const { Stop: _, ...others } = settings.hooks ?? {}, hooks = { ...others, ...(groups.length && { Stop: groups }) };
+  if (Object.keys(hooks).length) settings.hooks = hooks; else delete settings.hooks;
+  writeJson(settingsFile(env), settings);
+}
+
 export function turnOn(root, env) {
   const entry = registered(env);
   if (entry && !isOurs(entry)) throw new Error(`Claude Code already has a different MCP server named "${NAME}", so nothing was changed.\nNext step: rename or remove it (claude mcp remove ${NAME} -s user), then run: cloudycloud on`);
@@ -117,7 +127,13 @@ export function turnOn(root, env) {
     writeJson(recordFile(env), record);
     writeAllow(env, settings, [...allow, ...missing]);
   }
-  return add || missing.length > 0;
+  const [command] = serverCommand(root, env), hold = !hasEndCheck(settings) && !/["$`\\\n]/.test(command); // a path that a shell would read differently gets no hook
+  if (hold) {
+    record.endCheck = `"${command}" end-check`;
+    writeJson(recordFile(env), record);
+    setStop(env, settings, [...stopHooks(settings), { hooks: [{ type: 'command', command: record.endCheck, timeout: 20 }] }]);
+  }
+  return add || missing.length > 0 || hold;
 }
 
 export function turnOff(env) {
@@ -127,6 +143,7 @@ export function turnOff(env) {
   const record = { registered: false, allow: [], ...readObject(recordFile(env)) };
   const kept = allow.filter((t) => !record.allow.includes(t));
   if (kept.length < allow.length) writeAllow(env, settings, kept);
+  if (record.endCheck) setStop(env, settings, stopHooks(settings).map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => h?.command !== record.endCheck) })).filter((g) => g.hooks.length));
   // The user may have put their own entry in place of ours since.
   const added = entry && !Object.keys(entry.env ?? {}).length && JSON.stringify({ command: entry.command, args: entry.args }) === JSON.stringify(record.registered);
   if (added) claude(['mcp', 'remove', NAME, '-s', 'user'], env);

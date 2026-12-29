@@ -20,7 +20,7 @@ esac
 # and `help -p` still goes to claude. For mcp, only `mcp`, `mcp add|ls|rm` are ours; `mcp list -h` is Claude Code's.
 case ${1:-} in
   help) if [ $# -gt 1 ]; then case $2 in -*) ;; *) shift; exec node "$root/src/cli-help.mjs" "$@" ;; esac; fi ;;
-  setup|--setup|providers|servers|host|coordinator|cloud|exec|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|jobs|branches|accounts|watch|statusline|on|off|ls)
+  setup|--setup|providers|servers|host|coordinator|cloud|exec|end-check|run|resume|shell|display|open|mcp|mcp-server|protect|doctor|dashboard|machines|jobs|branches|accounts|watch|statusline|on|off|ls)
     case $1:${2:-} in mcp:''|mcp:--help|mcp:-h|mcp:add|mcp:ls|mcp:rm) ;; mcp:*) n=-1 ;; esac
     [ "${n:-}" = -1 ] || n=0
     [ "$n" = -1 ] || for a in "$@"; do
@@ -58,6 +58,9 @@ if [ "${1:-}" = servers ]; then
   . "$root/bin/migrate-config.sh"; migrate_config >&2
   exec node "$root/src/servers-cli.mjs" "$@"
 fi
+
+# Claude Code's Stop hook: names idle cloud agents before a session finishes.
+if [ "${1:-}" = end-check ]; then exec node "$root/src/end-check.mjs"; fi
 
 # `cloudy-cloud exec --repo PATH -- COMMAND [ARG ...]` runs literal argv on a temporary cloud machine.
 if [ "${1:-}" = exec ]; then
@@ -465,6 +468,12 @@ if [ "${CLOUDY_CLOUD_COORDINATOR:-}" = "1" ]; then
       printf '%s\n' "cloudycloud: the deadline hook is off: the install path has a character the hook command cannot quote safely" >&2 ;;
     *)
       hooks=",\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh \\\"$root/bin/deadline-hook.sh\\\" UserPromptSubmit\"}]}],\"PostToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh \\\"$root/bin/deadline-hook.sh\\\" PostToolUse\"}]}]}" ;;
+  esac
+else
+  # Holds the session once while its own cloud agents sit idle (src/end-check.mjs). The same command as `cloudycloud on` saves.
+  case $root in
+    *'$'*|*'`'*|*'"'*|*'\\'*|*[[:cntrl:]]*) ;;
+    *) hooks=",\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"\\\"$root/bin/cloudy-cloud\\\" end-check\",\"timeout\":20}]}]}" ;;
   esac
 fi
 settings="{\"permissions\":{\"allow\":[\"mcp__cloud__cloud_agent\",\"mcp__cloud__cloud_agent_message\",\"mcp__cloud__cloud_agent_wait\",\"mcp__cloud__cloud_agent_result\",\"mcp__cloud__cloud_agent_list\",\"mcp__cloud__cloud_agent_stop\",\"mcp__cloud__cloud_agent_capabilities\",\"mcp__cloud__cloud_agent_explain\",\"mcp__cloud__cloud_agent_activity\",\"mcp__cloud__cloud_exec\"],\"deny\":[$deny]}$hooks}"
