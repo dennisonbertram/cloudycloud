@@ -110,6 +110,7 @@ test('a failed rescue push keeps the machine, says so once and does not retry in
   assert.equal(a.status, 'idle');
   assert.equal(x.provider.machines.size, 1);
   assert.equal(x.g.cmds.filter((c) => isSave(c.cmd)).length, 2, 'one save with one retry');
+  assert.ok(a.idleTimer._idleTimeout <= 600_000, 'the next try comes within 10 minutes');
   const t = text(await x.result(id));
   assert.equal(t.match(/could not be saved/g).length, 1);
   assert.match(t, /remote: denied \[redacted\][^]*kept until \d{4}-[^]*Next step: call cloud_agent_message/);

@@ -749,6 +749,33 @@ test('an idle timer handles a rejected stop and leaves the machine retryable', a
   assert.equal(killCalls, 2);
 });
 
+test('a delete that failed is tried again without a caller', async () => {
+  let killCalls = 0, sandbox;
+  const { start, wait, open } = await setup({
+    idleMs: 30,
+    createSandbox: async (envs) => {
+      sandbox = await fakeSandbox(getGithub());
+      sandbox.envs = envs;
+      const kill = sandbox.kill;
+      sandbox.kill = async () => { if (++killCalls < 3) throw new Error('temporary delete failure'); await kill(); };
+      return sandbox;
+    },
+  });
+  const id = await start();
+  open.get(id).stopRetryMs = 20;
+  await wait([id]);
+  for (let i = 0; i < 200 && open.has(id); i++) await tick(10);
+  assert.ok(!open.has(id));
+  assert.equal(sandbox.killed, true);
+  assert.equal(killCalls, 3);
+});
+
+test('rented servers are named until they are being given back', async () => {
+  const { serverLine } = await import('../src/mcp.mjs');
+  assert.deepEqual(serverLine([{ name: 'gone', state: 'returning', returnAt: 'x' }]), []);
+  assert.match(serverLine([{ name: 'big', state: 'ready', returnAt: '2027-01-01T00:00:00Z' }])[0], /big \(until 2027-01-01T00:00:00Z\).*cloudycloud servers release NAME/);
+});
+
 test('failed setup cleanup keeps the sandbox handle available for a later stop retry', async () => {
   let killCalls = 0, sandbox;
   const { start, wait, stop, open } = await setup({
