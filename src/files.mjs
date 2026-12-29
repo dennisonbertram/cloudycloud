@@ -126,18 +126,8 @@ const clean = (a, dir) => a.sandbox.commands.run(`rm -rf ${q(dir)}`, { cwd: a.ho
 function emptyFolder(dir) {
   let st;
   try { st = fs.statSync(dir); } catch (e) {
-    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
-    // Missing is fine, if the nearest folder that exists is a folder and not a file.
-    let up = path.dirname(path.resolve(dir)), above;
-    for (;;) {
-      try { above = fs.statSync(up); break; } catch (err) {
-        if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err;
-        if (path.dirname(up) === up) break;
-        up = path.dirname(up);
-      }
-    }
-    if (above && !above.isDirectory()) throw new Error(`${up} is not a folder`);
-    return path.resolve(dir);
+    if (e.code === 'ENOENT') return path.resolve(dir);
+    throw e;
   }
   if (!st.isDirectory()) throw new Error('it is not a folder');
   if (fs.readdirSync(dir).length) throw new Error('it is not empty');
