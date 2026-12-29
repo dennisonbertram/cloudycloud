@@ -149,7 +149,7 @@ Keep coordinators on Claude Code, because merging and judging results needs a st
 |---|---|
 | Cloud coordinator delete deadline | 24 hours by default and at most; set shorter with `--max-hours N`. It cannot be extended. A job that must run longer needs a new coordinator from a pushed branch. |
 | Worker and nested coordinator delete deadline | `CLOUDY_CLOUD_WORKER_HOURS`, default 6, at most 24 |
-| Idle agent | Stopped after 60 minutes with nothing to do |
+| Idle agent | Stopped after 10 minutes with nothing to do |
 | One task | Stopped after 29 minutes |
 | Nesting depth | `CLOUDY_CLOUD_MAX_DEPTH`, default 3 |
 | Agents per session | Asks before going past 200. `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` sets a fixed limit |

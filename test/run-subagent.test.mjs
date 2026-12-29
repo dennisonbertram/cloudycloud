@@ -144,10 +144,18 @@ test('cloud_agent_capabilities says from the job records whether agents already 
 
 test('idle agents are named: this session may stop its own, the user hears about the rest', async () => {
   const { idleLine } = await import('../src/mcp.mjs');
-  const row = (id, state, t) => ({ id, kind: 'worker', state, t });
-  const text = idleLine([row('a', 'working', 0), row('b', 'idle', 0), row('c', 'idle', 60_000)], new Map([['b', {}]]), 600_000);
-  assert.match(text, /3 agents, 2 idle\. Idle in this session: b \(10 min\)\. Stop .* Idle in other sessions: c \(9 min\)\. Tell the user, and do not stop them/);
-  assert.equal(idleLine([]), 'No agents are running from this computer.');
+  const row = (id, state, idleSince, kind = 'worker') => ({ id, kind, state, t: 0, idleSince });
+  const text = idleLine([row('a', 'working'), row('b', 'idle', 0), row('c', 'idle', 60_000), row('d', 'idle', 0, 'coordinator'), { ...row('e', 'working'), quietMin: 7 }], new Map([['b', {}]]), 600_000);
+  assert.match(text, /5 agents, 3 idle\. Idle in this session: b \(10 min\)\. Stop .* Idle in other sessions: c \(9 min\), d \(10 min\)\. Tell the user, and do not stop them/);
+  assert.match(text, /Working without a new step: e \(7 min\)/);
+  assert.match(idleLine([]), /^No agents of this computer are running\. .*cloud_agent_list with all: true/);
+});
+
+test('an idle agent of a session that died is not reported as idle', async () => {
+  const { foldAgents } = await import('../src/events.mjs');
+  const ev = [{ id: 'a', pid: 1, t: 1, type: 'agent', description: 'd' }, { id: 'a', pid: 1, t: 2, type: 'status', status: 'idle' }];
+  assert.equal(foldAgents(ev, { alive: () => false })[0].status, 'stopped');
+  assert.equal(foldAgents(ev, { alive: () => true })[0].status, 'idle');
 });
 
 test('results and stops name the idle agents that are left', async () => {

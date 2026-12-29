@@ -149,7 +149,7 @@ npm install -g cloudycloud</code></pre>
 <p>If you see <code>rate_limited</code> after 5 tries, lower <code>CLOUDY_CLOUD_STARTS_PER_MIN</code> and restart <code>cloudycloud</code>.</p>
 
 <h3 id="idle-stopped">An agent was stopped for being idle</h3>
-<p>An agent with nothing to do is stopped after 60 minutes and its machine is deleted. A message to it then returns <code>Agent &lt;id&gt; is not open. It may have been stopped, been idle for 60 minutes, or never existed.</code> A single task is also stopped after 29 minutes. Start a new subagent from the branch the old one pushed.</p>
+<p>An agent with nothing to do is stopped after 10 minutes and its machine is deleted. A message to it then returns <code>Agent &lt;id&gt; is not open. It may have been stopped, been idle for 10 minutes, or never existed.</code> A single task is also stopped after 29 minutes. Start a new subagent from the branch the old one pushed.</p>
 
 <h3 id="session-limit">"This session has already started N agents"</h3>
 <p>A session asks before it starts more than 200 agents. Tell your agent how many it may start in total, and it continues. If you set <code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code>, raise it and start a new session. Stopping agents does not lower the count.</p>

@@ -201,7 +201,7 @@ git show FETCH_HEAD:proof.txt
 - **Share a running app.** `cloud_agent` takes `preview_port`: a port from 1 to 65535 where the worker's app is already running on its machine. After a turn that pushed, a share link is published, the same as `cloudycloud open <id> <port> --share`, and the result shows `Preview: <url>`. The link is never posted to a pull request. Anyone with the link can open the app until the machine is deleted. It needs a provider with published links (Instabox, Boat or E2B; E2B preview URLs are public). If publishing fails the turn still succeeds and the result gives the manual command.
 - **When subagents stop:**
   - when you or the session stops them;
-  - after 60 minutes with nothing to do;
+  - after 10 minutes with nothing to do;
   - when the session ends.
 
   Their machines are deleted at that point. Anything a subagent didn't push is lost with its machine.

@@ -26,7 +26,7 @@ Each subagent commits and pushes to its own branch on your GitHub repo, named `c
 
 ## Keep the conversation going.
 
-A subagent stays open after it answers. Send it another message and it carries on with the same context. It stops after 60 idle minutes; default ephemeral sessions also stop when their MCP session ends. Named MCP sessions let separate client connections reconnect to a local owner.
+A subagent stays open after it answers. Send it another message and it carries on with the same context. It stops after 10 idle minutes; default ephemeral sessions also stop when their MCP session ends. Named MCP sessions let separate client connections reconnect to a local owner.
 
 - Same context for every follow-up
 - Idle machines stop by themselves
@@ -156,7 +156,7 @@ Files tracked by git in your repo, including uncommitted edits. It can't see unt
 
 ### What happens to the machines?
 
-A subagent stops after 60 idle minutes. Default ephemeral sessions also stop workers when the MCP session ends; named MCP sessions can reconnect to a local owner across client connections. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.
+A subagent stops after 10 idle minutes. Default ephemeral sessions also stop workers when the MCP session ends; named MCP sessions can reconnect to a local owner across client connections. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.
 
 ### Is it safe?
 

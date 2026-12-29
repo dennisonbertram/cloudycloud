@@ -9,7 +9,8 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 ## 0.15.0 — 2026-12-29
 
 - **Agents start the real work straight away.** `cloud_agent_capabilities` opens with whether Cloudy Cloud is ready and what has already worked in your repository. The bundled skills no longer have agents ask you about the GitHub token or the cost of default machines. Write access to GitHub is tested while a machine starts, before any model runs.
-- **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
+- **Idle agents stop after 10 minutes** instead of 60. Their work is saved and pushed first, and the machine is kept if that fails.
+- **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The start check does the same for work that shows no progress. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
 - **`cloudycloud exec` and `cloud_exec` work with large repositories.** When the git history is too big to send, only the latest files are sent, and the result says so. Uploads over a provider's file limit are sent in parts.
 - `cloud_exec` takes a normal shell line as `command`. Installed packages such as `node_modules` no longer keep its machine running.
 - The files that carry a command and your code to an exec machine are removed before the command starts.

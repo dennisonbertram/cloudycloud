@@ -29,7 +29,7 @@
   },
   {
     "op": "run",
-    "cmd": "git ls-remote -q origin HEAD >/dev/null && git config branch.cloudy-cloud/<ID>.remote origin && git config branch.cloudy-cloud/<ID>.merge refs/heads/cloudy-cloud/<ID>",
+    "cmd": "git ls-remote -q origin HEAD >/dev/null && git push -q --dry-run origin HEAD:refs/heads/cloudy-cloud/<ID>-access-check && git config branch.cloudy-cloud/<ID>.remote origin && git config branch.cloudy-cloud/<ID>.merge refs/heads/cloudy-cloud/<ID>",
     "cwd": "/home/user/repo",
     "timeoutMs": 120000,
     "onStdout": false

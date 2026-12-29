@@ -21,7 +21,7 @@ Subagents that run on your laptop share its CPU, memory and battery with you, so
 - **Where it runs:** on a cloud machine, one per subagent.
 - **What it sees:** files tracked by git in your repo, including uncommitted edits. It cannot see untracked files or your personal Claude settings. It has your MCP servers only if you copy them with `cloudycloud mcp add`.
 - **What you get back:** a git branch per subagent, `cloudy-cloud/<id>`, pushed to your GitHub repo, plus a reply with the branch, commit and token totals.
-- **How long it lives:** a subagent stops after 60 idle minutes. In default ephemeral mode it also stops when the host session ends. A named MCP session lets separate client connections reconnect to one local owner while it is running. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.
+- **How long it lives:** a subagent stops after 10 idle minutes. In default ephemeral mode it also stops when the host session ends. A named MCP session lets separate client connections reconnect to one local owner while it is running. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.
 
 ## Who is it for?
 

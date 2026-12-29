@@ -26,7 +26,7 @@ Each subagent commits and pushes to its own branch on your GitHub repo, named `c
 
 ## Keep the conversation going.
 
-A subagent stays open after it answers. Send it another message and it carries on with the same context. It stops after 60 idle minutes; default ephemeral sessions also stop when their MCP session ends. Named MCP sessions let separate client connections reconnect to a local owner.
+A subagent stays open after it answers. Send it another message and it carries on with the same context. It stops after 10 idle minutes; default ephemeral sessions also stop when their MCP session ends. Named MCP sessions let separate client connections reconnect to a local owner.
 
 - Same context for every follow-up
 - Idle machines stop by themselves
@@ -156,7 +156,7 @@ Files tracked by git in your repo, including uncommitted edits. It can't see unt
 
 ### What happens to the machines?
 
-A subagent stops after 60 idle minutes. Default ephemeral sessions also stop workers when the MCP session ends; named MCP sessions can reconnect to a local owner across client connections. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.
+A subagent stops after 10 idle minutes. Default ephemeral sessions also stop workers when the MCP session ends; named MCP sessions can reconnect to a local owner across client connections. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.
 
 ### Is it safe?
 
@@ -330,7 +330,7 @@ The MCP client starts the subagent and returns at once. In a terminal session on
 
 The answer should identify the provider and machine that ran the task, and end with `Pushed to origin cloudy-cloud/<id> at <sha>`.
 
-The subagent stays open for follow-up messages until it is stopped or idle for 60 minutes. In default ephemeral mode it is also stopped when the MCP session ends. A named MCP session can reconnect to its local owner across separate client connections; the provider's machine deadline still applies.
+The subagent stays open for follow-up messages until it is stopped or idle for 10 minutes. In default ephemeral mode it is also stopped when the MCP session ends. A named MCP session can reconnect to its local owner across separate client connections; the provider's machine deadline still applies.
 
 > Note: Subagents see only files tracked by git, including uncommitted edits to tracked files. They do not see untracked files or your settings. They have MCP servers only if you copy them with `cloudycloud mcp add`; see [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
 
@@ -353,7 +353,7 @@ git fetch origin 'refs/heads/cloudy-cloud/*:refs/remotes/origin/cloudy-cloud/*'
 
 Ask your session to stop subagents, which calls `cloud_agent_stop`. A stop succeeds only after the provider confirms deletion or confirms the machine is absent; transient failures remain tracked for retry. In Claude Code's `/tasks`, select a task and press `x` to stop a single subagent.
 
-- An idle subagent is stopped after 60 minutes.
+- An idle subagent is stopped after 10 minutes.
 - Every subagent is stopped when you exit the session.
 - Separately, the Instabox server deletes each worker machine after a fixed time (default 6 hours, set by `CLOUDY_CLOUD_WORKER_HOURS`, maximum 24).
 
@@ -423,7 +423,7 @@ Lifecycle results include `startup_timings`. Each phase has `duration_ms` and a 
 | What ends it | When |
 |---|---|
 | You or the main session call `cloud_agent_stop` | After the provider confirms deletion or confirms the machine is absent. |
-| Idle timeout | 60 minutes after the agent went idle. |
+| Idle timeout | 10 minutes after the agent went idle. |
 | Ephemeral session end | Without `--session`, quitting the MCP server ends its workers. A separate cleanup process handles a hard kill. |
 | Named MCP session | With `mcp-server --session NAME --repo PATH`, separate stdio connections can reconnect to the same local owner. The owner remains while workers run and exits after workers finish or idle-expire and clients disconnect. |
 | Delete deadline | Instabox deletes the machine at a fixed time in any state. The default is 6 hours, counted from when machine creation starts, not when it finishes. Set `CLOUDY_CLOUD_WORKER_HOURS` to change it, up to 24. |
@@ -1136,7 +1136,7 @@ In a terminal Claude Code session that supports MCP tasks, `cloud_agent` and `cl
 
 ### cloud_agent
 
-Starts a subagent in a remote sandbox on the committed and tracked files of the current repository. It does not include untracked files. The repository needs a `github.com` origin. The call returns at once while the sandbox starts and the task runs. The agent pushes its work to the origin branch `cloudy-cloud/<id>`. Nothing is copied into your local repository. The agent stays open for follow-ups until it is stopped, has been idle for 60 minutes, or reaches its `max_minutes`.
+Starts a subagent in a remote sandbox on the committed and tracked files of the current repository. It does not include untracked files. The repository needs a `github.com` origin. The call returns at once while the sandbox starts and the task runs. The agent pushes its work to the origin branch `cloudy-cloud/<id>`. Nothing is copied into your local repository. The agent stays open for follow-ups until it is stopped, has been idle for 10 minutes, or reaches its `max_minutes`.
 
 Each turn is limited to 29 minutes by default. `CLOUDY_CLOUD_TURN_MINUTES` changes the limit (see Settings), and the prompt tells the agent when its turn ends. If a turn fails or hits the limit after the agent has started, the agent stays open with its session: call `cloud_agent_message` to continue it. A worker that commits nothing pushes no branch; the result says `No changes, no branch pushed.` and autofix does not start.
 
@@ -1231,7 +1231,7 @@ Shows what running agents do now: state, current step and the last 10 steps of e
 
 ### cloud_agent_stop
 
-Stops agents owned by this MCP server and deletes their sandboxes. A successful result means the provider confirmed deletion or confirmed that the machine was already absent. If deletion fails transiently, the agent remains tracked as `stop-pending` and the result gives retry guidance. Stop agents when they are finished, because they otherwise remain open until stopped or idle for 60 minutes.
+Stops agents owned by this MCP server and deletes their sandboxes. A successful result means the provider confirmed deletion or confirmed that the machine was already absent. If deletion fails transiently, the agent remains tracked as `stop-pending` and the result gives retry guidance. Stop agents when they are finished, because they otherwise remain open until stopped or idle for 10 minutes.
 
 | Parameter | Type | Required | Default | Meaning |
 |---|---|---|---|---|
@@ -1241,7 +1241,7 @@ Stops agents owned by this MCP server and deletes their sandboxes. A successful 
 
 ### Limits that apply to the tools
 
-- An agent that is idle for 60 minutes is stopped. First its commits are pushed, and uncommitted edits to tracked files are saved to a new branch `cloudy-cloud/<id>-rescue-<random>` on origin; the agent's own branch and files are not changed. Untracked files are not saved: the result names up to 20 of them. If the work cannot be saved, the machine is kept until its deadline and the result says so. `cloudycloud branches prune` never lists or deletes a rescue branch; delete one with `git push origin --delete BRANCH`. Default ephemeral sessions stop their agents when the session ends; named MCP sessions can reconnect to a local owner while that owner is running.
+- An agent that is idle for 10 minutes is stopped. First its commits are pushed, and uncommitted edits to tracked files are saved to a new branch `cloudy-cloud/<id>-rescue-<random>` on origin; the agent's own branch and files are not changed. Untracked files are not saved: the result names up to 20 of them. If the work cannot be saved, the machine is kept until its deadline and the result says so. `cloudycloud branches prune` never lists or deletes a rescue branch; delete one with `git push origin --delete BRANCH`. Default ephemeral sessions stop their agents when the session ends; named MCP sessions can reconnect to a local owner while that owner is running.
 - A single task is stopped after 29 minutes, or 5 minutes before the `max_minutes` cap when that is sooner.
 - Machines start at most `CLOUDY_CLOUD_STARTS_PER_MIN` times a minute. Agents waiting for a machine show the status `queued`.
 - Instabox deletes every machine the tool creates after `CLOUDY_CLOUD_WORKER_HOURS` hours, even if `cloudycloud` has died.
@@ -1512,7 +1512,7 @@ Keep coordinators on Claude Code, because merging and judging results needs a st
 |---|---|
 | Cloud coordinator delete deadline | 24 hours by default and at most; set shorter with `--max-hours N`. It cannot be extended. A job that must run longer needs a new coordinator from a pushed branch. |
 | Worker and nested coordinator delete deadline | `CLOUDY_CLOUD_WORKER_HOURS`, default 6, at most 24 |
-| Idle agent | Stopped after 60 minutes with nothing to do |
+| Idle agent | Stopped after 10 minutes with nothing to do |
 | One task | Stopped after 29 minutes |
 | Nesting depth | `CLOUDY_CLOUD_MAX_DEPTH`, default 3 |
 | Agents per session | Asks before going past 200. `CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION` sets a fixed limit |
@@ -1580,7 +1580,7 @@ Select a box to see:
 - **Autofix**: for an agent started with `autofix`, the state (for example running, with the round and the most rounds) and a link to the pull request, taken from the progress and result lines. It is shown only when the agent's text has them.
 - **MCP**: the names of the MCP servers the subagent has, when it has any.
 - **Branch**: the `cloudy-cloud/<id>` branch, with the result of the last push (the commit hash, or "push failed"), and copy buttons.
-- **Deletes**: when the machine is expected to be deleted, for an agent that is still active or idle. For an idle agent this is 60 minutes after it went idle. For an active agent the dashboard shows the deadline recorded when the machine started; 6 hours after the start is only the fallback when the log has none. The server deletes a worker machine at its own deadline, 6 hours after it starts by default (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24). On microsandbox the deadline only stops the microVM; a later cleanup removes it.
+- **Deletes**: when the machine is expected to be deleted, for an agent that is still active or idle. For an idle agent this is 10 minutes after it went idle. For an active agent the dashboard shows the deadline recorded when the machine started; 6 hours after the start is only the fallback when the log has none. The server deletes a worker machine at its own deadline, 6 hours after it starts by default (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24). On microsandbox the deadline only stops the microVM; a later cleanup removes it.
 - **Open app**: for a running or idle agent, the command `cloudycloud open <id> <port>` with a copy button. See below.
 - **Activity**: a timeline of the task you sent, follow-up messages, and the agent's replies, with what the agent did between them. Each step has a time. The agent's text is a block. Each tool call shows its name and its input as sent, cut at 4 KB, with a *Show all* button. Each tool result is one line, in green or red, that you can expand. Retries and errors are highlighted. A *Thinking* step shows only its length unless the dashboard runs with `CLOUDY_CLOUD_STREAM_THINKING=1` — the stored copy keeps the (redacted) raw stream lines either way, so the flag decides what the page shows, not what is saved. Each turn ends with a footer of tokens, cost and duration. When an agent has more than one turn, a *Turn* selector picks which one to read.
 - **Source badge**: next to the timeline, it says where those steps came from and how old they are: *live from machine* with the seconds since the last read, *from local log* (a copy kept on this computer), *cached copy* (the machine is deleted), or *unavailable* with the reason.
@@ -1651,7 +1651,7 @@ cloudycloud open AGENT_ID 3000 --unshare
 nohup npm run dev > /tmp/dev.log 2>&1 &
 ```
 
-2. **The tunnel and link stop when the machine is deleted.** A worker machine is deleted after 60 idle minutes, when the session ends, or at its deadline (6 hours by default). A coordinator lives longer (24 hours by default).
+2. **The tunnel and link stop when the machine is deleted.** A worker machine is deleted after 10 idle minutes, when the session ends, or at its deadline (6 hours by default). A coordinator lives longer (24 hours by default).
 
 The command uses the Instabox CLI (`npx --yes instabox@latest`), so you must be signed in to Instabox. If it says you are not, run `cloudycloud setup`. If the agent's machine is not running, the command says so and you need to start a new agent.
 
@@ -2028,7 +2028,7 @@ If you see `rate_limited` after 5 tries, lower `CLOUDY_CLOUD_STARTS_PER_MIN` and
 
 ### An agent was stopped for being idle
 
-An agent with nothing to do is stopped after 60 minutes and its machine is deleted. A message to it then returns `Agent <id> is not open. It may have been stopped, been idle for 60 minutes, or never existed.` A single task is also stopped after 29 minutes. Start a new subagent from the branch the old one pushed.
+An agent with nothing to do is stopped after 10 minutes and its machine is deleted. A message to it then returns `Agent <id> is not open. It may have been stopped, been idle for 10 minutes, or never existed.` A single task is also stopped after 29 minutes. Start a new subagent from the branch the old one pushed.
 
 ### "This session has already started N agents"
 
@@ -2195,7 +2195,7 @@ Subagents that run on your laptop share its CPU, memory and battery with you, so
 - **Where it runs:** on a cloud machine, one per subagent.
 - **What it sees:** files tracked by git in your repo, including uncommitted edits. It cannot see untracked files or your personal Claude settings. It has your MCP servers only if you copy them with `cloudycloud mcp add`.
 - **What you get back:** a git branch per subagent, `cloudy-cloud/<id>`, pushed to your GitHub repo, plus a reply with the branch, commit and token totals.
-- **How long it lives:** a subagent stops after 60 idle minutes. In default ephemeral mode it also stops when the host session ends. A named MCP session lets separate client connections reconnect to one local owner while it is running. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.
+- **How long it lives:** a subagent stops after 10 idle minutes. In default ephemeral mode it also stops when the host session ends. A named MCP session lets separate client connections reconnect to one local owner while it is running. The provider deletes machines at their configured deadline. Only work pushed to GitHub is kept.
 
 ## Who is it for?
 
@@ -2271,7 +2271,7 @@ Yes, the ones you choose. Run `cloudycloud mcp add NAME` for each server. Remote
 
 ### What happens to the machines?
 
-A subagent stops after 60 idle minutes. In the default ephemeral MCP mode, it also stops when the session ends. With `cloudycloud mcp-server --session NAME --repo PATH`, separate MCP connections can reconnect to the same local owner while it is running. The provider deletes the machine at its configured deadline. Only work pushed to GitHub is kept.
+A subagent stops after 10 idle minutes. In the default ephemeral MCP mode, it also stops when the session ends. With `cloudycloud mcp-server --session NAME --repo PATH`, separate MCP connections can reconnect to the same local owner while it is running. The provider deletes the machine at its configured deadline. Only work pushed to GitHub is kept.
 
 ### What is kept after a subagent stops?
 
@@ -2376,7 +2376,7 @@ The way `cloud_agent` runs as a background task when your Claude Code supports M
 
 ### Idle stop
 
-Cloudy Cloud stops a subagent after 60 idle minutes. Default ephemeral sessions also stop agents when the session ends; named MCP sessions can reconnect to a local owner.
+Cloudy Cloud stops a subagent after 10 idle minutes. Default ephemeral sessions also stop agents when the session ends; named MCP sessions can reconnect to a local owner.
 
 ### Delete deadline
 
@@ -2416,7 +2416,8 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 ## 0.15.0 — 2026-12-29
 
 - **Agents start the real work straight away.** `cloud_agent_capabilities` opens with whether Cloudy Cloud is ready and what has already worked in your repository. The bundled skills no longer have agents ask you about the GitHub token or the cost of default machines. Write access to GitHub is tested while a machine starts, before any model runs.
-- **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
+- **Idle agents stop after 10 minutes** instead of 60. Their work is saved and pushed first, and the machine is kept if that fails.
+- **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The start check does the same for work that shows no progress. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
 - **`cloudycloud exec` and `cloud_exec` work with large repositories.** When the git history is too big to send, only the latest files are sent, and the result says so. Uploads over a provider's file limit are sent in parts.
 - `cloud_exec` takes a normal shell line as `command`. Installed packages such as `node_modules` no longer keep its machine running.
 - The files that carry a command and your code to an exec machine are removed before the command starts.

@@ -22,7 +22,7 @@ import { setupCodex, codexCommand, codexNextStep } from './harness-codex.mjs';
 import { createOpencodeProgress, parseOpencodeStream } from './progress-opencode.mjs';
 import { OPENCODE_VERSION, OPENCODE_SESSION, opencodeDir, opencodeInstructions, opencodeConfig, opencodeCommand } from './harness-opencode.mjs';
 import { createLocalStream, pruneStreams, streamsDir } from './stream.mjs';
-import { redact, redactText, GH_PULL_URL } from './events.mjs';
+import { redact, redactText, GH_PULL_URL, IDLE_MS } from './events.mjs';
 import { writeSecretFile } from './providers/index.mjs';
 import { PROVIDERS } from './providers/facts.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
@@ -55,7 +55,6 @@ const GITHUB_SSH = /^git@github\.com:([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(\.git
 const NO_ORIGIN = guide('no_origin');
 // A real key was about to go to a machine whose provider keeps keys off machines.
 export const refused = (name) => Object.assign(new Error(`${name} is set as a real value, not as a proxy secret.\n${guide('key_on_machine_refused')}`), { code: 'key_on_machine_refused', credentialRefusal: true });
-const IDLE_MS = 60 * 60_000;
 const LAST_SAVE_MS = 10 * 60_000; // before the deadline of a machine kept with unsaved work: the last try to save it
 const SETUP_MS = 120_000;
 const WAIT_DEFAULT_S = 600;
@@ -1690,8 +1689,9 @@ export function getTask(taskId, deps) {
   if (t.status === 'working') v.pollIntervalMs = POLL_MS;
   else t.result.reported = true;
   // Claude needs the agent id for cloud_agent_message and cloud_agent_stop, and the task result is all it sees.
-  const text = `agent_id: ${t.agent.id} (turn ${t.n})\n${priceNote(t) ? `${priceNote(t)}\n` : ''}\n${t.result?.text}`;
-  const structuredContent = ctx.cleanValue(lifecycle(t.agent, { result: t.result?.text, error: !!t.result?.error }));
+  const left = t.status === 'working' ? { idle: [] } : leftOpen(ctx);
+  const text = `agent_id: ${t.agent.id} (turn ${t.n})\n${priceNote(t) ? `${priceNote(t)}\n` : ''}\n${t.result?.text}${left.idle.length ? `\n\n${left.text}` : ''}`;
+  const structuredContent = ctx.cleanValue(lifecycle(t.agent, { result: t.result?.text, error: !!t.result?.error, ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) }));
   if (t.status === 'completed') v.result = { content: [{ type: 'text', text }], structuredContent };
   if (t.status === 'failed') v.error = { code: -32000, message: text, data: structuredContent };
   return v;
@@ -2139,7 +2139,7 @@ export async function waitAgents(args = {}, deps) {
       states.push({ ...c.state, reported: true });
       return `## ${id}${c.description ? ` (${c.description})` : ''}\nstatus: stopped\n${again ? 'result already delivered; call cloud_agent_result to read it again' : c.text}`;
     }
-    if (!a || a.status === 'stopped') { states.push({ status: 'stopped', agent_id: id, message: 'Not open (stopped, idle for 60 minutes, or never existed).' }); return `## ${id}\nstatus: stopped\nNot open (stopped, idle for 60 minutes, or never existed).`; }
+    if (!a || a.status === 'stopped') { states.push({ status: 'stopped', agent_id: id, message: 'Not open (stopped, idle for 10 minutes, or never existed).' }); return `## ${id}\nstatus: stopped\nNot open (stopped, idle for 10 minutes, or never existed).`; }
     const head = `## ${id}${a.description ? ` (${a.description})` : ''}\nstatus: ${a.status}`;
     if (active(a) || !a.result) { states.push(lifecycle(a)); return a.status === 'queued' ? `${head}\n${queuedText(a, ctx.queue)}` : head; }
     if (a.result.reported) { states.push(lifecycle(a, { reported: true })); return `${head}\nresult already delivered; call cloud_agent_result to read it again`; }
@@ -2151,10 +2151,13 @@ export async function waitAgents(args = {}, deps) {
   return ctx.ok([...parts, ...(left.idle.length ? [left.text] : [])].join('\n\n'), { agents: states, ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) });
 }
 
-// Idle agents of this session still cost money, so every result and every stop names the ones left.
+// Agents of this session that finished but still have a machine cost money, so every result and every stop names the ones left.
 function leftOpen(ctx) {
-  const idle = [...ctx.open.values()].filter((a) => a.status === 'idle').map((a) => a.id);
-  return { idle, text: idle.length ? `Idle and still costing money: ${idle.join(', ')}.\nNext step: call cloud_agent_stop with the ones you have no more work for.` : '' };
+  const list = [...ctx.open.values()];
+  const kept = list.filter((a) => a.status === 'idle' || a.status === 'stop-pending' || (a.status === 'failed' && a.sandbox && !a.machineDeleted));
+  const running = list.filter(active);
+  const names = kept.map((a) => (a.status === 'idle' ? a.id : `${a.id} (${a.status === 'failed' ? 'failed, machine kept' : 'stop not confirmed'})`)).join(', ');
+  return { idle: kept.map((a) => a.id), running: running.map((a) => a.id), text: kept.length ? `Idle and still costing money: ${names}.\nNext step: call cloud_agent_stop with the ones you have no more work for.` : '' };
 }
 
 // cloud_agent_list {all: true}: every machine labelled purpose=cloudy-cloud, grouped by parent label.
@@ -2202,7 +2205,8 @@ export async function resultAgent(args = {}, deps) {
   if (saved) return ctx.ok(jobText(saved), { status: shownOutcome(saved), agent_id: id, branch: saved.branch, ...(saved.provider && { provider: saved.provider }) });
   if (!a || a.status === 'stopped') return ctx.fail(guide('agent_gone', { id, branch: a?.branch ?? ctx.stoppedBranches?.get(id) }));
   if (!a.result) return ctx.ok(`${guide('agent_result_pending', { id, status: a.status })}\nno result yet, status ${a.status}`, lifecycle(a, { message: 'no result yet' }));
-  return ctx.ok(`${active(a) ? `(status ${a.status}: a newer turn is running; this is the previous result)\n` : ''}${a.result.error ? 'ERROR: ' : ''}${a.result.text}${priceOf(a) ? `\n${priceOf(a)}` : ''}`, lifecycle(a, { result: a.result.text, error: !!a.result.error }));
+  const left = leftOpen(ctx);
+  return ctx.ok(`${active(a) ? `(status ${a.status}: a newer turn is running; this is the previous result)\n` : ''}${a.result.error ? 'ERROR: ' : ''}${a.result.text}${priceOf(a) ? `\n${priceOf(a)}` : ''}${left.idle.length ? `\n\n${left.text}` : ''}`, lifecycle(a, { result: a.result.text, error: !!a.result.error, ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) }));
 }
 
 // cloud_agent_list: read-only.
@@ -2371,8 +2375,8 @@ export async function stopAgents(args = {}, deps) {
       return { state: lifecycle(a, { status: 'stop-pending', error: true, message, action }), text: `${id}: stop pending (${message})\nNext step: ${action}` };
     }
   }));
-  const left = leftOpen(ctx), done = ctx.open.size ? left.text : 'No agents of this session are left open.';
-  return ctx.ok([outcomes.map((outcome) => outcome.text).join('\n') || 'No agent ids given.', ...(done ? [done] : [])].join('\n'), { agents: outcomes.map((outcome) => outcome.state), open_agents: [...ctx.open.keys()], ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) });
+  const left = leftOpen(ctx), done = [left.text, left.running.length && `Still running: ${left.running.join(', ')}.`].filter(Boolean).join('\n') || 'No agents of this session are left open.';
+  return ctx.ok([outcomes.map((outcome) => outcome.text).join('\n') || 'No agent ids given.', ...(done ? [done] : [])].join('\n'), { agents: outcomes.map((outcome) => outcome.state), open_agents: [...left.running, ...left.idle], ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) });
 }
 
 // Server shutdown: kill every open sandbox.

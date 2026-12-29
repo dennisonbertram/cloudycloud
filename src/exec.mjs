@@ -56,11 +56,12 @@ async function deleteAndConfirm(provider, id) {
   await provider.delete(id);
 }
 
+const canRun = (egress, ttl) => (provider) => (provider.caps?.machineKinds ?? ['linux']).includes('linux')
+  && (provider.caps?.maxTtlSeconds ?? Infinity) >= ttl && (!egress.length || provider.caps?.hasEgressPolicy);
+
 async function place(providers, env, labels, egress, timeoutSeconds) {
   const requestedTtl = timeoutSeconds + SANDBOX_OVERHEAD_SECONDS;
-  const eligible = providers.filter((provider) => (provider.caps?.machineKinds ?? ['linux']).includes('linux')
-    && (provider.caps?.maxTtlSeconds ?? Infinity) >= requestedTtl
-    && (!egress.length || provider.caps?.hasEgressPolicy));
+  const eligible = providers.filter(canRun(egress, requestedTtl));
   const rejected = providers.filter((provider) => !eligible.includes(provider));
   const tried = [];
   // A provider may grant a shorter lifetime than requested (E2B caps the timeout by plan): when the
@@ -158,8 +159,8 @@ async function runExec(options, deps) {
   // Include tracked worktree and index edits in a commit-shaped snapshot without changing the
   // caller's index or worktree. Like worker snapshots, untracked files are not uploaded.
   const dirtySnapshot = await git(root, '-c', 'core.quotePath=false', 'stash', 'create');
-  // The first provider decides whether the full history goes along; a later one with a lower limit gets it in parts.
-  const maxUpload = Math.max(0, (providers[0].caps?.uploadMaxBytes ?? Infinity) - 1024);
+  // The first provider that can run this decides whether the full history goes along; a later one with a lower limit gets it in parts.
+  const maxUpload = Math.max(0, ((providers.find(canRun(network.list, options.timeout + SANDBOX_OVERHEAD_SECONDS)) ?? providers[0]).caps?.uploadMaxBytes ?? Infinity) - 1024);
   const snapshots = createSnapshotManager({ git, latestOnlyMax: deps.latestOnlyMax ?? LATEST_ONLY_MAX });
   const snapshot = await snapshots.acquire(root, head, dirtySnapshot || undefined, maxUpload);
   const ownerId = `exec-${randomBytes(4).toString('hex')}`;

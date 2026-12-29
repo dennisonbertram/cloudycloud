@@ -54,7 +54,7 @@ The way `cloud_agent` runs as a background task when your Claude Code supports M
 
 ### Idle stop
 
-Cloudy Cloud stops a subagent after 60 idle minutes. Default ephemeral sessions also stop agents when the session ends; named MCP sessions can reconnect to a local owner.
+Cloudy Cloud stops a subagent after 10 idle minutes. Default ephemeral sessions also stop agents when the session ends; named MCP sessions can reconnect to a local owner.
 
 ### Delete deadline
 

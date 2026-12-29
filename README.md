@@ -135,7 +135,7 @@ your computer                              cloud machine (one per subagent)
 | What ends it | When |
 | --- | --- |
 | `cloud_agent_stop` | After the provider confirms deletion or confirms that the machine is already absent. A transient failure leaves the agent tracked as `stop-pending` for retry. |
-| Idle timeout | 60 minutes after the subagent went idle. Uncommitted edits to tracked files are pushed to a rescue branch first. |
+| Idle timeout | 10 minutes after the subagent went idle. Uncommitted edits to tracked files are pushed to a rescue branch first. |
 | Session end | In the default ephemeral mode, quitting the host session ends its workers. With an explicitly named MCP session, workers can remain available to reconnecting clients while that local owner is running. |
 | Job cap | At `max_minutes`, when you set it. Its work is pushed first. |
 | Delete deadline | Instabox deletes the machine at a fixed time in any state. The default is 6 hours (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24), counted from when machine creation starts, not when it finishes. It cannot be extended. |

@@ -60,7 +60,7 @@ export function readEvents(file, { maxBytes = MAX_READ } = {}) {
 const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const ACTIVE = new Set(['queued', 'starting', 'running']);
 const HARNESSES = new Set(['claude', 'pi', 'omp', 'codex', 'opencode']);
-const IDLE_MS = 60 * 60_000; // run-subagent.mjs stops an agent after 60 idle minutes
+export const IDLE_MS = 10 * 60_000; // run-subagent.mjs saves the work of an idle agent and stops it after this long
 const DEFAULT_WORKER_MS = 6 * 60 * 60_000; // default server delete time (CLOUDY_CLOUD_WORKER_HOURS) when an old log has no deleteAt
 
 // The push outcome run-subagent.mjs writes at the end of every reply; the last matching line wins.
@@ -128,7 +128,7 @@ export function foldAgents(events, { alive = isAlive, now = Date.now() } = {}) {
     const af = afOf(e.af); if (af) a.autofix = af;
   }
   for (const a of agents.values()) {
-    if (ACTIVE.has(a.status) && a.pid && !alive(a.pid)) { a.status = 'stopped'; a.stoppedAt = a.lastActivity; a.sessionEnded = true; }
+    if ((ACTIVE.has(a.status) || a.status === 'idle') && a.pid && !alive(a.pid)) { a.status = 'stopped'; a.stoppedAt = a.lastActivity; a.sessionEnded = true; }
     if (a.status === 'idle') a.deadline = a.idleSince + IDLE_MS;
     else if (ACTIVE.has(a.status) && a.startedAt) a.deadline = a.deleteAt ?? a.startedAt + DEFAULT_WORKER_MS;
     a.messages = a.messages.slice(-300);
