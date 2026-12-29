@@ -30,7 +30,7 @@ const RUNNER = readFileSync(new URL('./shared-run.sh', import.meta.url));
 
 /** Returns `raw` with a create() that puts up to `n` plain Claude agents on one machine. */
 export function shareMachines(raw, { n, owner, install = INSTALL, now = Date.now, log = console.error }) {
-  const machines = new Set(); // { key, id, sandbox, ready, until, places: Map(id -> place), closing, dead }
+  const machines = new Set(); // { key, id, sandbox, ready, until, places: Map(id -> place), closing, dead, removal }
   let off = false; // set when a machine could not be prepared: later agents get their own instead of failing the same way
   let lastPlace = 0; // never reused, so a late retry for one agent cannot reach another
 
@@ -64,14 +64,16 @@ export function shareMachines(raw, { n, owner, install = INSTALL, now = Date.now
     clearTimeout(p.timer);
     p.freeing = true;
     try {
-      if ([...m.places.values()].every((x) => x.freeing)) {
-        m.closing = true;
-        if (m.id) await raw.delete(m.id);
-        machines.delete(m);
-      } else if (m.id) {
-        await onMachine(m, `CC_FREE=${q(p.dir)} "$HOME/.cc-shared/run" --free`);
-      }
-    } catch (e) { if (!gone(e)) throw e; m.dead = true; }
+      if (![...m.places.values()].every((x) => x.freeing)) await onMachine(m, `CC_FREE=${q(p.dir)} "$HOME/.cc-shared/run" --free`);
+    } catch (e) {
+      if (gone(e)) m.dead = true;
+      else if (!m.removal) throw e; // the last agent may have finished meanwhile, and then the machine is already on its way out
+    }
+    if ([...m.places.values()].every((x) => x.freeing)) {
+      m.closing = true; // no new agent comes here, also when the deletion has to be tried again
+      m.removal ??= Promise.resolve(raw.delete(m.id)).finally(() => { m.removal = undefined; });
+      try { await m.removal; } catch (e) { if (!gone(e)) throw e; }
+    }
     m.places.delete(id);
     if (!m.places.size) machines.delete(m);
   }

@@ -74,6 +74,19 @@ test('the machine is deleted with its last agent, and a failed delete can be tri
   assert.equal(up.size, 1);
 });
 
+test('agents that finish at the same moment share one deletion', async () => {
+  const { raw, deleted, up } = fake(), p = share(raw);
+  const s = await Promise.all(['a', 'b', 'c'].map((x) => p.create(opts(x))));
+  // As on Instabox: a machine that is being deleted refuses commands with an error of its own.
+  const machine = up.get(machineOf(s[0].id)).sandbox, remove = raw.delete;
+  let deleting = false;
+  machine.commands.run = async () => { await new Promise((r) => setTimeout(r, 10)); if (deleting) throw new Error('machine has an active delete operation'); return { stdout: '' }; };
+  raw.delete = async (id) => { deleting = true; await new Promise((r) => setTimeout(r, 30)); await remove(id); };
+  await Promise.all(s.map((x) => x.kill()));
+  assert.deepEqual(deleted, ['m_1']);
+  assert.equal(up.size, 0);
+});
+
 test('agents that need something else get a machine of their own', async () => {
   const { raw, up } = fake(), p = share(raw);
   await p.create(opts('a'));
