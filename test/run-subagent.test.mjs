@@ -118,7 +118,7 @@ test('cloud_agent_explain is registered as read-only and leaves the server start
   assert.equal(f.deps.tasks.size, 0);
   const capabilities = await call('cloud_agent_capabilities', {});
   const { summary } = capabilities.structuredContent;
-  assert.match(summary, /^(Ready\.|Not ready:)/, 'the verdict comes first');
+  assert.match(summary, /^(Ready\.|Not ready:|cloud_exec is ready\.)/, 'the verdict comes first');
   assert.doesNotMatch(capabilities.content[0].text, /unknown/);
 });
 
@@ -131,14 +131,14 @@ test('cloud_agent_capabilities says from the job records whether agents already 
     await promisify(execFile)('git', ['init', '-q', root]);
     assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /no github\.com origin/);
     await promisify(execFile)('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
-    assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /o\/r: no agent has pushed here/);
+    assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /o\/r: no record of an agent pushing here/);
     const { dir } = createJobs(env);
     await mkdir(dir, { recursive: true });
     const job = { version: 1, id: 'abcdef12', repo: 'O/r', branch: 'cloudy-cloud/abcdef12', base_sha: null, pushed_sha: 'a'.repeat(40), provider: 'instabox', agent: 'claude', profile: null, model: null, size: null, machine: 'linux', created: 1, started: 1, ended: 60_000, start_ms: 1, outcome: 'done', reason: null, check: null, placements: [], usd_per_hour: null, deleted: null, prior_s: null, prior_usd: null, machine_s: null, machine_usd: null, model_usd: null, owner: null, pid: 1, claim: null };
     await writeFile(join(dir, 'abcdef12.json'), JSON.stringify(job));
     const record = await trackRecord({ cwd: root }, env, 120_000);
     assert.equal(record.pushed, 1);
-    assert.match(record.lines.join(' '), /1 agent has pushed work here, last 1m ago, so GitHub access works/);
+    assert.match(record.lines.join(' '), /1 agent has pushed work here, last 1m ago/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

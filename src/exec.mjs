@@ -158,7 +158,8 @@ async function runExec(options, deps) {
   // Include tracked worktree and index edits in a commit-shaped snapshot without changing the
   // caller's index or worktree. Like worker snapshots, untracked files are not uploaded.
   const dirtySnapshot = await git(root, '-c', 'core.quotePath=false', 'stash', 'create');
-  const maxUpload = Math.max(...providers.map((p) => Math.max(0, (p.caps?.uploadMaxBytes ?? Infinity) - 1024)));
+  // The first provider decides whether the full history goes along; a later one with a lower limit gets it in parts.
+  const maxUpload = Math.max(0, (providers[0].caps?.uploadMaxBytes ?? Infinity) - 1024);
   const snapshots = createSnapshotManager({ git, latestOnlyMax: deps.latestOnlyMax ?? LATEST_ONLY_MAX });
   const snapshot = await snapshots.acquire(root, head, dirtySnapshot || undefined, maxUpload);
   const ownerId = `exec-${randomBytes(4).toString('hex')}`;
@@ -185,7 +186,7 @@ async function runExec(options, deps) {
     // argv can hold a credential too, so it is never interpolated into the provider's command string: the script is uploaded
     // through the same secret route and the remote command names only its path.
     argvFile = `${home}/exec-argv.sh`;
-    await writeSecretFile(sandbox, argvFile, `${shellCommand(options.argv)}\n`);
+    await writeSecretFile(sandbox, argvFile, `rm -f -- ${quote(argvFile)}\n${shellCommand(options.argv)}\n`); // gone before the command starts, so a kill cannot leave it
     const setup = [
       `chmod 600 ${quote(argvFile)}`,
       ...(parts ? [`(umask 077; cat ${quote(bundleFile)}.* > ${quote(bundleFile)})`, `rm -f ${quote(bundleFile)}.*`] : []),
@@ -195,6 +196,7 @@ async function runExec(options, deps) {
       `git config user.email cloudy-cloud@localhost${markShallow(snapshot.shallow)}`,
       `git fetch -q ../in.bundle ${snapshot.sha}`,
       `git checkout -q --detach ${snapshot.sha}`,
+      `rm -f ${quote(bundleFile)}`,
     ].join(' && ');
     const initialized = await sandbox.commands.run(`${setup} && git for-each-ref --format='%(refname) %(objectname)'`, { cwd: home, timeoutMs: 120_000 });
     originalRefs = String(initialized.stdout ?? '').trim();
@@ -358,6 +360,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     });
     if (options.json) writeOut(`${JSON.stringify(result)}\n`);
     else {
+      if (result.history) writeErr(`${result.history}\n`);
       if (result.error || result.preserve_machine) writeErr(`${result.message ?? 'Remote command failed.'}${result.action ? `\nNext step: ${result.action}` : ''}\n`);
       else writeErr(`Provider: ${result.provider}\n`);
     }

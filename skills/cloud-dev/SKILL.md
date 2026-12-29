@@ -24,9 +24,9 @@ A 15-minute load average well above the core count suggests CPU is saturated (on
 
 A request for cloud work is the go-ahead. Do not run a trial agent, ask whether the setup works, or ask the user to confirm the cost of default machines: `cloud_agent_capabilities` says whether it is ready and what has already worked in this repo, and a start that is refused gives the reason and the next step. The checks below are quick reads; ask only when one of them finds a problem.
 
-1. A github.com origin (`git remote get-url origin`). Write access is tested when the machine starts. To run a command only, use `cloud_exec`, which needs no GitHub access and pushes nothing.
+1. For `cloud_agent`: a github.com origin and a protected default branch (cloud-fleet skill, "Before using a repo"). Write access is tested when the machine starts. To run a command only, use `cloud_exec`, which needs no GitHub access and pushes nothing.
 2. **Check what a push can trigger.** Read the repo's CI and release workflows (for example `.github/workflows/`). A worker pushes its `cloudy-cloud/<id>` branch automatically once it has commits. If any workflow that publishes, deploys or releases runs on pushes to all branches or to `cloudy-cloud/*`, stop and ask the user; a brief cannot prevent the push.
-3. **Starting a machine copies the git history reachable from the snapshot or `base` ref.** If you know that history holds personal data or secrets, ask the user before the first start in that repo.
+3. **Starting a machine copies the git history reachable from the snapshot or `base` ref.** If you know that history holds personal data or secrets, ask the user before each start until they give standing approval.
 4. **Each machine is billed until it stops** ($0.034 an hour for the default size on Instabox). Stop agents when you are done with them and say what the run cost. Ask first only for a GPU or macOS machine, a rented server, or more than 200 agents.
 
 ## Choose a mode

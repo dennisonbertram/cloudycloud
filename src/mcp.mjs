@@ -298,7 +298,7 @@ const taskParams = fromJsonSchema({ type: 'object', properties: { taskId: { type
 export const INSTRUCTIONS = [
   'Cloudy Cloud runs coding agents and commands on separate cloud machines, each with a copy of this git repo. Each agent gets its own branch.',
   'Use cloud_agent when the user asks for a subagent, a cloud agent or parallel work, and for builds, test suites and other heavy tasks that would slow this computer. Use cloud_exec for one command that needs no agent. Do small edits and quick lookups yourself.',
-  'When the user has asked for cloud work, start it: no trial run, readiness check or confirmation of cost is needed first. Ask only for what a tool refuses without the user\'s consent.',
+  'When the user has asked for cloud work, start it: no trial run, readiness check or confirmation of cost is needed first. Ask only when a tool needs the user\'s consent, or when a loaded skill or the repo\'s rules say so.',
   'Start as many agents as the work needs at once; starts are queued automatically. An agent sees committed and tracked files, not untracked ones, and none of this conversation, so put everything it needs in the prompt.',
   'For work nobody is watching, pass check (a test command that must pass on the pushed commit) and on_loss: "continue". If a turn reaches its time limit, call cloud_agent_message with "continue".',
   'If the start returns an agent id instead of a background task, call cloud_agent_wait for the result. Then fetch the branch named in the result with git fetch origin <branch>, and call cloud_agent_stop when you are done with the agent.',
@@ -351,8 +351,8 @@ export async function trackRecord(deps, env = deps.env ?? process.env, now = Dat
     lines: [
       ...(done.length ? [`Last agent that finished its work: ${when(done)}.`] : []),
       !repo ? 'This folder has no github.com origin. cloud_exec works here; cloud_agent needs one, because agents push their work to GitHub.'
-        : pushed.length ? `${repo}: ${pushed.length} agent${pushed.length === 1 ? ' has' : 's have'} pushed work here, last ${when(pushed)}, so GitHub access works. Do not ask the user about the token.`
-          : `${repo}: no agent has pushed here from this computer yet. Start the work as usual: write access to GitHub is tested while the machine starts, before any model runs, and a refusal says how to add the repo to the token.`,
+        : pushed.length ? `${repo}: ${pushed.length} agent${pushed.length === 1 ? ' has' : 's have'} pushed work here, last ${when(pushed)} (the time its job ended). Do not ask the user about the GitHub token first.`
+          : `${repo}: this computer has no record of an agent pushing here. Start the work as usual: write access to GitHub is tested while the machine starts, before any model runs, and a refusal says how to add the repo to the token.`,
     ],
   };
 }
@@ -378,15 +378,19 @@ async function capabilities(deps) {
   }
   const providers = ordered.map((name) => {
     const adapter = adapters.find((candidate) => candidate.name === name) ?? (provider?.name === name ? provider : undefined);
-    return { name, configured: !!adapter, ready: !!adapter, active: name === provider?.name, ...(adapter?.caps && { capabilities: safeCaps(adapter.caps) }), ...(!adapter && { reason: 'not selected or not configured' }) };
+    const key = adapter?.keyName;
+    const ready = !!adapter && (!key || !!env[key] || (name === 'instabox' && !!env.CLOUDY_CLOUD_INSTABOX_API_KEY));
+    return { name, configured: !!adapter, ready, active: name === provider?.name, ...(adapter?.caps && { capabilities: safeCaps(adapter.caps) }), ...(!ready && { reason: adapter ? 'no API key' : 'not selected or not configured' }) };
   });
   const wanted = env.CLOUDY_CLOUD_DEFAULT_PROFILE || 'claude';
-  const ready = providers.some((p) => p.ready) && profiles.some((p) => p.ready && p.name === wanted);
+  const machines = providers.some((p) => p.ready), chosen = profiles.find((p) => p.name === wanted);
+  const setup = '\nNext step: ask the user to run `cloudycloud setup` in a terminal.';
   const record = await trackRecord(deps, env);
   const price = pricePerHour({ provider: provider?.name, machine: 'linux', size: null });
   const summary = [
-    ready ? 'Ready. Start the real work now with cloud_agent or cloud_exec; no trial run is needed. A start that is refused returns the reason and the next step.'
-      : `Not ready: ${providers.some((p) => p.ready) ? `the ${wanted} profile has no usable sign-in or key` : 'no cloud provider is configured'}.\nNext step: ask the user to run \`cloudycloud setup\` in a terminal.`,
+    !machines ? `Not ready: no cloud provider has a key.${setup}`
+      : chosen?.ready ? `Ready. Start the real work now with cloud_agent or cloud_exec; no trial run is needed. A start that is refused returns the reason and the next step.${chosen.requires_model ? ` The ${wanted} profile also needs model.` : ''}`
+        : `cloud_exec is ready. cloud_agent is not: the ${wanted} profile has no usable sign-in or key.${setup}`,
     ...record.lines,
     ...(price ? [`A default machine costs $${price} an hour and is deleted when its agent stops.`] : []),
   ].join('\n');

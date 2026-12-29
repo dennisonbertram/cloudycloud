@@ -1072,8 +1072,8 @@ async function setup(a, ctx) {
     // All agents push the same new base history at once and GitHub sometimes rejects one, so retry.
     for (let n = 1; ; n++) {
       try {
-        // No push here: an agent that changes nothing must not leave an empty branch on GitHub. ls-remote checks the token; the upstream is set by hand so plain `git push` works.
-        await a.sandbox.commands.run(`git ls-remote -q origin HEAD >/dev/null && git config branch.${branch}.remote origin && git config branch.${branch}.merge refs/heads/${branch}`, repo);
+        // No push here: an agent that changes nothing must not leave an empty branch on GitHub. ls-remote checks that the token reads the repo, a dry-run push that it can write; the upstream is set by hand so plain `git push` works.
+        await a.sandbox.commands.run(`git ls-remote -q origin HEAD >/dev/null && git push -q --dry-run origin HEAD:refs/heads/${branch}-access-check && git config branch.${branch}.remote origin && git config branch.${branch}.merge refs/heads/${branch}`, repo);
         break;
       } catch (e) {
         const said = tail(e?.stderr ?? e?.message);
