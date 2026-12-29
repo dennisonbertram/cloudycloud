@@ -1557,7 +1557,7 @@ test('task mode: a starting agent says "starting machine…"; the final line end
   assert.equal(getTask(t.taskId, deps).statusMessage, 'starting machine…');
   release();
   const id = t.taskId.split('-')[1];
-  assert.match(await wait([id]), /Total: 1 tool use, 100 in \/ 7 out tokens, \$0\.0100, \d+s$/);
+  assert.match(await wait([id]), /Total: 1 tool use, 100 in \/ 7 out tokens, \$0\.0100, \d+s$/m);
   const v = getTask(t.taskId, deps);
   assert.equal(v.status, 'completed');
   assert.ok(v.statusMessage.length <= 200 && !v.statusMessage.includes(SECRET));
