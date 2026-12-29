@@ -75,7 +75,7 @@ const authFile = (body = { auth_mode: 'chatgpt', tokens: { access_token: TOKEN, 
 };
 
 test('codex built-in profiles: the OpenAI key, the ChatGPT login and OpenRouter', () => {
-  const env = { OPENAI_API_KEY: KEY, OPENROUTER_API_KEY: 'or', CLOUDY_CLOUD_PROFILES: '/nonexistent', CLOUDY_CLOUD_CODEX_AUTH: authFile() };
+  const env = { OPENAI_API_KEY: KEY, OPENROUTER_API_KEY: 'or', CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json', CLOUDY_CLOUD_CODEX_AUTH: authFile() };
   const k = resolveProfile('codex', undefined, env).ok;
   assert.deepEqual([k.harness, k.keyName, k.baseUrl, k.model], ['codex', 'OPENAI_API_KEY', 'https://api.openai.com/v1', 'default']);
   const c = resolveProfile('codex-chatgpt', undefined, env).ok;
@@ -87,15 +87,15 @@ test('codex built-in profiles: the OpenAI key, the ChatGPT login and OpenRouter'
 });
 
 test('codex-chatgpt without the login file tells the user the exact command; a loose file mode is refused', () => {
-  const missing = resolveProfile('codex-chatgpt', undefined, { CLOUDY_CLOUD_PROFILES: '/nonexistent', CLOUDY_CLOUD_CODEX_AUTH: '/nonexistent/codex-auth.json' }).error;
+  const missing = resolveProfile('codex-chatgpt', undefined, { CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json', CLOUDY_CLOUD_CODEX_AUTH: '/nonexistent/codex-auth.json' }).error;
   assert.match(missing, /codex login/);
   assert.match(missing, /install -m 600 ~\/\.codex\/auth\.json ~\/\.config\/cloudy-cloud\/codex-auth\.json/);
-  const loose = resolveProfile('codex-chatgpt', undefined, { CLOUDY_CLOUD_PROFILES: '/nonexistent', CLOUDY_CLOUD_CODEX_AUTH: authFile(undefined, 0o644) }).error;
+  const loose = resolveProfile('codex-chatgpt', undefined, { CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json', CLOUDY_CLOUD_CODEX_AUTH: authFile(undefined, 0o644) }).error;
   assert.match(loose, /chmod 600/);
 });
 
 test('codex-chatgpt is allowed on a provider with proxy secrets (a file, not a key), and the key profile is still proxy-only', () => {
-  const env = { CLOUDY_CLOUD_PROFILES: '/nonexistent', CLOUDY_CLOUD_CODEX_AUTH: authFile(), OPENAI_API_KEY: KEY };
+  const env = { CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json', CLOUDY_CLOUD_CODEX_AUTH: authFile(), OPENAI_API_KEY: KEY };
   assert.ok(resolveProfile('codex-chatgpt', undefined, env, { proxyOnly: true }).ok);
   assert.match(resolveProfile('codex', undefined, env, { proxyOnly: true }).error, /not as a proxy secret/);
 });
@@ -108,7 +108,7 @@ test('"harness": "codex" in profiles.json works for a key profile; a bad harness
 
 // ---- config, command, auth ----
 test('codexConfig names the key variable and never holds a value; ChatGPT login needs no provider block', () => {
-  const p = resolveProfile('codex-openrouter', 'z-ai/glm-5.2', { OPENROUTER_API_KEY: 'or-secret', CLOUDY_CLOUD_PROFILES: '/nonexistent' }).ok;
+  const p = resolveProfile('codex-openrouter', 'z-ai/glm-5.2', { OPENROUTER_API_KEY: 'or-secret', CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json' }).ok;
   const t = codexConfig(p, {});
   assert.match(t, /^model = "z-ai\/glm-5\.2"$/m);
   assert.match(t, /^model_provider = "worker"$/m);

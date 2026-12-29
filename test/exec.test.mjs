@@ -355,3 +355,58 @@ test('exec refuses a --repo that is a subfolder of a repository, before creating
     assert.equal(instance.state.createAttempts, 0);
   } finally { await Promise.all([rm(repo, { recursive: true, force: true }), rm(instance.home, { recursive: true, force: true })]); }
 });
+
+test('exec sends only the latest files, in parts, when the full history is over the upload limit', async () => {
+  const repo = await localRepo();
+  const { writeFile } = await import('node:fs/promises');
+  const { randomBytes } = await import('node:crypto');
+  const instance = provider();
+  instance.adapter.caps.uploadMaxBytes = 5 * 1024 * 1024;
+  try {
+    await writeFile(join(repo, 'old.bin'), randomBytes(3 * 1024 * 1024));
+    await run('git', ['add', '-A'], { cwd: repo });
+    await run('git', ['commit', '-qm', 'old'], { cwd: repo });
+    await writeFile(join(repo, 'old.bin'), randomBytes(5 * 1024 * 1024));
+    await run('git', ['commit', '-qam', 'new'], { cwd: repo });
+    await writeFile(join(repo, 'tracked.txt'), 'uncommitted\n');
+    const result = await executeRemoteArgv(['sh', '-c', 'cat tracked.txt; wc -c < old.bin; git rev-list --count HEAD; ls -A ..'], { repo, env: {}, providers: [instance.adapter] });
+    assert.equal(result.status, 'completed', JSON.stringify(result));
+    assert.match(result.stdout, /^uncommitted\n\s*5242880\n\s*1\n/);
+    assert.match(result.history, /only the latest commit/);
+    assert.equal(instance.state.secretWrites.filter((p) => /in\.bundle\.\d{4}$/.test(p)).length, 2);
+    assert.doesNotMatch(result.stdout, /in\.bundle\.\d/, 'the parts are removed once joined');
+    assert.equal(instance.state.deleted, 1);
+    const before = instance.state.created;
+    await assert.rejects(executeRemoteArgv(['true'], { repo, env: {}, providers: [instance.adapter], latestOnlyMax: 1024 }), /tracked files of this repo are too large[^]*Nothing was started[^]*Next step:/);
+    assert.equal(instance.state.created, before);
+  } finally { await rm(repo, { recursive: true, force: true }); await rm(instance.home, { recursive: true, force: true }); }
+});
+
+test('installed packages do not keep a machine, build output next to them does', async () => {
+  const repo = await localRepo();
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(join(repo, '.gitignore'), 'node_modules/\ndist/\n');
+  await run('git', ['add', '-A'], { cwd: repo });
+  await run('git', ['commit', '-qm', 'ignore'], { cwd: repo });
+  try {
+    for (const [cmd, dirty] of [['mkdir -p node_modules/x app/node_modules/y && touch node_modules/x/a app/node_modules/y/b', false], ['mkdir -p node_modules/x dist && touch node_modules/x/a dist/out.js', true]]) {
+      const instance = provider();
+      const result = await executeRemoteArgv(['sh', '-c', cmd], { repo, env: {}, providers: [instance.adapter] });
+      assert.equal(result.workspace_dirty, dirty, cmd);
+      assert.equal(instance.state.deleted, dirty ? 0 : 1);
+      await rm(instance.home, { recursive: true, force: true });
+    }
+  } finally { await rm(repo, { recursive: true, force: true }); }
+});
+
+test('jobs that start together wait for each other\'s git index lock', async () => {
+  const { stashCreate } = await import('../src/snapshot.mjs');
+  const { writeFile } = await import('node:fs/promises');
+  const repo = await localRepo(), lock = join(repo, '.git', 'index.lock');
+  await writeFile(join(repo, 'tracked.txt'), 'edited\n');
+  await writeFile(lock, '');
+  setTimeout(() => rm(lock), 150);
+  const git = (cwd, ...args) => run('git', args, { cwd }).then((r) => r.stdout.trim());
+  const sha = await stashCreate(git, repo);
+  assert.equal(await git(repo, 'show', `${sha}:tracked.txt`), 'edited');
+});

@@ -5,10 +5,13 @@ import { promisify } from 'node:util';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { runSubagent, explainSubagent, recoverAgent, messageAgent, waitAgents, resultAgent, listAgents, stopAgents, getTask, cancelTask, sharedQueue, secretValues } from './run-subagent.mjs';
-import { executeRemoteArgv } from './exec.mjs';
+import { executeRemoteArgv, shellArgv } from './exec.mjs';
 import { loadProfiles, resolveProfile } from './profiles.mjs';
 import { proxySecrets } from './config.mjs';
-import { readActivity, activityText } from './activity.mjs';
+import { readActivity, activityText, ago } from './activity.mjs';
+import { IDLE_MS } from './events.mjs';
+import { PROVIDERS } from './providers/facts.mjs';
+import { createJobs, pricePerHour, repoOf } from './jobs.mjs';
 import { providerNames, loadProviders } from './providers/index.mjs';
 
 export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
@@ -23,7 +26,7 @@ const ids = { type: 'array', items: { type: 'string' }, description: 'Agent ids'
 export const tools = [
   {
     name: 'cloud_agent',
-    description: 'Start a subagent in a remote sandbox on committed and tracked files (no untracked files). The repo needs a github.com origin. Returns at once while the sandbox starts and the task runs in the background. In Claude Code terminal sessions that support MCP tasks, the call becomes a background task: its progress shows in /tasks and the result arrives on its own, with the agent_id. Otherwise it returns an agent_id and you call cloud_agent_wait to get the result. The agent stays open for follow-ups until cloud_agent_stop, 60 idle minutes or its max_minutes cap. Before an idle stop, uncommitted edits to tracked files are saved to a branch cloudy-cloud/<id>-rescue-<random>; if that fails the machine is kept until its deadline. The agent pushes its work to origin branch cloudy-cloud/<id>; nothing is copied into the local repo. The optional machine argument picks another kind of machine (android, omarchy, gpu, macos). Each turn is limited to 29 minutes by default (CLOUDY_CLOUD_TURN_MINUTES changes it, 5 or more); the prompt tells the agent when its turn ends. If a turn fails or hits the limit after the agent has started, the agent stays open: call cloud_agent_message to continue it.',
+    description: 'Start a subagent in a remote sandbox on committed and tracked files (no untracked files). The repo needs a github.com origin. Returns at once while the sandbox starts and the task runs in the background. In Claude Code terminal sessions that support MCP tasks, the call becomes a background task: its progress shows in /tasks and the result arrives on its own, with the agent_id. Otherwise it returns an agent_id and you call cloud_agent_wait to get the result. The agent stays open for follow-ups until cloud_agent_stop, 10 idle minutes or its max_minutes cap. Before an idle stop, uncommitted edits to tracked files are saved to a branch cloudy-cloud/<id>-rescue-<random>; if that fails the machine is kept until its deadline. The agent pushes its work to origin branch cloudy-cloud/<id>; nothing is copied into the local repo. The optional machine argument picks another kind of machine (android, omarchy, gpu, macos). Each turn is limited to 29 minutes by default (CLOUDY_CLOUD_TURN_MINUTES changes it, 5 or more); the prompt tells the agent when its turn ends. If a turn fails or hits the limit after the agent has started, the agent stays open: call cloud_agent_message to continue it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -82,15 +85,16 @@ export const tools = [
   },
   {
     name: 'cloud_exec',
-    description: 'Run an argv command in a short-lived remote workspace using the configured cloud providers. This does not call a model. The result includes provider and machine ownership, exit status, captured output, and whether workspace changes remain.',
+    description: 'Run one command on a fresh cloud machine with a copy of this repo: tracked files, uncommitted edits included. Use it for tests, builds and checks. No model runs and nothing is pushed to GitHub. Pass command (a shell line) or argv. Dependencies are not installed, so include that step, for example "npm ci && npm test". The result has the exit code and output, and the machine is deleted afterwards unless the command left new or changed files or git commits. Installed packages and caches do not count, other ignored build output does. Then preserve_machine is true: run cleanup_command when you do not need the files. The default machine has bash, git, Docker, Node, npm, pnpm, bun, Python, uv, Go, Rust, Java, make, gcc and Chromium, so do not probe for them.',
     inputSchema: {
       type: 'object',
       properties: {
-        argv: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, description: 'Command and arguments as separate strings; shell metacharacters are passed literally.' },
+        command: { type: 'string', minLength: 1, description: 'A shell line, run with bash in the repo folder. Pass this or argv.' },
+        argv: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1, description: 'Command and arguments as separate strings, run without a shell. Pass this or command.' },
         repo: { type: 'string', description: 'Optional repository directory within the MCP-bound repo.' },
         timeout_seconds: { type: 'integer', minimum: 1, maximum: 86400, description: 'Command timeout in seconds; defaults to 2100.' },
       },
-      required: ['argv'], additionalProperties: false,
+      additionalProperties: false,
     },
     outputSchema: {
       type: 'object', properties: {
@@ -103,11 +107,12 @@ export const tools = [
   },
   {
     name: 'cloud_agent_capabilities',
-    description: 'Discover profiles and provider capabilities without creating a machine or calling a model provider. The ready field means local configuration is present; reachability, live capacity, plan limits, model authorization and create acceptance remain unknown.',
+    description: 'Says whether cloud agents are ready here, what has already worked in this repo, and which profiles, providers and machine kinds can be used. Also names the agents that sit idle and cost money: call it once at the start of cloud work, in the same step as the first start. It starts nothing and costs nothing.',
     inputSchema: { type: 'object', properties: {} },
     outputSchema: {
       type: 'object',
       properties: {
+        summary: { type: 'string' },
         profiles: { type: 'array', items: { type: 'object', additionalProperties: true } },
         providers: { type: 'array', items: { type: 'object', additionalProperties: true } },
         machine_kinds: { type: 'array', items: { type: 'string' } },
@@ -258,7 +263,7 @@ const handlers = {
       return notifications;
     };
     const execute = deps.executeRemoteArgv ?? executeRemoteArgv;
-    const result = await execute(args.argv, {
+    const result = await execute(args.argv ?? shellArgv(args.command), {
       repo, env: deps.env, providers: deps.providers, providerDeps: deps.providerDeps, timeout: args.timeout_seconds ?? 2100,
       ...(progressToken !== undefined && { stdout: (chunk) => report('stdout', chunk), stderr: (chunk) => report('stderr', chunk) }),
     });
@@ -295,9 +300,11 @@ const taskParams = fromJsonSchema({ type: 'object', properties: { taskId: { type
 export const INSTRUCTIONS = [
   'Cloudy Cloud runs coding agents and commands on separate cloud machines, each with a copy of this git repo. Each agent gets its own branch.',
   'Use cloud_agent when the user asks for a subagent, a cloud agent or parallel work, and for builds, test suites and other heavy tasks that would slow this computer. Use cloud_exec for one command that needs no agent. Do small edits and quick lookups yourself.',
+  'When the user has asked for cloud work, start it, without a trial run or a question about cost. In the same step call cloud_agent_capabilities once: it names idle agents. Ask first only if a push to cloudy-cloud/* would deploy or publish, the default branch is unprotected, the git history holds secrets, or a tool or the repo\'s rules require it.',
   'Start as many agents as the work needs at once; starts are queued automatically. An agent sees committed and tracked files, not untracked ones, and none of this conversation, so put everything it needs in the prompt.',
   'For work nobody is watching, pass check (a test command that must pass on the pushed commit) and on_loss: "continue". If a turn reaches its time limit, call cloud_agent_message with "continue".',
-  'If the start returns an agent id instead of a background task, call cloud_agent_wait for the result. Then fetch the branch named in the result with git fetch origin <branch>, and call cloud_agent_stop when you are done with the agent.',
+  'If the start returns an agent id instead of a background task, call cloud_agent_wait for the result. Then fetch the branch named in the result with git fetch origin <branch>.',
+  'Idle machines cost money. Stop each agent with cloud_agent_stop once you have no more work for it, and leave none of yours open when you finish.',
   'If a cloud_exec result has preserve_machine true, its machine keeps running with the files it left: run its cleanup_command when you do not need them.',
   'Ending this session deletes the machines of its agents. Pushed commits stay on their branches; work that was not pushed is lost, so wait for running agents before you finish.',
   'When a tool returns an error, follow its Next step line and pass on its Tell the user line.',
@@ -333,6 +340,39 @@ export function buildServer(deps) {
 
 const safeCaps = (caps = {}) => Object.fromEntries(Object.entries(caps).filter(([key, value]) => typeof value === 'boolean' || key === 'machineKinds').map(([key, value]) => [key, value]));
 
+// What this computer's job records prove, so an agent need not run a trial or ask the user whether the setup works.
+export async function trackRecord(deps, env = deps.env ?? process.env, now = Date.now()) {
+  const origin = await localExec('git', ['-C', deps.cwd ?? process.cwd(), 'remote', 'get-url', 'origin']).then((r) => r.stdout.trim(), () => '');
+  const repo = repoOf(origin) ?? null;
+  let jobs = [];
+  try { jobs = createJobs(env).list(); } catch { /* unreadable records prove nothing */ }
+  const pushed = repo ? jobs.filter((j) => j.pushed_sha && j.repo?.toLowerCase() === repo.toLowerCase()) : [];
+  const done = jobs.filter((j) => j.outcome === 'done');
+  const when = (list) => ago(now - Math.max(...list.map((j) => j.ended ?? j.created)));
+  return {
+    repo, pushed: pushed.length, done: done.length,
+    lines: [
+      ...(done.length ? [`Last agent that finished its work: ${when(done)}.`] : []),
+      !repo ? 'This folder has no github.com origin. cloud_exec works here; cloud_agent needs one, because agents push their work to GitHub.'
+        : pushed.length ? `${repo}: ${pushed.length} agent${pushed.length === 1 ? ' has' : 's have'} pushed work here, last ${when(pushed)} (the time its job ended). Do not ask the user about the GitHub token first.`
+          : `${repo}: this computer has no record of an agent pushing here. Start the work as usual: write access to GitHub is tested while the machine starts, before any model runs, and a refusal says how to add the repo to the token.`,
+    ],
+  };
+}
+
+// Agents this computer started that sit idle, from the local activity log. Only this session's own may be stopped without asking.
+export function idleLine(rows, open = new Map(), now = Date.now()) {
+  const idle = rows.filter((r) => r.state === 'idle'), quiet = rows.filter((r) => r.quietMin);
+  const elsewhere = 'Machines of other computers, crashed sessions and cloud_exec are only in cloud_agent_list with all: true.';
+  if (!rows.length) return `No agents of this computer are running. ${elsewhere}`;
+  const name = (list) => list.map((r) => `${r.id} (${Math.max(0, Math.floor((now - (r.idleSince ?? r.t)) / 60_000))} min)`).join(', ');
+  const mine = idle.filter((r) => open.has(r.id)), others = idle.filter((r) => !open.has(r.id));
+  return [`Running from this computer: ${rows.length} agent${rows.length === 1 ? '' : 's'}, ${idle.length} idle.`,
+    ...(mine.length ? [`Idle in this session: ${name(mine)}. Stop the ones you have no more work for with cloud_agent_stop.`] : []),
+    ...(others.length ? [`Idle in other sessions: ${name(others)}. Tell the user, and do not stop them yourself. A worker normally stops by itself after ${IDLE_MS / 60_000} idle minutes.`] : []),
+    ...(quiet.length ? [`Working without a new step: ${quiet.map((r) => `${r.id} (${r.quietMin} min)`).join(', ')}.`] : []), elsewhere].join(' ');
+}
+
 async function capabilities(deps) {
   const env = deps.env ?? process.env;
   const provider = deps.provider;
@@ -346,16 +386,32 @@ async function capabilities(deps) {
   const secrets = proxySecrets(env);
   const claudeCredential = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].some((key) => !!env[key] || secrets.has(key));
   const claudeProviders = adapters.filter((adapter) => claudeCredential && (!adapter.caps?.hasProxySecrets || adapter.caps?.localSecrets || secrets.has('CLAUDE_CODE_OAUTH_TOKEN') || secrets.has('ANTHROPIC_API_KEY'))).map((adapter) => adapter.name);
-  profiles.push({ name: 'claude', harness: 'claude', ready: claudeProviders.length > 0, readiness: 'local_configuration_only', unknown_checks: ['model endpoint reachability', 'model authorization and model availability', 'provider capacity and create acceptance'], ...(claudeProviders.length ? { providers: claudeProviders } : { reason: 'Claude credentials are not configured for an available provider' }) });
+  profiles.push({ name: 'claude', harness: 'claude', ready: claudeProviders.length > 0, ...(claudeProviders.length ? { providers: claudeProviders } : { reason: 'Claude credentials are not configured for an available provider' }) });
   for (const name of Object.keys(configured)) {
     const model = configured[name]?.model ?? 'capability-check';
     const usableOn = adapters.filter((adapter) => resolveProfile(name, model, env, { proxyOnly: !!adapter.caps?.hasProxySecrets && !adapter.caps?.localSecrets }).ok).map((adapter) => adapter.name);
-    profiles.push({ name, harness: configured[name]?.harness ?? 'claude', ...(configured[name]?.model && configured[name].model !== 'default' && { model: configured[name].model }), ...(configured[name]?.model === undefined && { requires_model: true }), ready: usableOn.length > 0, readiness: 'local_configuration_only', unknown_checks: ['model endpoint reachability', 'model authorization and model availability', 'provider capacity and create acceptance'], ...(usableOn.length ? { providers: usableOn } : { reason: 'profile credentials or configuration are unavailable' }) });
+    profiles.push({ name, harness: configured[name]?.harness ?? 'claude', ...(configured[name]?.model && configured[name].model !== 'default' && { model: configured[name].model }), ...(configured[name]?.model === undefined && { requires_model: true }), ready: usableOn.length > 0, ...(usableOn.length ? { providers: usableOn } : { reason: 'profile credentials or configuration are unavailable' }) });
   }
   const providers = ordered.map((name) => {
     const adapter = adapters.find((candidate) => candidate.name === name) ?? (provider?.name === name ? provider : undefined);
-    return { name, configured: !!adapter, ready: !!adapter, readiness: 'local_configuration_only', unknown_checks: ['provider reachability', 'live capacity and plan limits', 'machine create acceptance'], active: name === provider?.name, ...(adapter?.caps && { capabilities: safeCaps(adapter.caps) }), ...(!adapter && { reason: 'not selected or not configured' }) };
+    const facts = PROVIDERS[name];
+    const ready = !!adapter && (!facts?.needsKey || [facts.keyName, ...(facts.altKeys ?? [])].some((k) => env[k]));
+    return { name, configured: !!adapter, ready, active: name === provider?.name, ...(adapter?.caps && { capabilities: safeCaps(adapter.caps) }), ...(!ready && { reason: adapter ? 'no API key' : 'not selected or not configured' }) };
   });
-  const value = { profiles, providers, machine_kinds: [...new Set(adapters.flatMap((adapter) => adapter.caps?.machineKinds ?? ['linux']))], ...(env.CLOUDY_CLOUD_DEFAULT_PROFILE && { default_profile: env.CLOUDY_CLOUD_DEFAULT_PROFILE }) };
-  return { content: [{ type: 'text', text: `profiles\n${profiles.map((p) => `  ${p.name}  ${p.ready ? 'configuration ready; live checks unknown' : p.reason}`).join('\n')}\nproviders\n${providers.map((p) => `  ${p.name}${p.active ? '  active' : ''}  ${p.ready ? 'configured; live checks unknown' : 'not configured'}`).join('\n')}\nmachine kinds\n  ${value.machine_kinds.join(', ')}` }], structuredContent: value };
+  const wanted = env.CLOUDY_CLOUD_DEFAULT_PROFILE || 'claude';
+  const machines = providers.some((p) => p.ready), chosen = profiles.find((p) => p.name === wanted);
+  const setup = '\nNext step: ask the user to run `cloudycloud setup` in a terminal.';
+  const record = await trackRecord(deps, env);
+  const price = pricePerHour({ provider: provider?.name, machine: 'linux', size: null });
+  const summary = [
+    !machines ? `Not ready: no cloud provider has a key.${setup}`
+      : chosen?.ready && !record.repo ? 'cloud_exec is ready. cloud_agent needs a folder with a github.com origin.'
+      : chosen?.ready ? `Ready. Start the real work now with cloud_agent or cloud_exec; no trial run is needed. A start that is refused returns the reason and the next step.${chosen.requires_model ? ` The ${wanted} profile also needs model.` : ''}`
+        : `cloud_exec is ready. cloud_agent is not: the ${wanted} profile has no usable sign-in or key.${setup}`,
+    ...record.lines,
+    idleLine(readActivity({ env: { ...process.env, ...env } }), deps.open),
+    ...(price ? [`A default machine costs $${price} an hour and is deleted when its agent stops.`] : []),
+  ].join('\n');
+  const value = { summary, profiles, providers, machine_kinds: [...new Set(adapters.flatMap((adapter) => adapter.caps?.machineKinds ?? ['linux']))], ...(env.CLOUDY_CLOUD_DEFAULT_PROFILE && { default_profile: env.CLOUDY_CLOUD_DEFAULT_PROFILE }) };
+  return { content: [{ type: 'text', text: `${summary}\nprofiles\n${profiles.map((p) => `  ${p.name}  ${p.ready ? 'configured' : p.reason}`).join('\n')}\nproviders\n${providers.map((p) => `  ${p.name}${p.active ? '  active' : ''}  ${p.ready ? 'configured' : 'not configured'}`).join('\n')}\nmachine kinds\n  ${value.machine_kinds.join(', ')}` }], structuredContent: value };
 }

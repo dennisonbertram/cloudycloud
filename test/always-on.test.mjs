@@ -35,12 +35,33 @@ test('on registers the server and allows its tools; again changes nothing; off r
   assert.equal(g.run('on'), 0, g.err.join('\n'));
   assert.equal(g.run('state'), 0);
   assert.deepEqual(g.servers().cloud, { command: join(root, 'bin/cloudy-cloud'), args: ['mcp-server'] });
-  assert.deepEqual(g.read(), { model: 'x', permissions: { allow: ['Bash(ls:*)', ...ALLOWED], deny: ['WebFetch'] } });
+  const own = { hooks: [{ type: 'command', command: `"${join(root, 'bin/cloudy-cloud')}" end-check`, timeout: 20 }] };
+  assert.deepEqual(g.read(), { model: 'x', permissions: { allow: ['Bash(ls:*)', ...ALLOWED], deny: ['WebFetch'] }, hooks: { Stop: [own] } });
   assert.equal(statSync(g.file).mode & 0o777, 0o644);
   assert.equal(g.run('on'), 0);
   assert.equal(g.calls().length, 1);
   assert.equal(g.run('off'), 0);
   assert.equal(g.run('state'), 1);
+  assert.deepEqual(g.read(), before);
+});
+
+test('the end check is added beside your own Stop hooks, and off removes only ours', () => {
+  const before = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }], PreToolUse: [{ matcher: 'Bash', hooks: [] }] }, permissions: { allow: [] } };
+  const g = rig({ settings: JSON.stringify(before) });
+  assert.equal(g.run('on'), 0, g.err.join('\n'));
+  assert.deepEqual(g.read().hooks.Stop.map((s) => s.hooks[0].command.split(' ').at(-1)), ['done', 'end-check']);
+  assert.equal(g.run('on'), 0);
+  assert.equal(g.read().hooks.Stop.length, 2);
+  assert.equal(g.run('off'), 0);
+  assert.deepEqual(g.read(), before);
+});
+
+test('Stop hooks in an unknown shape are left as they are', () => {
+  const before = { hooks: { Stop: { command: 'say done' } }, permissions: { allow: [] } };
+  const g = rig({ settings: JSON.stringify(before) });
+  assert.equal(g.run('on'), 0, g.err.join('\n'));
+  assert.deepEqual(g.read().hooks, before.hooks);
+  assert.equal(g.run('off'), 0);
   assert.deepEqual(g.read(), before);
 });
 

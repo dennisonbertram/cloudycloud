@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // In a shallow clone (git clone --depth 1) the oldest commits name parents this checkout does not have, and a machine
 // refuses a bundle with parents missing. These are the commits where the history of `sha` stops; [] in a full clone.
@@ -15,9 +16,23 @@ async function shallowCommits(git, root, sha) {
 // Run inside the machine's new repository, before it fetches the bundle.
 export const markShallow = (commits) => (commits.length ? ` && printf '%s\\n' ${commits.join(' ')} > .git/shallow` : '');
 
+// A commit of the tracked files with their uncommitted edits, or '' when there are none. The worktree is not touched, but git
+// takes index.lock for it, so jobs that start together collide: wait and retry.
+export async function stashCreate(git, root) {
+  for (let i = 1; ; i++) {
+    try { return await git(root, '-c', 'user.name=cloudy-cloud', '-c', 'user.email=cloudy-cloud@localhost', 'stash', 'create'); }
+    catch (e) {
+      if (i >= 8 || !/index\.lock|could not write index/i.test(`${e?.stderr ?? ''} ${e?.message ?? ''}`)) throw e;
+      await new Promise((r) => setTimeout(r, 100 * i));
+    }
+  }
+}
+
 // Prepared bundles live on disk while their callers wait for a machine. The bytes are
 // read only when setup is ready to upload them, and the last caller removes the file.
-export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), maxEntries = 16 }) {
+// `latestOnlyMax`: when the whole history is over the limit, pack only the files of `sha` (one commit, no parents), up to
+// this many bytes, instead of leaving out what GitHub has. The machine then needs no access to GitHub.
+export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), maxEntries = 16, latestOnlyMax }) {
   const entries = new Map();
   let preparations = 0;
 
@@ -27,6 +42,7 @@ export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), max
     const ref = `refs/cc-keep/${randomUUID()}`;
     let prereqs = [];
     let hasBundle = false;
+    let latestOnly = false;
     try {
       await git(root, 'update-ref', ref, sha);
       // Read before packing: if the clone is deepened meanwhile, the earlier boundary still fits the bundle.
@@ -34,7 +50,17 @@ export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), max
       await git(root, 'bundle', 'create', path, ref);
       let size = (await stat(path)).size;
       hasBundle = true;
-      if (size > maxBytes) {
+      if (size > maxBytes && latestOnlyMax) {
+        const tip = join(dir, 'tip');
+        await git(root, 'init', '-q', '--bare', tip);
+        await git(tip, 'fetch', '-q', '--no-tags', '--depth', '1', pathToFileURL(root).href, `${ref}:refs/heads/tip`);
+        await git(tip, 'bundle', 'create', path, 'refs/heads/tip');
+        await rm(tip, { recursive: true, force: true });
+        size = (await stat(path)).size;
+        if (size > latestOnlyMax) throw new Error(`The tracked files of this repo are too large to send to a machine (${Math.ceil(size / 2 ** 20)} MB packed, limit ${Math.floor(latestOnlyMax / 2 ** 20)} MB). Nothing was started.\nNext step: use cloud_agent, whose machine gets pushed commits from GitHub, or remove large tracked files.`);
+        shallow = [sha];
+        latestOnly = true;
+      } else if (size > maxBytes) {
         let refs = [];
         try {
           const advertised = await (remoteRefs ? remoteRefs(root) : git(root, 'ls-remote', '--refs', 'origin'));
@@ -76,7 +102,7 @@ export function createSnapshotManager({ git, remoteRefs, tempDir = tmpdir(), max
         const sent = new Set((await git(root, 'rev-list', sha, '--not', ...prereqs)).split('\n'));
         shallow = shallow.filter((c) => sent.has(c));
       }
-      return { dir, path, size, prereqs, shallow, hasBundle, sha, read: () => hasBundle ? readFile(path) : Promise.resolve(undefined) };
+      return { dir, path, size, prereqs, shallow, hasBundle, latestOnly, sha, read: () => hasBundle ? readFile(path) : Promise.resolve(undefined) };
     } catch (e) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw e;

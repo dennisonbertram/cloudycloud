@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DEFAULT_PROVIDER_KEY, proxySecrets } from './config.mjs';
 import { PROVIDERS } from './providers/facts.mjs';
+import { CLAUDE_TOKENS } from './errors.mjs';
 import { COORDINATOR_KEY_SECRET, profileKeyNames } from './profiles.mjs';
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -49,7 +50,7 @@ export function parseEnvFile(text) {
 // local .env are left out — the built-in mechanism already owns them. OPENAI_API_KEY is the one opt-in name
 // (OPT_IN_KEYS): coordinatorKeys only sends it when the user actually configured it, so it counts as sent
 // only when a value or proxy-secret name exists here.
-const OWN_KEYS = [DEFAULT_PROVIDER_KEY, COORDINATOR_KEY_SECRET, 'GH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'];
+const OWN_KEYS = [DEFAULT_PROVIDER_KEY, COORDINATOR_KEY_SECRET, 'GH_TOKEN', ...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY'];
 const sentByCloudyCloud = (env) => new Set([...OWN_KEYS, ...profileKeyNames(env).filter((k) => k !== 'OPENAI_API_KEY' || env[k] || proxySecrets(env).has(k))]);
 
 // Names a bridged variable may never take: the machine's shell and tooling read them, so a dotenv file could

@@ -214,7 +214,7 @@ test('installId honours a valid CLOUDY_CLOUD_INSTALL_ID and ignores an invalid o
 });
 
 test('defaultWorkerNote recommends only a profile that resolveProfile accepts under the provider\'s rules', () => {
-  const base = { CLOUDY_CLOUD_PROFILES: '/nonexistent', CLOUDY_CLOUD_CODEX_AUTH: '/nonexistent/auth.json' };
+  const base = { CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json', CLOUDY_CLOUD_CODEX_AUTH: '/nonexistent/auth.json' };
   // Instabox (the default): a real OPENAI_API_KEY value is refused, so codex is not offered; a proxy secret is.
   assert.doesNotMatch(defaultWorkerNote({ ...base, OPENAI_API_KEY: 'sk-real-value-123456' }), /profile: codex\b/);
   assert.match(defaultWorkerNote({ ...base, OPENAI_API_KEY: 'sk-real-value-123456', PARTICLE_API_KEY: 'pk-real-value-12345', CLOUDY_CLOUD_PROXY_SECRETS: 'PARTICLE_API_KEY' }), /profile: pi-glm/);

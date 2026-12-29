@@ -171,7 +171,7 @@ cloudycloud</code></pre>
 <pre><code>12 tool uses · 48.2k tokens · 3m10s · Edit src/parser.ts</code></pre>
 <p><code>starting machine…</code> means the machine is not up yet. An MCP client that supports task notifications receives results automatically. Other clients can call <code>cloud_agent_wait</code>.</p>
 <p>The answer should identify the provider and machine that ran the task, and end with <code>Pushed to origin cloudy-cloud/&lt;id&gt; at &lt;sha&gt;</code>.</p>
-<p>The subagent stays open for follow-up messages until it is stopped or idle for 60 minutes. In default ephemeral mode it is also stopped when the MCP session ends. A named MCP session can reconnect to its local owner across separate client connections; the provider's machine deadline still applies.</p>
+<p>The subagent stays open for follow-up messages until it is stopped or idle for 10 minutes. In default ephemeral mode it is also stopped when the MCP session ends. A named MCP session can reconnect to its local owner across separate client connections; the provider's machine deadline still applies.</p>
 <div class="note"><p>Subagents see only files tracked by git, including uncommitted edits to tracked files. They do not see untracked files or your settings. They have MCP servers only if you copy them with <code>cloudycloud mcp add</code>; see <a href="mcp.html">MCP servers for subagents</a>.</p></div>
 
 <h2 id="get-the-work-back">Get the work back</h2>
@@ -184,7 +184,7 @@ git show FETCH_HEAD:proof.txt</code></pre>
 <h2 id="stop-and-clean-up">Stop and clean up</h2>
 <p>Ask your session to stop subagents, which calls <code>cloud_agent_stop</code>. A stop succeeds only after the provider confirms deletion or confirms the machine is absent; transient failures remain tracked for retry. In Claude Code's <code>/tasks</code>, select a task and press <code>x</code> to stop a single subagent.</p>
 <ul>
-<li>An idle subagent is stopped after 60 minutes.</li>
+<li>An idle subagent is stopped after 10 minutes.</li>
 <li>Every subagent is stopped when you exit the session.</li>
 <li>Separately, the Instabox server deletes each worker machine after a fixed time (default 6 hours, set by <code>CLOUDY_CLOUD_WORKER_HOURS</code>, maximum 24).</li>
 </ul>

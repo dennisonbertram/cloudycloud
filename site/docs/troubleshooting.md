@@ -109,7 +109,7 @@ If you see `rate_limited` after 5 tries, lower `CLOUDY_CLOUD_STARTS_PER_MIN` and
 
 ### An agent was stopped for being idle
 
-An agent with nothing to do is stopped after 60 minutes and its machine is deleted. A message to it then returns `Agent <id> is not open. It may have been stopped, been idle for 60 minutes, or never existed.` A single task is also stopped after 29 minutes. Start a new subagent from the branch the old one pushed.
+An agent with nothing to do is stopped after 10 minutes and its machine is deleted. A message to it then returns `Agent <id> is not open. It may have been stopped, been idle for 10 minutes, or never existed.` A single task is also stopped after 29 minutes. Start a new subagent from the branch the old one pushed.
 
 ### "This session has already started N agents"
 

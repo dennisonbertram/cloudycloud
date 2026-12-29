@@ -34,7 +34,7 @@ One task is stopped after 29 minutes by default. Provider eligibility and machin
 |---|---|
 | `cloud_agent` | Starts a subagent in a new machine. |
 | `cloud_agent_explain` | Previews local request eligibility and reports remote checks that remain unknown without starting a worker. |
-| `cloud_exec` | Runs literal argv in an isolated Linux sandbox without model or GitHub credentials. |
+| `cloud_exec` | Runs a shell line or literal argv in an isolated Linux sandbox without model or GitHub credentials. |
 | `cloud_agent_message` | Sends a follow-up to an open, idle agent. It continues the same session of whichever agent the worker runs, on the same machine: Claude Code resumes its session, pi and oh-my-pi use their session ID, Codex runs `codex exec resume ID`, and opencode passes `--session ses_...`. It is rejected if the agent is busy or gone. |
 | `cloud_agent_wait` | Waits for agents to finish their current turn and returns their results. |
 | `cloud_agent_list` | Lists every agent with its status, idle minutes and progress (tool uses, tokens, elapsed time, current step). |
@@ -50,7 +50,7 @@ Lifecycle results include `startup_timings`. Each phase has `duration_ms` and a 
 | What ends it | When |
 |---|---|
 | You or the main session call `cloud_agent_stop` | After the provider confirms deletion or confirms the machine is absent. |
-| Idle timeout | 60 minutes after the agent went idle. |
+| Idle timeout | 10 minutes after the agent went idle. |
 | Ephemeral session end | Without `--session`, quitting the MCP server ends its workers. A separate cleanup process handles a hard kill. |
 | Named MCP session | With `mcp-server --session NAME --repo PATH`, separate stdio connections can reconnect to the same local owner. The owner remains while workers run and exits after workers finish or idle-expire and clients disconnect. |
 | Delete deadline | Instabox deletes the machine at a fixed time in any state. The default is 6 hours, counted from when machine creation starts, not when it finishes. Set `CLOUDY_CLOUD_WORKER_HOURS` to change it, up to 24. |

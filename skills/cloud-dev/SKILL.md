@@ -22,15 +22,29 @@ A 15-minute load average well above the core count suggests CPU is saturated (on
 
 ## Before the first cloud machine on a repo
 
-1. Do the cloud-fleet skill's "Before using a repo" checks: a github.com origin, a protected default branch, and the user confirming the repo is in the Cloudy Cloud GitHub token.
+A request for cloud work is the go-ahead. Do not run a trial agent, ask whether the setup works, or ask the user to confirm the cost of default machines: `cloud_agent_capabilities` says whether it is ready and what has already worked in this repo, and a start that is refused gives the reason and the next step. The checks below are quick reads; ask only when one of them finds a problem.
+
+1. For `cloud_agent`: a github.com origin and a protected default branch (cloud-fleet skill, "Before using a repo"). Write access is tested when the machine starts. To run a command only, use `cloud_exec`, which needs no GitHub access and pushes nothing.
 2. **Check what a push can trigger.** Read the repo's CI and release workflows (for example `.github/workflows/`). A worker pushes its `cloudy-cloud/<id>` branch automatically once it has commits. If any workflow that publishes, deploys or releases runs on pushes to all branches or to `cloudy-cloud/*`, stop and ask the user; a brief cannot prevent the push.
-3. **Starting a machine copies the git history reachable from the snapshot or `base` ref.** If that history holds personal data or secrets, ask the user before the first start, and keep asking each time until they give standing approval.
-4. **Each machine is billed until it stops.** Before starting machines, confirm the count, the time limit and that they are billed, unless the user already asked for exactly this.
+3. **Starting a machine copies the git history reachable from the snapshot or `base` ref.** If you know that history holds personal data or secrets, ask the user before each start until they give standing approval.
+4. **Each machine is billed until it stops** ($0.034 an hour for the default size on Instabox). Stop agents when you are done with them and say what the run cost. Ask first only for a GPU or macOS machine, a rented server, or more than 200 agents. Keep the default size unless the task needs more.
+
+## Check for idle machines at the start and at the end
+
+Idle machines cost money.
+
+- **Start:** `cloud_agent_capabilities` lists the agents running from this computer and which are idle. Stop idle ones that this session started. Tell the user about idle ones of other sessions, with their ids and idle time, and leave them running. If you use coordinators or rented servers, also run `cloudycloud coordinator ls` and `cloudycloud servers`: the list of agents does not include them.
+- **End:** before your final report, stop every agent this session has no more work for. The result of the last `cloud_agent_stop` must say that no agents of this session are left open. Delete a machine that `cloud_exec` kept with the `cleanup_command` in its result. Release a server you rented for this job. Claude Code holds the session once if you forget, and names the idle agents. Then follow "Clean up and report".
+
+## When a Claude account reaches its limit
+
+With several accounts saved, an agent goes on with the next one by itself, on the same machine and in the same conversation; the result names both accounts. Do nothing. If the result says the account is out of usage and no other one took over, tell the user to run `cloudycloud accounts add` in a terminal and sign in with another Claude account. `cloudycloud accounts ls` shows each account and when its limit ends.
 
 ## Choose a mode
 
 | Mode | What runs where | Delay it adds | Use for |
 |---|---|---|---|
+| **One command** (`cloud_exec`) | The command runs on a fresh machine with a copy of the repo, uncommitted edits included. No GitHub access or model | About 20-30 s to start a machine | A test run, build or check |
 | **1. Cloud subagent** (`cloud_agent`) | A local session sends a task; the agent edits and tests on its own machine and pushes a branch | About 20-30 s to start a machine; none per edit after that | Bounded tasks you will review as a branch |
 | **2. Local agent, cloud test runner** | The agent stays local; it pushes, then runs tests on an already running machine with `cloudycloud shell` | About 4 s per edit-test loop (push ~1.5 s, remote fetch and run ~2.7 s) | An occasional full suite run; not tight loops |
 | **3. Coordinator** | A whole Claude Code session lives on a cloud machine; you attach from a terminal; it can start and manage its own workers | Starts in about 20 s; no delay per edit | Daily heavy work and parallel work. Recommended default |
@@ -40,7 +54,7 @@ Figures are from one trial on the default machine (4 vCPU, 8 GB size, about 7 GB
 ## What a machine sees, and what stays local
 
 - A **coordinator** clones the branch you name from GitHub.
-- A **cloud subagent** started from a local session gets a snapshot of the local repo's tracked files, **including uncommitted edits**. The snapshot becomes part of the worker's branch if the worker commits. If you pass `base` (a branch name or commit SHA) to `cloud_agent`, the worker starts from that ref instead and uncommitted edits are ignored. Start subagents only from a clean worktree at the commit you intend (`git status --porcelain` prints nothing). Never from a shared checkout that holds other people's work.
+- A **cloud subagent** started from a local session gets a snapshot of the local repo's tracked files, **including uncommitted edits**. The snapshot becomes part of the worker's branch if the worker commits. If you pass `base` (a branch name or commit SHA) to `cloud_agent`, the worker starts from that ref instead and uncommitted edits are ignored. If some uncommitted edits are not part of the task, pass `base`, or start from a clean worktree.
 - Untracked files are never copied.
 
 Keep work local when it needs:
@@ -116,8 +130,8 @@ cloudycloud -p --model sonnet \
 - Put `--` before the prompt. `--allowedTools` takes several values and otherwise swallows the prompt, which fails with "Input must be provided either through stdin or as a prompt argument when using --print".
 - `--allowedTools` only adds permissions; it does not remove tools the session already has. Do not add `--dangerously-skip-permissions`; it is not needed, and the calling environment's permission classifier may block it.
 - Run it from a clean worktree (see "What a machine sees").
-- In the brief, cap the number of workers and tell the session to stop each one when done. An idle worker bills until its 60-minute idle timeout.
-- Prove the work ran in the cloud: on Instabox (the default provider) the worker's `hostname` starts with `instabox-sbx-`. Other providers differ: a self-hosted worker is a container on your own machine (`cc-` hostname), only Instabox has a coordinator image, the sandbox services other than Instabox have no `cloudycloud shell`, and an Instabox Mac worker has a 24-hour minimum lease.
+- In the brief, cap the number of workers and tell the session to stop each one when done. An idle worker bills until its 10-minute idle timeout.
+- A `cloud_agent` result always comes from a cloud machine, so no probe is needed. On Instabox (the default provider) the worker's `hostname` starts with `instabox-sbx-`. Other providers differ: a self-hosted worker is a container on your own machine (`cc-` hostname), only Instabox has a coordinator image, the sandbox services other than Instabox have no `cloudycloud shell`, and an Instabox Mac worker has a 24-hour minimum lease.
 
 ## Mode 2: local agent, cloud test runner
 
@@ -165,6 +179,6 @@ Cloudy Cloud stores most keys as Instabox secrets tied to hosts. The machine see
 After each run:
 
 1. Stop only machines this task started. Leave a coordinator you borrowed (for example for Mode 2) running unless the user says to stop it.
-2. `cloud_agent_list` with `all: true` shows no machines from this task.
-3. `cloudycloud branches prune`, run inside the repo, lists the empty and merged `cloudy-cloud/<id>` branches (a dry run); add `--yes` to delete them.
+2. `cloud_agent_list` with `all: true` shows no machines from this task. If it does, stop them, or say in the report why each one stays, what it costs an hour and the command that stops it.
+3. `cloudycloud branches prune`, run inside the repo, lists the empty and merged `cloudy-cloud/<id>` branches (a dry run); add `--yes` to delete them. If the list has ids you did not start, delete only your own.
 4. Report: mode used, machine count and run time, the results you checked yourself, anything left running or undeleted, and the exact command for any step the user must run.

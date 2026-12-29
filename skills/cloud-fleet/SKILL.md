@@ -18,11 +18,10 @@ Workers can run Claude Code, pi, oh-my-pi, Codex or opencode, on Claude or on ot
 | A Claude model | `cloud_agent` with `model` (for example `haiku`), or nothing for the default |
 | A non-Claude model or another agent | `cloud_agent` with `profile`, never `model` (except `openrouter`, `codex-openrouter` and `opencode-openrouter`, which also need `model`) |
 
-Profiles: `omp-particle`, `omp-glm`, `omp-deepseek` (the oh-my-pi `omp` harness, no gateway; each worker installs `omp`, so it starts slower); `pi-particle`, `pi-glm`, `pi-deepseek` (the `pi` harness, no gateway, uses no Claude allowance); `particle`, `glm`, `deepseek` (Claude Code through a gateway on the machine); `openrouter`; `opencode-particle`, `opencode-glm`, `opencode-deepseek` and `opencode-openrouter` (opencode, no gateway); `codex` (Codex with `OPENAI_API_KEY`), `codex-chatgpt` (Codex with the user's ChatGPT login file) and `codex-openrouter` (Codex through OpenRouter). Codex and opencode workers have not been run on a real machine yet, so run one first and check its branch before you start many. There is no free-pi worker. `particle` means Particle.ai's `particle-1` model.
+Profiles: `omp-particle`, `omp-glm`, `omp-deepseek` (the oh-my-pi `omp` harness, no gateway; each worker installs `omp`, so it starts slower); `pi-particle`, `pi-glm`, `pi-deepseek` (the `pi` harness, no gateway, uses no Claude allowance); `particle`, `glm`, `deepseek` (Claude Code through a gateway on the machine); `openrouter`; `opencode-particle`, `opencode-glm`, `opencode-deepseek` and `opencode-openrouter` (opencode, no gateway); `codex` (Codex with `OPENAI_API_KEY`), `codex-chatgpt` (Codex with the user's ChatGPT login file) and `codex-openrouter` (Codex through OpenRouter). Codex and opencode workers have not been run on a real machine yet, so check each branch as the first results arrive. There is no free-pi worker. `particle` means Particle.ai's `particle-1` model.
 
 - Use the `mcp__cloud__cloud_agent` tool. Never use the built-in `Agent` tool or `isolation: "remote"`: it takes Claude models only, and it can silently run on the local machine. Exception: a **coordinator** (its session says so) may use the built-in `Agent` tool for small tasks on its own machine — it is enabled there and runs locally — while parallel or heavy work still goes to `cloud_agent` on separate machines.
 - If you do not have `mcp__cloud__cloud_agent`, you are not in a `cloudycloud` session. Say so, and ask the user to restart with `cloudycloud`.
-- To prove a worker ran in the cloud, check its hostname starts with `instabox-sbx-`.
 
 ## Choosing a worker's machine
 
@@ -62,22 +61,19 @@ Never ask for these keys in chat.
 
 ## Before using a repo
 
-Check these once per repo, before the first subagent or coordinator. Tell the user plainly about any that fail. Never change GitHub settings yourself; the one command that does, `cloudycloud protect`, asks the user for a yes itself.
+Check 1 and 2 once per repo, before the first subagent or coordinator: they are quick reads, and need a reply from the user only when one fails. Tell the user plainly about any that fail. Never change GitHub settings yourself; the one command that does, `cloudycloud protect`, asks the user for a yes itself.
 
 1. **GitHub origin.** Run `git remote get-url origin`. It must be a github.com URL, because subagents push there. If it isn't, stop and tell the user how to add one.
 2. **Main branch protected.** Subagents run with permission checks off and can push to any branch the token reaches.
    - Check with `gh api repos/OWNER/REPO/rulesets --jq 'length'` and `gh api repos/OWNER/REPO/branches/<default>/protection` (a 404 means unprotected).
    - You act as the user, so a ruleset that lets admins bypass does not stop you; only one with no bypass actors does.
    - If the default branch is unprotected, tell the user and offer this exact command: `cloudycloud protect OWNER/REPO`. It shows what it will do, asks for a yes, and creates a ruleset on the default branch (pull request required, no force pushes, no deletion, no bypass actors) using the user's own `gh` sign-in (they must be a repo admin). Tell the user that after it runs their own direct pushes to the default branch are blocked too, and changes go through pull requests. Never run it with `--yes` yourself unless the user told you to in this conversation.
-   - If it reports gh not signed in, no admin rights, or a plan without rulesets, relay its next step to the user. Continue without protection only if they say so.
-3. **Token access: ask the user.** The GitHub token stored in Instabox as `GH_TOKEN` must include this repo, and you cannot check that from here.
-   - The first time you use a repo, ask with the structured question tool if you have one: "Is OWNER/REPO in your cloudycloud GitHub token?" Offer three options:
-     - **Already included:** continue.
-     - **Add it to my current token** (recommended): at https://github.com/settings/personal-access-tokens, open the cloudycloud token, add the repo under "Only select repositories", and save. Permissions apply to every repo in the token: check it has Contents, Pull requests and Workflows read and write, and Actions and Commit statuses read (Autofix cannot open pull requests without Pull requests, or read CI without the other two). The value does not change, so nothing else needs updating.
-     - **Generate a new token:** create a fine-grained token at https://github.com/settings/personal-access-tokens/new with "Only select repositories" set to **every** repo they use with cloudycloud, not just this one, with Contents, Pull requests and Workflows read and write, and Actions and Commit statuses read. Then store it with `npx instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, pasting the token at the prompt.
+   - If it reports gh not signed in, no admin rights, or a plan without rulesets, relay its next step to the user. Continue without protection only if they say so. A yes covers that repo until they change it.
+3. **Token access: do not ask, start.** `cloud_agent` tests write access to the repo while the machine starts, before any model runs. `cloud_agent_capabilities` says whether agents have already pushed to this repo. Only if a start fails with "The GitHub access check for origin ... failed", pass on what git said. The usual cause is that the repo is not in the token, or the token cannot write to it. Offer:
+   - **Add it to the current token** (recommended): at https://github.com/settings/personal-access-tokens, open the cloudycloud token, add the repo under "Only select repositories", and save. Permissions apply to every repo in the token: check it has Contents, Pull requests and Workflows read and write, and Actions and Commit statuses read (Autofix cannot open pull requests without Pull requests, or read CI without the other two). The value does not change, so nothing else needs updating.
+   - **Generate a new token:** create a fine-grained token at https://github.com/settings/personal-access-tokens/new with "Only select repositories" set to **every** repo they use with cloudycloud, not just this one, with the same permissions. Then store it with `npx instabox@latest secrets set GH_TOKEN --host github.com --host api.github.com`, pasting the token at the prompt.
    - There is only one `GH_TOKEN`, so a new token replaces the old one for every repo. Tell the user that, and to delete the old token on GitHub afterwards.
    - Never ask for the token in chat. The user pastes it into the Instabox CLI prompt themselves. Wait until they say it is done.
-   - If the first push of the first agent still fails with a permission error, the repo is not in the token: go back to these options.
    - Never suggest "All repositories". Adding repos one at a time keeps a confused or prompt-injected subagent away from the rest.
 
 ## Handing a job to a cloud coordinator
@@ -85,7 +81,7 @@ Check these once per repo, before the first subagent or coordinator. Tell the us
 When the user wants a long job to run unattended, start a cloud coordinator instead of running the fleet from this session. The user checks in through Remote Control (claude.ai or the Claude app).
 
 - Hand off when the job is long or large, the user is leaving, and the work needs only what is on GitHub. Do not hand off when it needs untracked local files or the user wants to steer step by step.
-- Confirm first: coordinator name, repo, base branch, and that it is billed until stopped. Commit and push what it needs.
+- If the user asked for unattended work, start it and report the name, repo, base branch, deadline and stop command. Otherwise ask first: a coordinator is billed until it is stopped. Commit and push what it needs.
 - Write the brief from [brief-template.md](brief-template.md), then run `cloudycloud coordinator start NAME --repo URL --branch BASE --task-file FILE --json`. If `cloudycloud` is not found on PATH, run `"$CLOUDY_CLOUD_BIN"` instead; the launcher sets it. Saved Claude accounts are reused automatically: `start` takes `--account LABEL` if given, else the free account used least recently, and a coordinator on a saved account starts already signed in (one account serves one coordinator at a time). When no account is free the coordinator reports `needsLogin: true` with a `loginUrl` — the user opens the URL in a browser and signs in, you finish it with `cloudycloud coordinator login NAME --code CODE` (the code the browser showed), and that sign-in is saved as another account. Each coordinator running at the same time needs its own sign-in once (sign in once per simultaneous coordinator, never again). Several sign-ins of one Claude account share that account's usage limit.
 - Tell the user the Remote Control session name, the sign-in step, how to attach, and `cloudycloud coordinator stop NAME`. Do not stop it unless asked. The server deletes it at its deadline (24 hours by default; `--max-hours N` shortens it), and the coordinator deletes itself with `coordinator finish` when its work is pushed.
 
@@ -217,7 +213,8 @@ Use a short `description` (it is the label in `/tasks` and `cloud_agent_list`).
 - Never trust a worker's reply. A worker saying "done" does not mean the work is pushed or correct. Fetch the branch, look at the diff, run the tests, then merge.
 - Check the branch exists: `git ls-remote --heads origin 'cloudy-cloud/<id>'`.
 - Merge in the order results arrive. Do not wait for the slowest worker before starting.
-- When an agent is merged or abandoned, `cloud_agent_stop` it. Idle agents cost money until they time out at 60 minutes.
+- When an agent is merged or abandoned, `cloud_agent_stop` it. Idle agents cost money until they time out at 10 minutes.
+- Before you start a fleet and before your final report, do the cloud-dev skill's "Check for idle machines at the start and at the end". A fleet is not finished while one of its machines is idle.
 
 ## When things go wrong
 

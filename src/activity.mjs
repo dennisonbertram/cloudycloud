@@ -79,7 +79,7 @@ export function workerRows(events, { alive, now = Date.now(), ended = false } = 
     const steps = a.messages.filter((m) => m.kind === 'progress').slice(-KEEP).map((m) => ({ t: m.t, step: stepFromText(m.text) })).filter((s) => s.step);
     const last = steps.at(-1);
     return withQuiet({ id: a.id, name: a.description || a.id, kind: a.role === 'coordinator' ? 'coordinator' : 'worker', state: STATES[a.status] ?? END[a.status], ...(END[a.status] && { ended: true }),
-      step: last?.step ?? (a.status === 'running' ? 'thinking' : ''), t: last?.t ?? a.lastActivity, steps }, now);
+      step: last?.step ?? (a.status === 'running' ? 'thinking' : ''), t: last?.t ?? a.lastActivity, ...(a.status === 'idle' && a.idleSince && { idleSince: a.idleSince }), steps }, now);
   });
 }
 

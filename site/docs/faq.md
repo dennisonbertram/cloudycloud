@@ -30,7 +30,7 @@ Yes, the ones you choose. Run `cloudycloud mcp add NAME` for each server. Remote
 
 ### What happens to the machines?
 
-A subagent stops after 60 idle minutes. In the default ephemeral MCP mode, it also stops when the session ends. With `cloudycloud mcp-server --session NAME --repo PATH`, separate MCP connections can reconnect to the same local owner while it is running. The provider deletes the machine at its configured deadline. Only work pushed to GitHub is kept.
+A subagent stops after 10 idle minutes. In the default ephemeral MCP mode, it also stops when the session ends. With `cloudycloud mcp-server --session NAME --repo PATH`, separate MCP connections can reconnect to the same local owner while it is running. The provider deletes the machine at its configured deadline. Only work pushed to GitHub is kept.
 
 ### What is kept after a subagent stops?
 

@@ -79,7 +79,7 @@ test('MCP servers are converted to opencode entries with {env:NAME} references; 
 });
 
 // ---- profiles ----
-const penv = { PARTICLE_API_KEY: 'k', OPENROUTER_API_KEY: 'k', CLOUDY_CLOUD_PROFILES: '/nonexistent' };
+const penv = { PARTICLE_API_KEY: 'k', OPENROUTER_API_KEY: 'k', CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json' };
 test('built-in opencode profiles resolve with the opencode harness', () => {
   for (const [n, m] of [['opencode-glm', 'z-ai/glm-5.3-flash'], ['opencode-deepseek', 'deepseek-ai/deepseek-v41-flash-1017'], ['opencode-particle', 'particle-ai/particle-1']]) {
     const r = resolveProfile(n, undefined, penv);

@@ -117,8 +117,67 @@ test('cloud_agent_explain is registered as read-only and leaves the server start
   assert.equal(f.deps.open.size, 0);
   assert.equal(f.deps.tasks.size, 0);
   const capabilities = await call('cloud_agent_capabilities', {});
-  assert.equal(capabilities.structuredContent.providers[0].readiness, 'local_configuration_only');
-  assert.ok(capabilities.structuredContent.providers[0].unknown_checks.includes('provider reachability'));
+  const { summary } = capabilities.structuredContent;
+  assert.match(summary, /^(Ready\.|Not ready:|cloud_exec is ready\.)/, 'the verdict comes first');
+  assert.doesNotMatch(capabilities.content[0].text, /unknown/);
+});
+
+test('cloud_agent_capabilities says from the job records whether agents already pushed to this repo', async () => {
+  const { trackRecord } = await import('../src/mcp.mjs');
+  const { createJobs } = await import('../src/jobs.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'cc-record-'));
+  const env = { CLOUDY_CLOUD_JOBS: join(root, 'jobs') };
+  try {
+    await promisify(execFile)('git', ['init', '-q', root]);
+    assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /no github\.com origin/);
+    await promisify(execFile)('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
+    assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /o\/r: this computer has no record of an agent pushing here/);
+    const { dir } = createJobs(env);
+    await mkdir(dir, { recursive: true });
+    const job = { version: 1, id: 'abcdef12', repo: 'O/r', branch: 'cloudy-cloud/abcdef12', base_sha: null, pushed_sha: 'a'.repeat(40), provider: 'instabox', agent: 'claude', profile: null, model: null, size: null, machine: 'linux', created: 1, started: 1, ended: 60_000, start_ms: 1, outcome: 'done', reason: null, check: null, placements: [], usd_per_hour: null, deleted: null, prior_s: null, prior_usd: null, machine_s: null, machine_usd: null, model_usd: null, owner: null, pid: 1, claim: null };
+    await writeFile(join(dir, 'abcdef12.json'), JSON.stringify(job));
+    const record = await trackRecord({ cwd: root }, env, 120_000);
+    assert.equal(record.pushed, 1);
+    assert.match(record.lines.join(' '), /1 agent has pushed work here, last 1m ago/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('idle agents are named: this session may stop its own, the user hears about the rest', async () => {
+  const { idleLine } = await import('../src/mcp.mjs');
+  const row = (id, state, idleSince, kind = 'worker') => ({ id, kind, state, t: 0, idleSince });
+  const text = idleLine([row('a', 'working'), row('b', 'idle', 0), row('c', 'idle', 60_000), row('d', 'idle', 0, 'coordinator'), { ...row('e', 'working'), quietMin: 7 }], new Map([['b', {}]]), 600_000);
+  assert.match(text, /5 agents, 3 idle\. Idle in this session: b \(10 min\)\. Stop .* Idle in other sessions: c \(9 min\), d \(10 min\)\. Tell the user, and do not stop them/);
+  assert.match(text, /Working without a new step: e \(7 min\)/);
+  assert.match(idleLine([]), /^No agents of this computer are running\. .*cloud_agent_list with all: true/);
+});
+
+test('an idle agent of a session that died is not reported as idle', async () => {
+  const { foldAgents } = await import('../src/events.mjs');
+  const ev = [{ id: 'a', pid: 1, t: 1, type: 'agent', description: 'd' }, { id: 'a', pid: 1, t: 2, type: 'status', status: 'idle' }];
+  assert.equal(foldAgents(ev, { alive: () => false })[0].status, 'stopped');
+  assert.equal(foldAgents(ev, { alive: () => true })[0].status, 'idle');
+});
+
+test('results and stops name the idle agents that are left', async () => {
+  const f = await setup();
+  const a = await f.start(), b = await f.start();
+  const waited = await waitAgents({ agent_ids: [a, b], timeout_seconds: 120 }, f.deps);
+  assert.deepEqual(waited.structuredContent.idle_agents.sort(), [a, b].sort());
+  assert.match(waited.content[0].text, /Idle and still costing money: [^]*Next step: call cloud_agent_stop/);
+  const first = await stopAgents({ agent_ids: [a] }, f.deps);
+  assert.deepEqual(first.structuredContent.open_agents, [b]);
+  assert.match(first.structuredContent.next_step, new RegExp(b));
+  const last = await stopAgents({ agent_ids: [b] }, f.deps);
+  assert.match(last.content[0].text, /No agents of this session are left open\.$/);
+  assert.deepEqual(last.structuredContent.open_agents, []);
+});
+
+test('cloud_exec takes a shell line as command', async () => {
+  const f = await setup();
+  let ran;
+  const server = buildServer({ ...f.deps, executeRemoteArgv: async (argv) => { ran = argv; return { status: 'completed', exit_code: 0 }; } });
+  await server._requestHandlers.get('tools/call')({ method: 'tools/call', params: { name: 'cloud_exec', arguments: { command: 'npm ci && npm test' } } }, { mcpReq: { requestState: () => undefined } });
+  assert.deepEqual(ran, ['bash', '-lc', 'npm ci && npm test']);
 });
 
 test('cloud_exec streams ordered MCP progress updates and redacts split secrets before the final result', async () => {
@@ -1290,7 +1349,7 @@ test('conditional automatic stop rechecks the completed turn after the workspace
   };
   const pending = stopAgents({ agent_ids: [id], expected_turn_id: turn, expected_status: 'idle' }, deps);
   await gateEntered;
-  await msg(id, 'OK more work');
+  await msg(id, 'SLOW more work'); // still running when the stop is decided
   release();
   const r = await pending;
   assert.equal(r.structuredContent.agents[0].status, 'not-stopped');
@@ -1506,7 +1565,7 @@ test('task mode: a starting agent says "starting machine…"; the final line end
   assert.equal(getTask(t.taskId, deps).statusMessage, 'starting machine…');
   release();
   const id = t.taskId.split('-')[1];
-  assert.match(await wait([id]), /Total: 1 tool use, 100 in \/ 7 out tokens, \$0\.0100, \d+s$/);
+  assert.match(await wait([id]), /Total: 1 tool use, 100 in \/ 7 out tokens, \$0\.0100, \d+s$/m);
   const v = getTask(t.taskId, deps);
   assert.equal(v.status, 'completed');
   assert.ok(v.statusMessage.length <= 200 && !v.statusMessage.includes(SECRET));

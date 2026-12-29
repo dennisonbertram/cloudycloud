@@ -151,7 +151,7 @@ The MCP client starts the subagent and returns at once. In a terminal session on
 
 The answer should identify the provider and machine that ran the task, and end with `Pushed to origin cloudy-cloud/<id> at <sha>`.
 
-The subagent stays open for follow-up messages until it is stopped or idle for 60 minutes. In default ephemeral mode it is also stopped when the MCP session ends. A named MCP session can reconnect to its local owner across separate client connections; the provider's machine deadline still applies.
+The subagent stays open for follow-up messages until it is stopped or idle for 10 minutes. In default ephemeral mode it is also stopped when the MCP session ends. A named MCP session can reconnect to its local owner across separate client connections; the provider's machine deadline still applies.
 
 > Note: Subagents see only files tracked by git, including uncommitted edits to tracked files. They do not see untracked files or your settings. They have MCP servers only if you copy them with `cloudycloud mcp add`; see [MCP servers for subagents](https://cloudycloud.tech/docs/mcp.html).
 
@@ -174,7 +174,7 @@ git fetch origin 'refs/heads/cloudy-cloud/*:refs/remotes/origin/cloudy-cloud/*'
 
 Ask your session to stop subagents, which calls `cloud_agent_stop`. A stop succeeds only after the provider confirms deletion or confirms the machine is absent; transient failures remain tracked for retry. In Claude Code's `/tasks`, select a task and press `x` to stop a single subagent.
 
-- An idle subagent is stopped after 60 minutes.
+- An idle subagent is stopped after 10 minutes.
 - Every subagent is stopped when you exit the session.
 - Separately, the Instabox server deletes each worker machine after a fixed time (default 6 hours, set by `CLOUDY_CLOUD_WORKER_HOURS`, maximum 24).
 

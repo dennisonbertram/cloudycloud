@@ -13,7 +13,8 @@ import { PROVIDER_KEY, DEFAULT_PROVIDER_KEY, proxySecrets, aptPackages, turnMinu
 import { loadMcp, checkServer, cleanEntry, isLiteralSecret, mcpFile, mcpConfigText, forHarness } from './mcpsync.mjs';
 import { ownsRepo, toolBundle, toolInstallCmd } from './toolbundle.mjs';
 import { resolveProfile, preflightProfile, coordinatorKeys, profileHint, profileHost, gatewayConfig, claudeEnv, GATEWAY_PORT, MODEL, PI_VERSION, PI_PROVIDER, piModels, OMP_VERSION, ompModels, ompConfig, ompCommand } from './profiles.mjs';
-import { guide, classify, accountLimit, SECRET_HOSTS } from './errors.mjs';
+import { guide, classify, accountLimit, SECRET_HOSTS, CLAUDE_TOKENS } from './errors.mjs';
+import { accountsNow, claudeTokens, pickClaude, turnLimit, markClaudeLimit, limitedTo, accountLabel } from './claude-accounts.mjs';
 import { createProgress, mcpLine, parseStream, statusLine, totalLine, modelLine, STATUS_MAX } from './progress.mjs';
 import { createPiProgress, parsePiStream } from './progress-pi.mjs';
 import { createOmpProgress, parseOmpStream } from './progress-omp.mjs';
@@ -22,12 +23,12 @@ import { setupCodex, codexCommand, codexNextStep } from './harness-codex.mjs';
 import { createOpencodeProgress, parseOpencodeStream } from './progress-opencode.mjs';
 import { OPENCODE_VERSION, OPENCODE_SESSION, opencodeDir, opencodeInstructions, opencodeConfig, opencodeCommand } from './harness-opencode.mjs';
 import { createLocalStream, pruneStreams, streamsDir } from './stream.mjs';
-import { redact, redactText, GH_PULL_URL } from './events.mjs';
+import { redact, redactText, GH_PULL_URL, IDLE_MS } from './events.mjs';
 import { writeSecretFile } from './providers/index.mjs';
 import { PROVIDERS } from './providers/facts.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
-import { createSnapshotManager, markShallow } from './snapshot.mjs';
+import { createSnapshotManager, markShallow, stashCreate } from './snapshot.mjs';
 import { checkArgs, checkText, runCheck } from './check.mjs';
 import { checkpointRecord, recoverFromCheckpoint, saveCheckpoint, updateCheckpointPlacement, verifyOriginCheckpoint } from './recovery.mjs';
 import { assessLoss, continuedNote, continuedText, lossSuspected, lossText, onLossArg, replacementPrompt } from './continue.mjs';
@@ -43,7 +44,7 @@ const run = promisify(execFile);
 const SAFE = /^[A-Za-z0-9._:-]+$/;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const AGENT_ID = /^[0-9a-f]{8}$/;
-export const SECRETS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'CLOUDFLARE_API_TOKEN'];
+export const SECRETS = ['ANTHROPIC_API_KEY', ...CLAUDE_TOKENS, 'GH_TOKEN', 'GITHUB_TOKEN', 'CLOUDFLARE_API_TOKEN'];
 
 // Seconds a worker machine lives: CLOUDY_CLOUD_WORKER_HOURS, default 6, at most the provider's TTL cap (hours).
 export const workerSeconds = (env, maxTtlSeconds = 86_400) => {
@@ -55,7 +56,6 @@ const GITHUB_SSH = /^git@github\.com:([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(\.git
 const NO_ORIGIN = guide('no_origin');
 // A real key was about to go to a machine whose provider keeps keys off machines.
 export const refused = (name) => Object.assign(new Error(`${name} is set as a real value, not as a proxy secret.\n${guide('key_on_machine_refused')}`), { code: 'key_on_machine_refused', credentialRefusal: true });
-const IDLE_MS = 60 * 60_000;
 const LAST_SAVE_MS = 10 * 60_000; // before the deadline of a machine kept with unsaved work: the last try to save it
 const SETUP_MS = 120_000;
 const WAIT_DEFAULT_S = 600;
@@ -69,7 +69,6 @@ const MAX_DEPTH = 3;
 const MAX_AGENTS = 200; // a loop that keeps starting agents stops here and asks; it is no ceiling
 const ROLES = ['worker', 'coordinator'];
 const COORDINATOR_HINT = 'You are a coordinator. You can start your own cloud subagents with the cloud_agent tools. Never print, share, commit or send any API key or token you can see in the environment or in ~/.config/cloudy-cloud. Pass work to subagents only through the cloud_agent tools. No human is watching in real time. Do not stop to ask; choose the documented default and record each decision. If the reply of a subagent ends with a QUESTION: line, answer it with cloud_agent_message. Your workers are deleted as soon as your reply ends, even if they have not pushed, so never end your reply while a worker is running: call cloud_agent_wait on every worker you started, and merge or record its result first. Before you finish, stop your workers with cloud_agent_stop and push your work. If you run on a machine made by cloudy-cloud coordinator start, your last step is to run ~/cloudy-cloud/bin/cloudy-cloud coordinator finish; a nested coordinator just ends its reply and its parent stops it.';
-const IDENT = ['-c', 'user.name=cloudy-cloud', '-c', 'user.email=cloudy-cloud@localhost'];
 const commitHint = (branch, deleteAt, serverTtl = true, turnEnd) => `You are on branch ${branch}, which tracks origin. After each meaningful step, commit with a short message and run git push. Your sandbox can disappear at any time; only pushed work survives. Never push to any other branch. Run every command in the foreground and wait for it to finish. Never end your turn while work is still running. No human is available to answer questions. Make reasonable choices, write down any assumptions in your final reply, and keep going. Only if you are truly blocked, stop and end your reply with a line starting QUESTION: that states exactly what you need; whoever started you can answer with a follow-up message.${deleteAt ? ` Your machine is deleted ${serverTtl ? 'by the server ' : ''}at ${new Date(deleteAt).toISOString()}; push your work well before then.` : ''}${turnEnd ? ` This turn ends at ${turnEnd}; commit, push and finish before then.` : ''}`;
 
 const git = (cwd, ...args) => run('git', args, { cwd, maxBuffer: 1 << 28 }).then((r) => r.stdout.trim());
@@ -425,7 +424,7 @@ function idleIn(a, ctx, ms) {
 async function endWork(a, ctx) {
   const turn = a.turn, moved = () => a.turn !== turn || a.stopPending || a.status === 'stopped';
   const deadline = a.capAt ?? (a.deleteAt ? new Date(a.deleteAt).getTime() : Date.now() + IDLE_MS), now = Date.now();
-  const cap = capDue(a), why = cap ? capWhy(a) : `The agent was idle for ${Math.round((ctx.idleMs ?? IDLE_MS) / 60_000)} minutes`;
+  const cap = capDue(a), why = cap ? capWhy(a) : a.turn?.stuck ? stuckWhy(ctx) : `The agent was idle for ${Math.round((ctx.idleMs ?? IDLE_MS) / 60_000)} minutes`;
   if (!a.sandbox || a.machineDeleted) return {};
   if (now >= deadline) return a.unsaved ? { note: `The machine reached its deadline at ${iso(deadline)} and was deleted. Its unsaved work is lost, because it could not be saved (${a.unsaved}).\nNext step: git fetch origin ${a.branch} for the work that was pushed.` } : {};
   a.saving = saveWork(a, ctx, { push: safetyPush, gone: goneProblem });
@@ -580,11 +579,14 @@ const validSession = (a, id) => typeof id === 'string' && (harnessOf(a) === 'ope
 // Profiles that answered in this server process: only then is a model_not_found treated as a passing provider hiccup.
 const answered = new Set();
 export const answeredProfiles = answered; // exported so tests can seed and clear it
+const STUCK_MS = 30 * 60_000; // a worker that reports nothing for this long is stopped
+const stuckWhy = (ctx) => `The agent made no new step for ${Math.round((ctx.stuckMs ?? STUCK_MS) / 60_000)} minutes`;
 const RETRY_WAIT_MS = [30_000, 60_000, 120_000];
 const RETRY_MIN_LEFT_MS = 5 * 60_000; // no attempt starts with less than this left of the turn's one deadline
 // A worker turn on a provider harness is rerun in the same sandbox and session after a transient provider error (#51).
 // One deadline covers the whole caller-visible turn: each attempt, retries included, gets only the time left of it.
 async function turn(a, message, ctx, t, until) {
+  const asked = message;
   const max = a.profile && harnessOf(a) !== 'claude' ? (ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES !== undefined && Number(ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES) >= 0 ? Number(ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES) : 3) : 0;
   const deadline = Math.min(until ?? Date.now() + (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000, a.workUntil ?? Infinity);
   const giveUp = (r, c, n) => {
@@ -593,6 +595,28 @@ async function turn(a, message, ctx, t, until) {
   };
   const halted = () => t.cancelled || a.status === 'stopped' || a.stopPending;
   let note = '', moved = false;
+  const accountEnv = a.accountEnv ?? ctx.env, limited = new Set(); // the accounts that ended this turn: none is tried twice, whatever the file says
+  // A follow-up on an account that is still at its limit starts on another one at once.
+  if (a.claudeKeys?.length > 1 && limitedTo(accountEnv, a.claudeKey)) a.claudeKey = await pickClaude(accountEnv, a.claudeKeys, { usage: ctx.claudeUsage }) ?? a.claudeKey;
+  // After a turn that ended on the account's limit: true when it goes on with the same machine, files and conversation on another account.
+  const nextAccount = async (r) => {
+    const limit = a.claudeKey && !a.profile && turnLimit(r);
+    if (!limit) return false;
+    const from = accountLabel(accountEnv, a.claudeKey);
+    markClaudeLimit(accountEnv, a.claudeKey, limit.until);
+    limited.add(a.claudeKey);
+    // Without the session the task would start again from nothing, so the agent waits for a message instead.
+    if (!a.sessionId && !validSession(a, r.sessionId)) return false;
+    const next = await pickClaude(accountEnv, a.claudeKeys.filter((n) => !limited.has(n)), { usage: ctx.claudeUsage });
+    if (!next || halted() || deadline - Date.now() < RETRY_MIN_LEFT_MS) return false;
+    a.claudeKey = next;
+    a.sessionId ||= r.sessionId;
+    note = `Continued on ${accountLabel(accountEnv, next)}, because ${from} ${limit.why}. The machine, files and conversation are the same.`;
+    a.emit?.({ type: 'progress', text: note });
+    message = `The Claude account that ran this conversation ${limit.why}, so another account continues it. The files are as they were left. Check what is already done and do not repeat it, then finish the task. The last message was:\n\n${asked}`;
+    t.progress = PROGRESS[harnessOf(a)]();
+    return true;
+  };
   const say = (r) => (note ? { ...r, text: `${note}\n${r.text}` } : r);
   // The end of a failed attempt: `plain` is the result without a fallback. A definite model error may go on instead (moved).
   const end = async (r, plain = r) => {
@@ -612,7 +636,8 @@ async function turn(a, message, ctx, t, until) {
     const r = await turnOnce(a, message, ctx, t, deadline);
     t.deadline = lossSuspected(r) ? deadline : undefined; // a replacement machine gets only the time left of it
     if (!r.error || r.pushOnly) { if (max) answered.add(a.profile.name); return say(r); } // any finished run counts as answered; a push failure after one must not rerun the task
-    if (r.cancelled || r.gone) return say(r);
+    if (r.cancelled || r.gone || r.stuck) return say(r);
+    if (await nextAccount(r)) { n = -1; continue; }
     const c = max ? classifyProviderError(r.classText ?? r.text) : null;
     if (!c) { const done = await end(r); if (moved) { n = -1; continue; } return done; }
     const ok = c.retryable && (c.kind !== 'model_not_found' || answered.has(a.profile.name));
@@ -651,7 +676,10 @@ async function turnOnce(a, message, ctx, t, deadline) {
   // A nested coordinator runs the launcher with its coordinator marks on the environment, exactly as a
   // top-level one does through tmux: COORDINATOR=1 enables the built-in Agent tool and the deadline hook
   // in bin/cloudy-cloud; DELETE_AT gives the hook and the prompt the machine's real deadline.
-  const cmd = [worker && merge, `${a.profile ? `${claudeEnv(a.profile)} ` : ''}CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLOUDY_CLOUD_TURN_DEADLINE=${turnEnd} BASH_DEFAULT_TIMEOUT_MS=${bashMs} BASH_MAX_TIMEOUT_MS=${bashMs} ${coord ? `${a.deleteAt ? `CLOUDY_CLOUD_DELETE_AT=${new Date(a.deleteAt).toISOString()} ` : ''}CLOUDY_CLOUD_COORDINATOR=1 CLOUDY_CLOUD_EXTRA_PROMPT='${hint}' ${a.home}/cloudy-cloud/bin/cloudy-cloud` : 'claude'} -p`, a.sessionId && `--resume ${a.sessionId}`, '--dangerously-skip-permissions --output-format stream-json --verbose',
+  // Claude Code hides CLAUDE_CODE_OAUTH_TOKEN from the commands it runs, but not the other accounts' names, so they are emptied after use.
+  const others = worker ? (a.claudeKeys ?? []).filter((n) => n !== CLAUDE_TOKENS[0]) : [];
+  const account = `${others.includes(a.claudeKey) ? `CLAUDE_CODE_OAUTH_TOKEN="$${a.claudeKey}" ` : ''}${others.map((n) => `${n}= `).join('')}`;
+  const cmd = [worker && merge, `${account}${a.profile ? `${claudeEnv(a.profile)} ` : ''}CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLOUDY_CLOUD_TURN_DEADLINE=${turnEnd} BASH_DEFAULT_TIMEOUT_MS=${bashMs} BASH_MAX_TIMEOUT_MS=${bashMs} ${coord ? `${a.deleteAt ? `CLOUDY_CLOUD_DELETE_AT=${new Date(a.deleteAt).toISOString()} ` : ''}CLOUDY_CLOUD_COORDINATOR=1 CLOUDY_CLOUD_EXTRA_PROMPT='${hint}' ${a.home}/cloudy-cloud/bin/cloudy-cloud` : 'claude'} -p`, a.sessionId && `--resume ${a.sessionId}`, '--dangerously-skip-permissions --output-format stream-json --verbose',
     worker ? '--mcp-config $D/mcp.json --strict-mcp-config' : hasMcp(a) && harnessOf(a) === 'claude' && `--mcp-config ${a.home}/.config/cloudy-cloud/mcp.json --strict-mcp-config`,
     !coord && `--append-system-prompt '${hint}'`, !a.profile && a.model && `--model ${a.model}`, a.agent && `--agent ${a.agent}`,
     `< ${a.home}/prompt.txt`].filter(Boolean).join(' ');
@@ -663,7 +691,13 @@ async function turnOnce(a, message, ctx, t, deadline) {
   await writeMeta(a, ctx);
   const local = createLocalStream(join(streamsDir(ctx.env), a.id, `t${t.n}.jsonl`), { scrub });
   const harnessStarted = performance.now();
-  let sawStream = false;
+  let sawStream = false, stuckTimer;
+  const sign = () => {
+    clearTimeout(stuckTimer);
+    if (!coord) stuckTimer = setTimeout(() => { t.stuck = true; t.abort.abort(); }, ctx.stuckMs ?? STUCK_MS);
+    stuckTimer?.unref?.();
+  };
+  sign();
   try {
     const ompCmd = harnessOf(a) === 'omp' && ompCommand(a.profile, { home: a.home, sessionId: a.sessionId, hint });
     const codexCmd = harnessOf(a) === 'codex' && codexCommand(a.profile, { home: a.home, sessionId: a.sessionId, hint });
@@ -672,6 +706,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     stdout = (await a.sandbox.commands.run(teed(ompCmd || codexCmd || ocCmd || (harnessOf(a) === 'pi' ? piCmd : cmd), t.n), {
       cwd: remoteWorkspace(a), timeoutMs: turnMs, signal: t.abort.signal, onStdout: (chunk) => {
         sawStream = true;
+        sign();
         if (!a.startupTimings?.harness_startup) endStartupTiming(a, 'harness_startup', 'complete', performance.now() - harnessStarted);
         const beforeTools = t.progress.tools;
         local.write(chunk); t.progress.feed(chunk);
@@ -681,7 +716,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     })).stdout;
   } catch (e) {
     failure = e;
-  }
+  } finally { clearTimeout(stuckTimer); }
   if (!sawStream && !a.startupTimings?.harness_startup) endStartupTiming(a, 'harness_startup', 'unavailable', null);
   t.progress.end();
   local.end();
@@ -691,6 +726,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
   const { where, failed, gone, unreachable, sha: checkpointSha, error: pushError, preserve_worker, workspace_dirty, push_status } = await safetyPush(a, ctx);
 
   if (t.cancelled) return { cancelled: true, gone, ...(checkpointSha && { checkpointSha }), text: `Turn cancelled. The agent is still open.\n${where}\n${totals(a, t)}` };
+  if (failure && t.stuck) return { error: true, stuck: true, gone, ...(unreachable && { unreachable }), ...(checkpointSha && { checkpointSha }), preserve_worker: !!preserve_worker, workspace_dirty, push_status, text: `Last step: ${scrub(t.progress.step || 'none')}\n${where}\n${totals(a, t)}` };
   if (failure) {
     // A remote command lookup can return 404 while the machine is still reachable. Only the
     // independent safety push can confirm that the sandbox itself is gone.
@@ -768,7 +804,7 @@ const machineLabels = (a, ctx) => Object.fromEntries(Object.entries({ role: a.ro
 // (the profile's baseUrl, else the Claude credential's host from SECRET_HOSTS), each shared MCP server's https host,
 // then the user's CLOUDY_CLOUD_EGRESS_ALLOW list. URL.hostname drops any port and lowercases; the user list is already lowercase.
 const egressHosts = (profile, mcp, env, user) => {
-  const keyName = profile ? profile.keyName : ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((n) => env[n] || proxySecrets(env).has(n));
+  const keyName = profile ? profile.keyName : [...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY'].find((n) => env[n] || proxySecrets(env).has(n));
   const model = profile?.baseUrl ? new URL(profile.baseUrl).hostname : SECRET_HOSTS[keyName];
   const servers = Object.values(mcp?.servers ?? {}).flatMap((e) => {
     if (typeof e.url !== 'string') return [];
@@ -791,12 +827,13 @@ async function checkTools(a) {
 // Resolve credentials separately for each provider. A key value is never copied to a provider that promises
 // proxy secrets; local-secret providers receive only the secret name and substitute the local value themselves.
 // `inject` is for a provider that sends the value to its own network proxy (secretRules): which host and header get each secret.
+const claudeNames = (candidate, env) => (candidate.caps.hasProxySecrets && !candidate.caps.localSecrets ? claudeTokens(env).filter((n) => proxySecrets(env).has(n)) : claudeTokens(env).filter((n) => env[n]));
 function credentialsFor(candidate, a, env) {
   const envs = {}, keySecrets = [], named = proxySecrets(env);
   const proxied = candidate.caps.hasProxySecrets ? named : new Set();
   const keyName = a.profile ? a.profile.keyName
-    : ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((n) => env[n] || (!candidate.caps.localSecrets && proxied.has(n)))
-      ?? ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((n) => named.has(n));
+    : [a.claudeFirst, ...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY'].find((n) => n && (env[n] || (!candidate.caps.localSecrets && proxied.has(n))))
+      ?? [...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY'].find((n) => named.has(n));
   const refusal = (message) => Object.assign(new Error(message), { credentialRefusal: true });
   // The first provider fixed the credential mode; a setting changed while the job waited must not weaken it.
   if (a.keysOffMachine && !candidate.caps.hasProxySecrets) throw refusal(`${candidate.name} would now put keys on the machine, but this job started with keys kept off it. Next step: undo the settings change in ~/.config/cloudy-cloud/env, then call cloud_agent again.`);
@@ -807,11 +844,21 @@ function credentialsFor(candidate, a, env) {
   else if (keyName && !env[keyName]) throw refusal(`${keyName} is only named in CLOUDY_CLOUD_PROXY_SECRETS, and provider ${candidate.name} cannot attach proxy secrets. Put ${keyName}=... in ~/.config/cloudy-cloud/env, or use the Instabox provider and store it as a secret.`);
   else if (keyName && candidate.caps.hasProxySecrets) throw refused(keyName);
   else if (keyName) envs[keyName] = env[keyName];
+  // The other Claude accounts go along, so a turn that reaches a limit can continue on the next one. A provider that sets the
+  // header itself has one key per host, so there the agent keeps the account it started on.
+  const claudeKeys = !a.profile && CLAUDE_TOKENS.includes(keyName) ? [keyName] : [];
+  if (claudeKeys.length && a.role === 'worker' && !(candidate.secretRules && candidate.caps.hasProxySecrets)) {
+    for (const n of claudeNames(candidate, env)) {
+      if (n === keyName) continue;
+      claudeKeys.push(n);
+      if (candidate.caps.hasProxySecrets) keySecrets.push(n); else envs[n] = env[n];
+    }
+  }
   const coord = a.role === 'coordinator' ? coordinatorKeys(env, candidate, { single: true }) : { secrets: [] };
   if (coord.legacy?.length) throw refused(coord.legacy[0]);
   const inject = candidate.secretRules && (a.keysOffMachine || candidate.caps.localSecrets)
     ? { rules: candidate.secretRules({ secrets: [...keySecrets, ...(hasMcp(a) ? a.mcp.secrets : [])], profile: a.profile, mcp: hasMcp(a) ? a.mcp : undefined }) } : undefined;
-  return { envs, keySecrets, coord, inject };
+  return { envs, keySecrets, coord, inject, claudeKeys };
 }
 
 // For cloud_agent_explain: why this provider's credentials would be refused, or undefined. Names keys, never values.
@@ -835,14 +882,7 @@ async function setup(a, ctx) {
   try {
     beginStartupTiming(a, 'repo_preparation');
     // Snapshot tracked files (including uncommitted edits) without touching the worktree or index.
-    // Many agents starting together can collide on index.lock here; wait and retry.
-    let snap;
-    for (let i = 1; !a.base; i++) {
-      try { snap = await git(a.root, ...IDENT, 'stash', 'create'); break; } catch (e) {
-        if (i >= 8 || !/index\.lock|could not write index/i.test(`${e?.stderr ?? ''} ${e?.message ?? ''}`)) throw e;
-        await new Promise((r) => setTimeout(r, 100 * i));
-      }
-    }
+    const snap = a.base ? undefined : await stashCreate(git, a.root);
     const head = a.base?.sha ?? await git(a.root, 'rev-parse', 'HEAD');
     const uploadLimit = (p) => p.caps.uploadMaxBytes ?? Infinity;
     const usableLimit = (p) => Math.max(0, uploadLimit(p) - BUNDLE_MARGIN);
@@ -884,7 +924,12 @@ async function setup(a, ctx) {
         if (a.cancelled) throw new Error('cancelled');
         let secrets, deleteAfterSeconds, createdFrom;
         try {
-          const { envs, keySecrets, coord, inject } = credentialsFor(p, a, env);
+          // A nested coordinator gets the first account only (coordinatorKeys), so nothing is picked for it.
+          a.claudeFirst = a.profile || a.role === 'coordinator' ? undefined : await pickClaude(env, claudeNames(p, env), { any: true, usage: ctx.claudeUsage });
+          a.accountEnv = accountsNow(env);
+          const { envs, keySecrets, coord, inject, claudeKeys } = credentialsFor(p, a, env);
+          a.claudeKeys = claudeKeys;
+          a.claudeKey = claudeKeys[0];
           if (ctx.queue.providerRateSlot && !ctx.queue.providerRateSlot(p)) {
             rateBlocked = true;
             const why = `${p.name} has reached its start rate for this minute`;
@@ -1072,8 +1117,8 @@ async function setup(a, ctx) {
     // All agents push the same new base history at once and GitHub sometimes rejects one, so retry.
     for (let n = 1; ; n++) {
       try {
-        // No push here: an agent that changes nothing must not leave an empty branch on GitHub. ls-remote checks the token; the upstream is set by hand so plain `git push` works.
-        await a.sandbox.commands.run(`git ls-remote -q origin HEAD >/dev/null && git config branch.${branch}.remote origin && git config branch.${branch}.merge refs/heads/${branch}`, repo);
+        // No push here: an agent that changes nothing must not leave an empty branch on GitHub. ls-remote checks that the token reads the repo, a dry-run push that it can write; the upstream is set by hand so plain `git push` works.
+        await a.sandbox.commands.run(`git ls-remote -q origin HEAD >/dev/null && git push -q --dry-run origin HEAD:refs/heads/${branch}-access-check && git config branch.${branch}.remote origin && git config branch.${branch}.merge refs/heads/${branch}`, repo);
         break;
       } catch (e) {
         const said = tail(e?.stderr ?? e?.message);
@@ -1569,7 +1614,8 @@ async function work(a, message, first, ctx, t) {
     else await fetchFiles(a, ctx, a.capAt ? a.capAt - 3 * 60_000 : a.deleteAt ? new Date(a.deleteAt).getTime() - 30_000 : Infinity);
   }
   if (a.status === 'stopped' || a.stopPending) return;
-  if (ready && a.sandbox && !r.gone && capDue(a)) { // the job's cap: save what is left, delete the machine, and lead the result with that
+  const capped = capDue(a);
+  if (ready && a.sandbox && !r.gone && (capped || r.stuck)) { // the job's cap, or a worker that is stuck: save what is left, delete the machine, and lead the result with that
     ended = await endWork(a, ctx);
     if (ended.moved) return;
     let undeleted = '';
@@ -1577,8 +1623,8 @@ async function work(a, message, first, ctx, t) {
       await a.sandbox.kill().then(() => { a.machineDeleted = true; a.job?.deleted(); }, (e) => { if (e?.code === 'not_found' || e?.status === 404) a.machineDeleted = true; else undeleted = `\nIts deletion is not confirmed yet (${ctx.scrub(e?.message)}); call cloud_agent_stop with agent_ids ["${a.id}"] to retry it.`; });
       if (a.status === 'stopped' || a.stopPending) return;
     }
-    ended.note = `${ended.note || capWhy(a)}${undeleted}`;
-    r = { ...r, capped: true, preserve_worker: !!ended.kept, workspace_dirty: ended.kept ? r.workspace_dirty : false, push_status: ended.push?.push_status ?? r.push_status, checkpointSha: ended.push?.sha ?? r.checkpointSha,
+    ended.note = `${ended.note || (capped ? capWhy(a) : `${stuckWhy(ctx)}, so it was stopped and its machine deleted. Its work is on origin ${a.branch}.\nNext step: call cloud_agent with base "${a.branch}" to continue from it, and split a command that runs longer than that.`)}${undeleted}`;
+    r = { ...r, ...(capped && { capped: true }), preserve_worker: !!ended.kept, workspace_dirty: ended.kept ? r.workspace_dirty : false, push_status: ended.push?.push_status ?? r.push_status, checkpointSha: ended.push?.sha ?? r.checkpointSha,
       text: `${ended.note}\n\nThe worker's last reply:\n${r.text.replace(/Uncommitted changes left in the sandbox \(ask the agent to commit and push\):/g, 'Uncommitted changes at the end of the turn:')}` };
   }
   if (r.checkpointSha && a.role === 'worker') {
@@ -1690,8 +1736,9 @@ export function getTask(taskId, deps) {
   if (t.status === 'working') v.pollIntervalMs = POLL_MS;
   else t.result.reported = true;
   // Claude needs the agent id for cloud_agent_message and cloud_agent_stop, and the task result is all it sees.
-  const text = `agent_id: ${t.agent.id} (turn ${t.n})\n${priceNote(t) ? `${priceNote(t)}\n` : ''}\n${t.result?.text}`;
-  const structuredContent = ctx.cleanValue(lifecycle(t.agent, { result: t.result?.text, error: !!t.result?.error }));
+  const left = t.status === 'working' ? { idle: [] } : leftOpen(ctx);
+  const text = `agent_id: ${t.agent.id} (turn ${t.n})\n${priceNote(t) ? `${priceNote(t)}\n` : ''}\n${t.result?.text}${left.idle.length ? `\n\n${left.text}` : ''}`;
+  const structuredContent = ctx.cleanValue(lifecycle(t.agent, { result: t.result?.text, error: !!t.result?.error, ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) }));
   if (t.status === 'completed') v.result = { content: [{ type: 'text', text }], structuredContent };
   if (t.status === 'failed') v.error = { code: -32000, message: text, data: structuredContent };
   return v;
@@ -2139,7 +2186,7 @@ export async function waitAgents(args = {}, deps) {
       states.push({ ...c.state, reported: true });
       return `## ${id}${c.description ? ` (${c.description})` : ''}\nstatus: stopped\n${again ? 'result already delivered; call cloud_agent_result to read it again' : c.text}`;
     }
-    if (!a || a.status === 'stopped') { states.push({ status: 'stopped', agent_id: id, message: 'Not open (stopped, idle for 60 minutes, or never existed).' }); return `## ${id}\nstatus: stopped\nNot open (stopped, idle for 60 minutes, or never existed).`; }
+    if (!a || a.status === 'stopped') { states.push({ status: 'stopped', agent_id: id, message: 'Not open (stopped, idle for 10 minutes, or never existed).' }); return `## ${id}\nstatus: stopped\nNot open (stopped, idle for 10 minutes, or never existed).`; }
     const head = `## ${id}${a.description ? ` (${a.description})` : ''}\nstatus: ${a.status}`;
     if (active(a) || !a.result) { states.push(lifecycle(a)); return a.status === 'queued' ? `${head}\n${queuedText(a, ctx.queue)}` : head; }
     if (a.result.reported) { states.push(lifecycle(a, { reported: true })); return `${head}\nresult already delivered; call cloud_agent_result to read it again`; }
@@ -2147,7 +2194,17 @@ export async function waitAgents(args = {}, deps) {
     states.push(lifecycle(a, { reported: true }));
     return `${head}\n${a.result.error ? 'ERROR: ' : ''}${a.result.text}${priceOf(a) ? `\n${priceOf(a)}` : ''}`;
   });
-  return ctx.ok(parts.join('\n\n'), { agents: states });
+  const left = leftOpen(ctx);
+  return ctx.ok([...parts, ...(left.idle.length ? [left.text] : [])].join('\n\n'), { agents: states, ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) });
+}
+
+// Agents of this session that finished but still have a machine cost money, so every result and every stop names the ones left.
+function leftOpen(ctx) {
+  const list = [...ctx.open.values()];
+  const kept = list.filter((a) => a.status === 'idle' || a.status === 'stop-pending' || (a.status === 'failed' && a.sandbox && !a.machineDeleted));
+  const running = list.filter(active);
+  const names = kept.map((a) => (a.status === 'idle' ? a.id : `${a.id} (${a.status === 'failed' ? 'failed, machine kept' : 'stop not confirmed'})`)).join(', ');
+  return { idle: kept.map((a) => a.id), running: running.map((a) => a.id), text: kept.length ? `Idle and still costing money: ${names}.\nNext step: call cloud_agent_stop with the ones you have no more work for.` : '' };
 }
 
 // cloud_agent_list {all: true}: every machine labelled purpose=cloudy-cloud, grouped by parent label.
@@ -2195,7 +2252,8 @@ export async function resultAgent(args = {}, deps) {
   if (saved) return ctx.ok(jobText(saved), { status: shownOutcome(saved), agent_id: id, branch: saved.branch, ...(saved.provider && { provider: saved.provider }) });
   if (!a || a.status === 'stopped') return ctx.fail(guide('agent_gone', { id, branch: a?.branch ?? ctx.stoppedBranches?.get(id) }));
   if (!a.result) return ctx.ok(`${guide('agent_result_pending', { id, status: a.status })}\nno result yet, status ${a.status}`, lifecycle(a, { message: 'no result yet' }));
-  return ctx.ok(`${active(a) ? `(status ${a.status}: a newer turn is running; this is the previous result)\n` : ''}${a.result.error ? 'ERROR: ' : ''}${a.result.text}${priceOf(a) ? `\n${priceOf(a)}` : ''}`, lifecycle(a, { result: a.result.text, error: !!a.result.error }));
+  const left = leftOpen(ctx);
+  return ctx.ok(`${active(a) ? `(status ${a.status}: a newer turn is running; this is the previous result)\n` : ''}${a.result.error ? 'ERROR: ' : ''}${a.result.text}${priceOf(a) ? `\n${priceOf(a)}` : ''}${left.idle.length ? `\n\n${left.text}` : ''}`, lifecycle(a, { result: a.result.text, error: !!a.result.error, ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) }));
 }
 
 // cloud_agent_list: read-only.
@@ -2364,7 +2422,8 @@ export async function stopAgents(args = {}, deps) {
       return { state: lifecycle(a, { status: 'stop-pending', error: true, message, action }), text: `${id}: stop pending (${message})\nNext step: ${action}` };
     }
   }));
-  return ctx.ok(outcomes.map((outcome) => outcome.text).join('\n') || 'No agent ids given.', { agents: outcomes.map((outcome) => outcome.state) });
+  const left = leftOpen(ctx), done = [left.text, left.running.length && `Still running: ${left.running.join(', ')}.`].filter(Boolean).join('\n') || 'No agents of this session are left open.';
+  return ctx.ok([outcomes.map((outcome) => outcome.text).join('\n') || 'No agent ids given.', ...(done ? [done] : [])].join('\n'), { agents: outcomes.map((outcome) => outcome.state), open_agents: [...left.running, ...left.idle], ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) });
 }
 
 // Server shutdown: kill every open sandbox.

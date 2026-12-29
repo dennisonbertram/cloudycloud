@@ -50,7 +50,7 @@ Select a box to see:
 - **Autofix**: for an agent started with `autofix`, the state (for example running, with the round and the most rounds) and a link to the pull request, taken from the progress and result lines. It is shown only when the agent's text has them.
 - **MCP**: the names of the MCP servers the subagent has, when it has any.
 - **Branch**: the `cloudy-cloud/<id>` branch, with the result of the last push (the commit hash, or "push failed"), and copy buttons.
-- **Deletes**: when the machine is expected to be deleted, for an agent that is still active or idle. For an idle agent this is 60 minutes after it went idle. For an active agent the dashboard shows the deadline recorded when the machine started; 6 hours after the start is only the fallback when the log has none. The server deletes a worker machine at its own deadline, 6 hours after it starts by default (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24). On microsandbox the deadline only stops the microVM; a later cleanup removes it.
+- **Deletes**: when the machine is expected to be deleted, for an agent that is still active or idle. For an idle agent this is 10 minutes after it went idle. For an active agent the dashboard shows the deadline recorded when the machine started; 6 hours after the start is only the fallback when the log has none. The server deletes a worker machine at its own deadline, 6 hours after it starts by default (`CLOUDY_CLOUD_WORKER_HOURS`, at most 24). On microsandbox the deadline only stops the microVM; a later cleanup removes it.
 - **Open app**: for a running or idle agent, the command `cloudycloud open <id> <port>` with a copy button. See below.
 - **Activity**: a timeline of the task you sent, follow-up messages, and the agent's replies, with what the agent did between them. Each step has a time. The agent's text is a block. Each tool call shows its name and its input as sent, cut at 4 KB, with a *Show all* button. Each tool result is one line, in green or red, that you can expand. Retries and errors are highlighted. A *Thinking* step shows only its length unless the dashboard runs with `CLOUDY_CLOUD_STREAM_THINKING=1` — the stored copy keeps the (redacted) raw stream lines either way, so the flag decides what the page shows, not what is saved. Each turn ends with a footer of tokens, cost and duration. When an agent has more than one turn, a *Turn* selector picks which one to read.
 - **Source badge**: next to the timeline, it says where those steps came from and how old they are: *live from machine* with the seconds since the last read, *from local log* (a copy kept on this computer), *cached copy* (the machine is deleted), or *unavailable* with the reason.
@@ -121,7 +121,7 @@ cloudycloud open AGENT_ID 3000 --unshare
 nohup npm run dev > /tmp/dev.log 2>&1 &
 ```
 
-2. **The tunnel and link stop when the machine is deleted.** A worker machine is deleted after 60 idle minutes, when the session ends, or at its deadline (6 hours by default). A coordinator lives longer (24 hours by default).
+2. **The tunnel and link stop when the machine is deleted.** A worker machine is deleted after 10 idle minutes, when the session ends, or at its deadline (6 hours by default). A coordinator lives longer (24 hours by default).
 
 The command uses the Instabox CLI (`npx --yes instabox@latest`), so you must be signed in to Instabox. If it says you are not, run `cloudycloud setup`. If the agent's machine is not running, the command says so and you need to start a new agent.
 

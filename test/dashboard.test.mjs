@@ -99,11 +99,11 @@ test('events fold into agents; a dead session turns running into stopped', () =>
   assert.deepEqual(a1.messages.map((m) => m.kind), ['out', 'progress', 'reply']);
   assert.equal(a1.push.sha, 'abc1234');
   assert.equal(typeof a1.push.t, 'number');
-  assert.equal(a1.deadline, a1.idleSince + 3_600_000);
+  assert.equal(a1.deadline, a1.idleSince + 600_000);
   assert.equal(a2.status, 'running');
   const dead = foldAgents(events, { alive: () => false });
   assert.equal(dead.find((a) => a.id === 'a2').status, 'stopped'); // running but its session is gone
-  assert.equal(dead.find((a) => a.id === 'a1').status, 'idle'); // idle agents are not touched by the check
+  assert.equal(dead.find((a) => a.id === 'a1').status, 'stopped'); // its machine was deleted with the session, so it does not count as idle
   assert.deepEqual(readEvents(join(dir, 'missing.jsonl')), []);
 });
 

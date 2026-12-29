@@ -184,7 +184,7 @@ git push origin fleet/&lt;topic&gt;</code></pre></li>
 <tbody>
 <tr><td>Cloud coordinator delete deadline</td><td>24 hours by default and at most; set shorter with <code>--max-hours N</code>. It cannot be extended. A job that must run longer needs a new coordinator from a pushed branch.</td></tr>
 <tr><td>Worker and nested coordinator delete deadline</td><td><code>CLOUDY_CLOUD_WORKER_HOURS</code>, default 6, at most 24</td></tr>
-<tr><td>Idle agent</td><td>Stopped after 60 minutes with nothing to do</td></tr>
+<tr><td>Idle agent</td><td>Stopped after 10 minutes with nothing to do</td></tr>
 <tr><td>One task</td><td>Stopped after 29 minutes</td></tr>
 <tr><td>Nesting depth</td><td><code>CLOUDY_CLOUD_MAX_DEPTH</code>, default 3</td></tr>
 <tr><td>Agents per session</td><td>Asks before going past 200. <code>CLOUDY_CLOUD_MAX_AGENTS_PER_SESSION</code> sets a fixed limit</td></tr>

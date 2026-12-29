@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PROVIDER_KEY, DEFAULT_PROVIDER_KEY, proxySecrets, savedEnv, envLine } from './config.mjs';
-import { guide } from './errors.mjs';
+import { guide, CLAUDE_TOKENS } from './errors.mjs';
 import { codexAuth } from './harness-codex.mjs';
 
 const PARTICLE = 'https://api.particle.ai/v1';
@@ -69,10 +69,10 @@ const OPT_IN_KEYS = ['OPENAI_API_KEY'];
 export function coordinatorKeys(env, provider, { single = false } = {}) {
   const own = provider.coordinatorEnv?.(env);
   const proxied = provider.caps.hasProxySecrets ? proxySecrets(env) : new Set();
-  const claude = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].filter((k) => env[k] || proxied.has(k));
+  const claude = [...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY'].filter((k) => env[k] || proxied.has(k));
   let saved;
   const chosen = (k) => !OPT_IN_KEYS.includes(k) || proxied.has(k) || (saved ??= savedEnv(env))[k];
-  const keys = [...new Set([...(own ? [] : [provider.keyName, DEFAULT_PROVIDER_KEY]), ...(single ? claude.slice(0, 1) : ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']), ...profileKeyNames(env).filter((k) => (!single || k !== 'ANTHROPIC_API_KEY') && chosen(k))])];
+  const keys = [...new Set([...(own ? [] : [provider.keyName, DEFAULT_PROVIDER_KEY]), ...(single ? claude.slice(0, 1) : [...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY']), ...profileKeyNames(env).filter((k) => (!single || k !== 'ANTHROPIC_API_KEY') && chosen(k))])];
   const secrets = [], legacy = [], skipped = [];
   // The provider's fixed lines are interpolated from env too, so they are validated like every other line.
   const lines = (own?.fixed ?? []).map((l) => { const i = l.indexOf('='); if (i < 0) throw new Error('coordinatorEnv fixed entries must be KEY=value lines'); return envLine(l.slice(0, i), l.slice(i + 1)); });

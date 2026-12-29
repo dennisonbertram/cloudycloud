@@ -1,10 +1,22 @@
 # Changelog
 
-> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.14.0.
+> Release history for Cloudy Cloud (cloudycloud on npm), from 0.1.0 through 0.15.0.
 
 Source: https://cloudycloud.tech/docs/changelog.html
 
 Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/cloudycloud). Upgrade anytime with `npm install -g cloudycloud@latest`.
+
+## 0.15.0 — 2026-12-29
+
+- **Agents start the real work straight away.** `cloud_agent_capabilities` opens with whether Cloudy Cloud is ready and what has already worked in your repository. The bundled skills no longer have agents ask you about the GitHub token or the cost of default machines. Write access to GitHub is tested while a machine starts, before any model runs.
+- **Agents keep working past a Claude usage limit.** Save several Claude accounts with `cloudycloud accounts add`. When an agent reaches the session or weekly limit of its account, the same conversation goes on with the next account, on the same machine and with the same files. New agents start on the account with the most room, by the reading of Claw Router if it is installed.
+- **Claude Code asks before it leaves a machine running.** A session that is about to finish while its own cloud agents sit idle is held once and told which ones to stop or explain. Run `cloudycloud on` again to add this to plain `claude` sessions.
+- **Idle agents stop after 10 minutes** instead of 60. Their work is saved and pushed first, and the machine is kept if that fails. An agent that shows no new step for 30 minutes is stopped the same way.
+- **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The start check does the same for work that shows no progress. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
+- **`cloudycloud exec` and `cloud_exec` work with large repositories.** When the git history is too big to send, only the latest files are sent, and the result says so. Uploads over a provider's file limit are sent in parts.
+- `cloud_exec` takes a normal shell line as `command`. Installed packages such as `node_modules` no longer keep its machine running.
+- The files that carry a command and your code to an exec machine are removed before the command starts.
+- `--files-out` refuses a path that runs through a file before a machine starts.
 
 ## 0.14.0 — 2026-12-27
 

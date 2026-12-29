@@ -228,3 +228,19 @@ test('a tag fetched from origin does not block the stop after a run; a tag that 
     if (!stopped) assert.match(JSON.stringify(r.structuredContent), /local ref refs\/tags\/local-only/);
   }
 });
+
+test('a worker that reports nothing for too long is stopped, with its work saved first', async () => {
+  const g = {}, isTurn = (cmd) => cmd.includes('claude -p');
+  g.hook = (cmd, opts, run) => (isTurn(cmd) ? (async () => {
+    await run('echo half > a.txt', { cwd: opts.cwd, timeoutMs: 5000 });
+    await new Promise((_, no) => opts.signal.addEventListener('abort', () => no(new Error('aborted'))));
+  })() : undefined);
+  const x = await fixture(g, { stuckMs: 200 });
+  const id = await x.start({ prompt: 'work' });
+  const said = await x.wait(id);
+  const [branch] = await rescueOf(x);
+  assert.match(said, /made no new step for 0 minutes, so it was stopped and its machine deleted/);
+  assert.equal(await x.origin(`git show ${branch}:a.txt`), 'half');
+  assert.ok(await x.gone(id));
+  assert.equal(x.provider.machines.size, 0);
+});

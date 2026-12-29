@@ -2232,3 +2232,27 @@ test('setup --check-only on a service that providers add connects: names what is
   assert.match(r.stdout, /BLAXEL_API_KEY is not set/); assert.match(r.stdout, /cloudycloud providers add blaxel/); assert.match(r.stdout, /GH_TOKEN is not saved/);
   assert.match(r.stdout, /The Claude token works/); assert.doesNotMatch(r.stdout, /Instabox|sk-ant/);
 });
+
+test('accounts add takes the next free place, never a secret of someone else, and forgets only the limit of that account', () => {
+  const add = (saved, stubs = '') => {
+    const dir = tmp(), cfg = join(dir, 'env'), limits = join(dir, 'claude-limits.json');
+    writeFileSync(cfg, `CLOUDY_CLOUD_TOKEN_ACCOUNT=one@example.com\n${saved}`);
+    writeFileSync(limits, JSON.stringify({ 'one@example.com': 9e15, 'new@example.com': 9e15 }));
+    const r = fn(`have_tty() { return 0; }; yn_yes() { return 0; }; capture_token() { echo '${TOKEN}'; }; claude_check() { echo ok; }; claude_account() { echo new@example.com; }; ibx_npx() { return 1; }; store_secret() { echo "SECRET $1"; }; ${stubs} add_account`, [], { CLOUDY_CLOUD_CONFIG: cfg, PATH: `${stubDir(['claude'])}:${process.env.PATH}` });
+    return { ...r, saved: readFileSync(cfg, 'utf8'), limits: JSON.parse(readFileSync(limits, 'utf8')) };
+  };
+  const shared = add('CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n', `secrets_list() { echo '[{"name":"CLAUDE_CODE_OAUTH_TOKEN"},{"name":"CLAUDE_CODE_OAUTH_TOKEN_2"}]'; };`);
+  assert.equal(shared.status, 0, shared.stderr);
+  assert.match(shared.stdout, /SECRET CLAUDE_CODE_OAUTH_TOKEN_3\n/);
+  assert.match(shared.saved, /^CLOUDY_CLOUD_TOKEN_ACCOUNT_3=new@example\.com$/m);
+  assert.deepEqual(Object.keys(shared.limits), ['one@example.com']);
+  assert.ok(!`${shared.stdout}${shared.stderr}`.includes(TOKEN));
+
+  const unread = add('CLOUDY_CLOUD_PROXY_SECRETS=CLAUDE_CODE_OAUTH_TOKEN\n', 'secrets_list() { :; };');
+  assert.equal(unread.status, 1);
+  assert.match(unread.stderr, /nothing was changed/);
+
+  const local = add('CLAUDE_CODE_OAUTH_TOKEN=x\nCLOUDY_CLOUD_PROVIDERS=boat,instabox\n');
+  assert.equal(local.status, 0, local.stderr);
+  assert.match(local.saved, new RegExp(`^CLAUDE_CODE_OAUTH_TOKEN_2=${TOKEN}$`, 'm'));
+});
