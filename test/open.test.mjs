@@ -84,3 +84,15 @@ test('errors spawn nothing and return 1', async () => {
   assert.equal(await run(['x', '3000'], b.d), 1);
   assert.match(b.err.join(''), /Set FAKE_API_KEY/);
 });
+
+test('wrong arguments exit 2 with the usage text; other errors exit 1; nothing is forwarded', async () => {
+  for (const args of [[], ['7c1e90ab'], ['7c1e90ab', '3000', '--public']]) {
+    const a = deps();
+    assert.equal(await run(args, a.d), 2, args.join(' '));
+    assert.match(a.err.join(''), /Usage: cloudycloud open/);
+    assert.deepEqual(a.provider.log.ports, []);
+  }
+  const b = deps();
+  assert.equal(await run(['7c1e90ab', '0'], b.d), 1);
+  assert.doesNotMatch(b.err.join(''), /Usage: /);
+});
