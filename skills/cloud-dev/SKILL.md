@@ -38,7 +38,7 @@ Idle machines cost money.
 
 ## When a Claude account reaches its limit
 
-With several accounts saved, an agent goes on with the next one by itself, on the same machine and in the same conversation; the result names both accounts. Do nothing. If the result says the account is out of usage and no other one took over, tell the user to run `cloudycloud accounts add` in a terminal and sign in with another Claude account. `cloudycloud accounts ls` shows each account and when its limit ends.
+With several accounts saved, an agent goes on with the next one by itself, on the same machine and in the same conversation; the result names both accounts. Do nothing. If the result says the account is out of usage and no other one took over, tell the user to run `cloudycloud accounts add` (or `cloudycloud accounts import` if they use Claw Router) in a terminal and sign in with another Claude account. `cloudycloud accounts ls` shows each account and when its limit ends.
 
 ## Choose a mode
 

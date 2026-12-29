@@ -432,12 +432,13 @@ Runs on the coordinator machine, started by the coordinator itself when its work
 
 ```
 cloudycloud accounts add
+cloudycloud accounts import
 cloudycloud accounts ls [--json]
 cloudycloud accounts rm LABEL
 cloudycloud accounts sync [--watch]
 ```
 
-`add` signs in with one more Claude account for cloud agents, in a browser. An agent that reaches the limit of its account goes on with the next one; see [Claude credentials](https://cloudycloud.tech/docs/models.html#claude-credentials). Any number of agents can share such an account. `ls` lists these accounts first, with the time a limit ends. The rest of this section is about the accounts that coordinators sign in with.
+`add` signs in with one more Claude account for cloud agents, in a browser. `import` does the same for each Claude subscription that is turned on in Claw Router and not saved yet. An agent that reaches the limit of its account goes on with the next one; see [Claude credentials](https://cloudycloud.tech/docs/models.html#claude-credentials). Any number of agents can share such an account. `ls` lists these accounts first, with the time a limit ends. The rest of this section is about the accounts that coordinators sign in with.
 
 Manages the saved Claude accounts that coordinators sign in with. A finished `coordinator login` sign-in is saved automatically under `~/.config/cloudy-cloud/accounts/` (mode 700; each `<label>.json` is the machine's credential file at mode 600; `index.json` tracks labels, emails, leases and usage limits — never a token). One account serves one coordinator at a time: `coordinator start` leases it to the new machine and delivers its credential before the session starts.
 

@@ -2256,3 +2256,32 @@ test('accounts add takes the next free place, never a secret of someone else, an
   assert.equal(local.status, 0, local.stderr);
   assert.match(local.saved, new RegExp(`^CLAUDE_CODE_OAUTH_TOKEN_2=${TOKEN}$`, 'm'));
 });
+
+test('accounts import asks for one sign-in for each Claw Router account that is not saved', () => {
+  const run = (answers, accounts, stubs = '') => {
+    const cfg = join(tmp(), 'env');
+    writeFileSync(cfg, 'CLAUDE_CODE_OAUTH_TOKEN=x\nCLOUDY_CLOUD_TOKEN_ACCOUNT=One@example.com\nCLOUDY_CLOUD_PROVIDER=boat\nCLOUDY_CLOUD_TOKEN_ACCOUNT_4="o\'three@example.com"\n');
+    const cr = `#!/bin/sh\ncat <<'J'\n${JSON.stringify({ accounts })}\nJ\n`;
+    const r = fn(`have_tty() { return 0; }; yn_yes() { return 0; }; yn_strict() { ${answers}; }; capture_token() { echo '${TOKEN}'; }; claude_check() { echo ok; }; claude_account() { :; }; ${stubs} import_accounts`, [], { CLOUDY_CLOUD_CONFIG: cfg, PATH: `${stubDir(['claude', 'cr'], { cr })}:${process.env.PATH}` });
+    return { ...r, saved: readFileSync(cfg, 'utf8') };
+  };
+  const a = (email, more = {}) => ({ provider: 'claude', kind: 'subscription', enabled: true, email, ...more });
+  const list = [a('one@example.com'), a('two@example.com'), a("o'three@example.com"), a('off@example.com', { enabled: false }), a('codex@example.com', { provider: 'codex' }), a('Two@example.com'), a('[ab]@example.com'), a('$(touch /tmp/x)@example.com')];
+  const all = run('return 0', list);
+  assert.equal(all.status, 0, all.stderr);
+  // Slot 4 names o'three@example.com but has no token, so that account still counts as missing.
+  assert.match(all.saved, /^CLOUDY_CLOUD_TOKEN_ACCOUNT_2=two@example\.com$/m);
+  assert.match(all.saved, /^CLOUDY_CLOUD_TOKEN_ACCOUNT_3=.*o.*three@example\.com/m);
+  assert.equal(all.saved.match(/^CLAUDE_CODE_OAUTH_TOKEN(_\d)?=/gm).length, 3);
+  assert.match(all.stdout, /Already saved: one@example\.com/);
+  assert.ok(!`${all.stdout}${all.stderr}`.includes(TOKEN));
+  const none = run('return 1', list);
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /2 of 2 accounts were not saved/);
+  assert.equal(none.saved.match(/^CLAUDE_CODE_OAUTH_TOKEN(_\d)?=/gm).length, 1);
+  const other = run('return 0', [a('two@example.com')], 'claude_account() { echo other@example.com; };');
+  assert.equal(other.status, 1);
+  assert.match(`${other.stdout}${other.stderr}`, /That sign-in was for other@example\.com, so nothing was saved and two@example\.com is still missing/);
+  assert.doesNotMatch(other.saved, /other@example/);
+  assert.match(run('return 0', [a('one@example.com')]).stdout, /Every Claude subscription that is turned on in Claw Router is saved/);
+});

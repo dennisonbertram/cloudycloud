@@ -185,6 +185,7 @@ fi
 if [ "${1:-}" = accounts ]; then
   shift
   if [ "${1:-}" = add ]; then exec bash "$root/install.sh" --add-account; fi
+  if [ "${1:-}" = import ]; then exec bash "$root/install.sh" --import-accounts; fi
   exec node "$root/src/coordinator.mjs" accounts "$@"
 fi
 
@@ -258,7 +259,7 @@ Settings
 Coordinators (always-on agents that start other agents)
   cloud                   Start one for this repo and attach to it
   coordinator             Manage them: start, ls, status, attach, stop
-  accounts add|ls|rm|sync Claude accounts for agents and coordinators
+  accounts                Claude accounts for agents: add, import, ls, rm, sync
 
 For other programs
   mcp-server              The tools as an MCP server on stdio

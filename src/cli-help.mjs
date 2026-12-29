@@ -185,8 +185,9 @@ const cmds = {
     ['--dry-run', 'List only, even together with --yes'],
     ['--json', 'Write one structured result object to stdout'],
   ], note: 'Only branches named cloudy-cloud/<id> are ever listed; every other name is skipped. Run it inside a git repo whose origin you can access.' },
-  accounts: { desc: 'Add Claude accounts for cloud agents, and list, remove and re-sync the ones that coordinators sign in with.', usages: [['accounts', 'add'], ['accounts', 'ls', '[--json]'], ['accounts', 'rm', '<label>'], ['accounts', 'sync', '[--watch]']], rows: [
+  accounts: { desc: 'Add Claude accounts for cloud agents, and list, remove and re-sync the ones that coordinators sign in with.', usages: [['accounts', 'add'], ['accounts', 'import'], ['accounts', 'ls', '[--json]'], ['accounts', 'rm', '<label>'], ['accounts', 'sync', '[--watch]']], rows: [
     ['add', 'Sign in with one more Claude account for cloud agents. An agent that reaches the limit of its account goes on with the next one, on the same machine and in the same conversation'],
+    ['import', 'Do the same for each Claude subscription that is turned on in Claw Router (cr) and not saved yet, one browser sign-in each'],
     ['ls', 'One line per account: label, email, state and last use'],
     ['ls --json', 'The same as a JSON array'],
     ['rm <label>', 'Forget a saved account; refuses while a coordinator holds it'],
@@ -281,7 +282,7 @@ const hosts = {
 // `node cli-help.mjs <command> [subcommand]` (from bin/cloudy-cloud for `help <command>` and `<command> --help`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [name, sub, ...extra] = process.argv.slice(2).filter((a) => a !== '--help' && a !== '-h');
-  const subs = { providers: ['add', 'ls', 'rm', 'test'], mcp: ['add', 'ls', 'rm'], servers: ['types', 'rent', 'extend', 'release', 'resume', 'limit'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['ls', 'rm', 'sync'] };
+  const subs = { providers: ['add', 'ls', 'rm', 'test'], mcp: ['add', 'ls', 'rm'], servers: ['types', 'rent', 'extend', 'release', 'resume', 'limit'], host: ['start', 'add', 'list', 'ls', 'keys', 'rm', 'code', 'status', 'revoke', 'stop', 'serve'], machines: ['ls', 'rm', 'stop'], branches: ['prune'], accounts: ['add', 'import', 'ls', 'rm', 'sync'] };
   // Options after a known command do not change which help is shown (e.g. `machines stop --all --help`).
   const opts = extra.every((a) => a.startsWith('-'));
   const ok = (name === 'coordinator' && (sub === undefined || Object.hasOwn(guides, sub)) && opts)

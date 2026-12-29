@@ -1485,7 +1485,7 @@ async function accountsCmd(c, args) {
   }
   if (sub === 'rm') {
     const label = args[1];
-    if (!accounts.validLabel(label ?? '')) guided(`Usage: cloudycloud accounts rm LABEL`, { short: 'accounts rm needs a saved account label.', details: ['Usage: cloudycloud accounts ls [--json] | add | rm LABEL | sync [--watch]', 'List them with: cloudycloud accounts ls'], next: 'cloudycloud accounts ls' });
+    if (!accounts.validLabel(label ?? '')) guided(`Usage: cloudycloud accounts rm LABEL`, { short: 'accounts rm needs a saved account label.', details: ['Usage: cloudycloud accounts ls [--json] | add | import | rm LABEL | sync [--watch]', 'List them with: cloudycloud accounts ls'], next: 'cloudycloud accounts ls' });
     // The lease check, the file removal and the index update are one locked step — a lease granted
     // mid-remove can never strand a delivered credential whose index row is already gone.
     accounts.withLock(dir, () => {
@@ -1509,7 +1509,7 @@ async function accountsCmd(c, args) {
     for (const line of await syncAccounts(c)) c.out(line);
     return;
   }
-  guided(`Usage: cloudycloud accounts ls [--json] | add | rm LABEL | sync [--watch]`, { short: `${sub ? `"${sub}" is not an` : 'accounts needs a'} command.`, details: ['Usage: cloudycloud accounts ls [--json] | add | rm LABEL | sync [--watch]'], next: 'cloudycloud accounts --help', wrapShort: true });
+  guided(`Usage: cloudycloud accounts ls [--json] | add | import | rm LABEL | sync [--watch]`, { short: `${sub ? `"${sub}" is not an` : 'accounts needs a'} command.`, details: ['Usage: cloudycloud accounts ls [--json] | add | import | rm LABEL | sync [--watch]'], next: 'cloudycloud accounts --help', wrapShort: true });
 }
 
 // Rejects bad arguments before any key is read or the network is touched.
@@ -1556,7 +1556,7 @@ function validateArgs(cmd, args) {
   }
   if (cmd === 'accounts') {
     const [sub, ...rest] = args;
-    const badA = (message, short = message) => guided(`${message}\nUsage: cloudycloud accounts ls [--json] | add | rm LABEL | sync [--watch]`, { short, details: ['Usage: cloudycloud accounts ls [--json] | add | rm LABEL | sync [--watch]'], next: 'cloudycloud accounts --help', wrapShort: true });
+    const badA = (message, short = message) => guided(`${message}\nUsage: cloudycloud accounts ls [--json] | add | import | rm LABEL | sync [--watch]`, { short, details: ['Usage: cloudycloud accounts ls [--json] | add | import | rm LABEL | sync [--watch]'], next: 'cloudycloud accounts --help', wrapShort: true });
     if (sub === 'ls') { if (rest.length > 1 || rest.some((a) => a !== '--json')) badA('Expected accounts ls [--json].'); return; }
     if (sub === 'rm') { if (rest.length !== 1 || rest[0].startsWith('-')) badA('Expected accounts rm LABEL.'); return; }
     if (sub === 'sync') { if (rest.length > 1 || rest.some((a) => a !== '--watch')) badA('Expected accounts sync [--watch].'); return; }
