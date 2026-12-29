@@ -1610,7 +1610,7 @@ import_accounts() {
   if ! have_tty; then add_account; return 1; fi # says that a person has to run it
   command -v cr >/dev/null 2>&1 || { bad "Claw Router (cr) is not installed on this computer" "to add an account without it: cloudycloud accounts add" >&2; return 1; }
   list=$(cr --provider claude status --json 2>/dev/null </dev/null | node -e '
-    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const e=JSON.parse(s).accounts.filter(a=>a.provider==="claude"&&a.kind==="subscription"&&a.enabled!==false&&/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/.test(a.email)).map(a=>a.email.toLowerCase());
+    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const e=JSON.parse(s).accounts.filter(a=>a.provider==="claude"&&a.kind==="subscription"&&a.enabled!==false&&/^[A-Za-z0-9._%+\x27-]+@[A-Za-z0-9.-]+$/.test(a.email)).map(a=>a.email.toLowerCase());
     console.log([...new Set(e)].join("\n"))}catch{process.exit(1)}})') || { bad "Could not read the accounts of Claw Router" "check: cr status" >&2; return 1; }
   [ -n "$list" ] || { bad "Claw Router has no Claude subscription that is turned on and has an email" "check: cr list" >&2; return 1; }
   for n in "" _2 _3 _4 _5 _6 _7 _8 _9; do
