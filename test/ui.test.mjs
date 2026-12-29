@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeUi, wrapText } from '../src/ui.mjs';
+import { makeUi, wrapText, statusLine, cellWidth } from '../src/ui.mjs';
 
 const ANSI = /\x1b\[/;
 const plain = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
@@ -81,4 +81,20 @@ test('marks still say what colour used to: ok/warn/err/hint differ by glyph', ()
 test('wrapText still terminates and keeps every character at a nonpositive room', () => {
   const u = tty();
   for (const room of [0, -3]) assert.equal(wrapText(u, 'aaaa b', room).join(''), 'aaaab');
+});
+
+// statusLine keeps the detail beside the message when the whole line fits the width, tries each detail in order,
+// and otherwise moves the first detail to its own indented line, cut to width with an ellipsis, so it is never dropped.
+test('statusLine: first detail that fits rides beside; none fit moves the first to a cut own line', () => {
+  const u = makeUi({ tty: true, cols: 30, env: { TERM: 'xterm', NO_COLOR: '1', LANG: 'en_US.UTF-8' } });
+  const fits = 'a'.repeat(20), over = 'b'.repeat(21); // "  ✔ Done  " is 10 cells, so 20 fills the 30 exactly
+  assert.equal(statusLine(u, 'ok', 'Done', [fits]), `  ✔ Done  ${fits}`);
+  assert.equal(statusLine(u, 'ok', 'Done', [over, fits]), `  ✔ Done  ${fits}`);
+  assert.equal(statusLine(u, 'warn', 'Done'), '  ▲ Done');
+  const long = statusLine(u, 'err', 'Done', [over + 'c'.repeat(20), over]);
+  const [head, rest, ...more] = long.split('\n');
+  assert.equal(head, '  ✖ Done');
+  assert.equal(rest, `    ${'b'.repeat(21)}${'c'.repeat(4)}…`);
+  assert.deepEqual(more, []);
+  assert.ok(cellWidth(rest) <= u.width);
 });
