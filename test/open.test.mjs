@@ -84,3 +84,19 @@ test('errors spawn nothing and return 1', async () => {
   assert.equal(await run(['x', '3000'], b.d), 1);
   assert.match(b.err.join(''), /Set FAKE_API_KEY/);
 });
+
+test('wrong arguments return 2 with the usage text and never list machines; an invalid port returns 1', async () => {
+  for (const [args, prefixed] of [[[], false], [['7c1e90ab'], true], [['7c1e90ab', '3000', '--public'], true]]) {
+    const calls = [], s = deps({ list: async () => { calls.push(1); return machines; } });
+    assert.equal(await run(args, s.d), 2, args.join(' '));
+    assert.equal(s.err.length, 1);
+    assert.match(s.err[0], /(^|\n)Usage: /);
+    assert.equal(s.err[0].startsWith('cloudycloud open: '), prefixed, args.join(' '));
+    assert.equal(s.err[0].startsWith('Usage'), !prefixed);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(s.provider.log.ports, []);
+  }
+  const b = deps();
+  assert.equal(await run(['7c1e90ab', 'abc'], b.d), 1);
+  assert.doesNotMatch(b.err.join(''), /Usage/);
+});
