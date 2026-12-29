@@ -63,6 +63,15 @@ test('the arguments are refused before anything starts', () => {
   assert.equal(filesArg({ files_in: full, files_out: path.join(full, 'new') }).files.out.status, 'pending');
 });
 
+test('a --files-out path through a file is refused, a path of missing levels is not', () => {
+  const root = dir();
+  try {
+    put(root, { 'file.txt': 'x' });
+    for (const sub of ['out', 'a/b']) assert.match(filesArg({ files_out: path.join(root, 'file.txt', sub) }).error, /Files cannot come back[^]*Next step:/, sub);
+    assert.equal(filesArg({ files_out: path.join(root, 'x', 'y', 'z') }).files.out.status, 'pending');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('files go to the machine and come back, without links, repos or the executable bit', async () => {
   const from = dir(), to = path.join(dir(), 'new', 'out');
   fs.mkdirSync(to, { recursive: true, mode: 0o700 });
