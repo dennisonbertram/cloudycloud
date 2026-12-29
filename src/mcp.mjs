@@ -301,7 +301,8 @@ export const INSTRUCTIONS = [
   'When the user has asked for cloud work, start it: no trial run, readiness check or confirmation of cost is needed first. Ask only when a tool needs the user\'s consent, or when a loaded skill or the repo\'s rules say so.',
   'Start as many agents as the work needs at once; starts are queued automatically. An agent sees committed and tracked files, not untracked ones, and none of this conversation, so put everything it needs in the prompt.',
   'For work nobody is watching, pass check (a test command that must pass on the pushed commit) and on_loss: "continue". If a turn reaches its time limit, call cloud_agent_message with "continue".',
-  'If the start returns an agent id instead of a background task, call cloud_agent_wait for the result. Then fetch the branch named in the result with git fetch origin <branch>, and call cloud_agent_stop when you are done with the agent.',
+  'If the start returns an agent id instead of a background task, call cloud_agent_wait for the result. Then fetch the branch named in the result with git fetch origin <branch>.',
+  'Idle machines cost money. Stop each agent with cloud_agent_stop as soon as you have no more work for it, and before you finish check that none of yours is left open.',
   'If a cloud_exec result has preserve_machine true, its machine keeps running with the files it left: run its cleanup_command when you do not need them.',
   'Ending this session deletes the machines of its agents. Pushed commits stay on their branches; work that was not pushed is lost, so wait for running agents before you finish.',
   'When a tool returns an error, follow its Next step line and pass on its Tell the user line.',
@@ -357,6 +358,17 @@ export async function trackRecord(deps, env = deps.env ?? process.env, now = Dat
   };
 }
 
+// Agents this computer started that sit idle, from the local activity log. Only this session's own may be stopped without asking.
+export function idleLine(rows, open = new Map(), now = Date.now()) {
+  const idle = rows.filter((r) => r.kind === 'worker' && r.state === 'idle');
+  if (!rows.length) return 'No agents are running from this computer.';
+  const name = (list) => list.map((r) => `${r.id} (${Math.max(0, Math.floor((now - r.t) / 60_000))} min)`).join(', ');
+  const mine = idle.filter((r) => open.has(r.id)), others = idle.filter((r) => !open.has(r.id));
+  return [`Running from this computer: ${rows.length} agent${rows.length === 1 ? '' : 's'}, ${idle.length} idle.`,
+    ...(mine.length ? [`Idle in this session: ${name(mine)}. Stop the ones you have no more work for with cloud_agent_stop.`] : []),
+    ...(others.length ? [`Idle in other sessions: ${name(others)}. Tell the user, and do not stop them yourself. They stop by themselves after 60 idle minutes.`] : [])].join(' ');
+}
+
 async function capabilities(deps) {
   const env = deps.env ?? process.env;
   const provider = deps.provider;
@@ -392,6 +404,7 @@ async function capabilities(deps) {
       : chosen?.ready ? `Ready. Start the real work now with cloud_agent or cloud_exec; no trial run is needed. A start that is refused returns the reason and the next step.${chosen.requires_model ? ` The ${wanted} profile also needs model.` : ''}`
         : `cloud_exec is ready. cloud_agent is not: the ${wanted} profile has no usable sign-in or key.${setup}`,
     ...record.lines,
+    idleLine(readActivity({ env: { ...process.env, ...env } }), deps.open),
     ...(price ? [`A default machine costs $${price} an hour and is deleted when its agent stops.`] : []),
   ].join('\n');
   const value = { summary, profiles, providers, machine_kinds: [...new Set(adapters.flatMap((adapter) => adapter.caps?.machineKinds ?? ['linux']))], ...(env.CLOUDY_CLOUD_DEFAULT_PROFILE && { default_profile: env.CLOUDY_CLOUD_DEFAULT_PROFILE }) };

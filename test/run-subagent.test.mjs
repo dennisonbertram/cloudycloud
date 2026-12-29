@@ -131,7 +131,7 @@ test('cloud_agent_capabilities says from the job records whether agents already 
     await promisify(execFile)('git', ['init', '-q', root]);
     assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /no github\.com origin/);
     await promisify(execFile)('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
-    assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /o\/r: no record of an agent pushing here/);
+    assert.match((await trackRecord({ cwd: root }, env)).lines.join(' '), /o\/r: this computer has no record of an agent pushing here/);
     const { dir } = createJobs(env);
     await mkdir(dir, { recursive: true });
     const job = { version: 1, id: 'abcdef12', repo: 'O/r', branch: 'cloudy-cloud/abcdef12', base_sha: null, pushed_sha: 'a'.repeat(40), provider: 'instabox', agent: 'claude', profile: null, model: null, size: null, machine: 'linux', created: 1, started: 1, ended: 60_000, start_ms: 1, outcome: 'done', reason: null, check: null, placements: [], usd_per_hour: null, deleted: null, prior_s: null, prior_usd: null, machine_s: null, machine_usd: null, model_usd: null, owner: null, pid: 1, claim: null };
@@ -140,6 +140,28 @@ test('cloud_agent_capabilities says from the job records whether agents already 
     assert.equal(record.pushed, 1);
     assert.match(record.lines.join(' '), /1 agent has pushed work here, last 1m ago/);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('idle agents are named: this session may stop its own, the user hears about the rest', async () => {
+  const { idleLine } = await import('../src/mcp.mjs');
+  const row = (id, state, t) => ({ id, kind: 'worker', state, t });
+  const text = idleLine([row('a', 'working', 0), row('b', 'idle', 0), row('c', 'idle', 60_000)], new Map([['b', {}]]), 600_000);
+  assert.match(text, /3 agents, 2 idle\. Idle in this session: b \(10 min\)\. Stop .* Idle in other sessions: c \(9 min\)\. Tell the user, and do not stop them/);
+  assert.equal(idleLine([]), 'No agents are running from this computer.');
+});
+
+test('results and stops name the idle agents that are left', async () => {
+  const f = await setup();
+  const a = await f.start(), b = await f.start();
+  const waited = await waitAgents({ agent_ids: [a, b], timeout_seconds: 120 }, f.deps);
+  assert.deepEqual(waited.structuredContent.idle_agents.sort(), [a, b].sort());
+  assert.match(waited.content[0].text, /Idle and still costing money: [^]*Next step: call cloud_agent_stop/);
+  const first = await stopAgents({ agent_ids: [a] }, f.deps);
+  assert.deepEqual(first.structuredContent.open_agents, [b]);
+  assert.match(first.structuredContent.next_step, new RegExp(b));
+  const last = await stopAgents({ agent_ids: [b] }, f.deps);
+  assert.match(last.content[0].text, /No agents of this session are left open\.$/);
+  assert.deepEqual(last.structuredContent.open_agents, []);
 });
 
 test('cloud_exec takes a shell line as command', async () => {

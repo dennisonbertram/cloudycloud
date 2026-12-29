@@ -2147,7 +2147,14 @@ export async function waitAgents(args = {}, deps) {
     states.push(lifecycle(a, { reported: true }));
     return `${head}\n${a.result.error ? 'ERROR: ' : ''}${a.result.text}${priceOf(a) ? `\n${priceOf(a)}` : ''}`;
   });
-  return ctx.ok(parts.join('\n\n'), { agents: states });
+  const left = leftOpen(ctx);
+  return ctx.ok([...parts, ...(left.idle.length ? [left.text] : [])].join('\n\n'), { agents: states, ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) });
+}
+
+// Idle agents of this session still cost money, so every result and every stop names the ones left.
+function leftOpen(ctx) {
+  const idle = [...ctx.open.values()].filter((a) => a.status === 'idle').map((a) => a.id);
+  return { idle, text: idle.length ? `Idle and still costing money: ${idle.join(', ')}.\nNext step: call cloud_agent_stop with the ones you have no more work for.` : '' };
 }
 
 // cloud_agent_list {all: true}: every machine labelled purpose=cloudy-cloud, grouped by parent label.
@@ -2364,7 +2371,8 @@ export async function stopAgents(args = {}, deps) {
       return { state: lifecycle(a, { status: 'stop-pending', error: true, message, action }), text: `${id}: stop pending (${message})\nNext step: ${action}` };
     }
   }));
-  return ctx.ok(outcomes.map((outcome) => outcome.text).join('\n') || 'No agent ids given.', { agents: outcomes.map((outcome) => outcome.state) });
+  const left = leftOpen(ctx), done = ctx.open.size ? left.text : 'No agents of this session are left open.';
+  return ctx.ok([outcomes.map((outcome) => outcome.text).join('\n') || 'No agent ids given.', ...(done ? [done] : [])].join('\n'), { agents: outcomes.map((outcome) => outcome.state), open_agents: [...ctx.open.keys()], ...(left.idle.length && { idle_agents: left.idle, next_step: left.text }) });
 }
 
 // Server shutdown: kill every open sandbox.

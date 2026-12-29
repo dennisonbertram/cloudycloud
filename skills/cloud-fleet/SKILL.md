@@ -215,6 +215,7 @@ Use a short `description` (it is the label in `/tasks` and `cloud_agent_list`).
 - Check the branch exists: `git ls-remote --heads origin 'cloudy-cloud/<id>'`.
 - Merge in the order results arrive. Do not wait for the slowest worker before starting.
 - When an agent is merged or abandoned, `cloud_agent_stop` it. Idle agents cost money until they time out at 60 minutes.
+- Before you start a fleet and before your final report, do the cloud-dev skill's "Check for idle machines at the start and at the end". A fleet is not finished while one of its machines is idle.
 
 ## When things go wrong
 

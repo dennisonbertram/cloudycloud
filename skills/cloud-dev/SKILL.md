@@ -29,6 +29,13 @@ A request for cloud work is the go-ahead. Do not run a trial agent, ask whether 
 3. **Starting a machine copies the git history reachable from the snapshot or `base` ref.** If you know that history holds personal data or secrets, ask the user before each start until they give standing approval.
 4. **Each machine is billed until it stops** ($0.034 an hour for the default size on Instabox). Stop agents when you are done with them and say what the run cost. Ask first only for a GPU or macOS machine, a rented server, or more than 200 agents.
 
+## Check for idle machines at the start and at the end
+
+Idle machines cost money. Both checks are one call each.
+
+- **Start:** `cloud_agent_capabilities` lists the agents running from this computer and which are idle. Stop idle ones that this session started. Tell the user about idle ones of other sessions, with their ids and idle time, and leave them running.
+- **End:** before your final report, stop every agent this session has no more work for. The result of the last `cloud_agent_stop` must say that no agents of this session are left open. Delete a machine that `cloud_exec` kept with the `cleanup_command` in its result. Then follow "Clean up and report".
+
 ## Choose a mode
 
 | Mode | What runs where | Delay it adds | Use for |
@@ -167,6 +174,6 @@ Cloudy Cloud stores most keys as Instabox secrets tied to hosts. The machine see
 After each run:
 
 1. Stop only machines this task started. Leave a coordinator you borrowed (for example for Mode 2) running unless the user says to stop it.
-2. `cloud_agent_list` with `all: true` shows no machines from this task.
+2. `cloud_agent_list` with `all: true` shows no machines from this task. If it does, stop them, or say in the report why each one stays, what it costs an hour and the command that stops it.
 3. `cloudycloud branches prune`, run inside the repo, lists the empty and merged `cloudy-cloud/<id>` branches (a dry run); add `--yes` to delete them.
 4. Report: mode used, machine count and run time, the results you checked yourself, anything left running or undeleted, and the exact command for any step the user must run.
