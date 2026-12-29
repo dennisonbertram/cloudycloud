@@ -1241,7 +1241,7 @@ Stops agents owned by this MCP server and deletes their sandboxes. A successful 
 
 ### Limits that apply to the tools
 
-- An agent that is idle for 10 minutes is stopped. First its commits are pushed, and uncommitted edits to tracked files are saved to a new branch `cloudy-cloud/<id>-rescue-<random>` on origin; the agent's own branch and files are not changed. Untracked files are not saved: the result names up to 20 of them. If the work cannot be saved, the machine is kept until its deadline and the result says so. `cloudycloud branches prune` never lists or deletes a rescue branch; delete one with `git push origin --delete BRANCH`. Default ephemeral sessions stop their agents when the session ends; named MCP sessions can reconnect to a local owner while that owner is running.
+- An agent that is idle for 10 minutes is stopped. So is a worker that reports no new step for 30 minutes in one turn. First its commits are pushed, and uncommitted edits to tracked files are saved to a new branch `cloudy-cloud/<id>-rescue-<random>` on origin; the agent's own branch and files are not changed. Untracked files are not saved: the result names up to 20 of them. If the work cannot be saved, the machine is kept until its deadline and the result says so. `cloudycloud branches prune` never lists or deletes a rescue branch; delete one with `git push origin --delete BRANCH`. Default ephemeral sessions stop their agents when the session ends; named MCP sessions can reconnect to a local owner while that owner is running.
 - A single task is stopped after 29 minutes, or 5 minutes before the `max_minutes` cap when that is sooner.
 - Machines start at most `CLOUDY_CLOUD_STARTS_PER_MIN` times a minute. Agents waiting for a machine show the status `queued`.
 - Instabox deletes every machine the tool creates after `CLOUDY_CLOUD_WORKER_HOURS` hours, even if `cloudycloud` has died.
@@ -2416,7 +2416,7 @@ Every published release of [`cloudycloud` on npm](https://www.npmjs.com/package/
 ## 0.15.0 — 2026-12-29
 
 - **Agents start the real work straight away.** `cloud_agent_capabilities` opens with whether Cloudy Cloud is ready and what has already worked in your repository. The bundled skills no longer have agents ask you about the GitHub token or the cost of default machines. Write access to GitHub is tested while a machine starts, before any model runs.
-- **Idle agents stop after 10 minutes** instead of 60. Their work is saved and pushed first, and the machine is kept if that fails.
+- **Idle agents stop after 10 minutes** instead of 60. Their work is saved and pushed first, and the machine is kept if that fails. An agent that shows no new step for 30 minutes is stopped the same way.
 - **Idle agents are named.** The readiness check lists the agents started from your computer that sit idle, and every result and every stop names the ones still costing money. The start check does the same for work that shows no progress. The skills check at the start and at the end of a job, stop their own idle agents and tell you about the others.
 - **`cloudycloud exec` and `cloud_exec` work with large repositories.** When the git history is too big to send, only the latest files are sent, and the result says so. Uploads over a provider's file limit are sent in parts.
 - `cloud_exec` takes a normal shell line as `command`. Installed packages such as `node_modules` no longer keep its machine running.

@@ -149,7 +149,7 @@ test('coordinatorKeys does not forward an ambient OPENAI_API_KEY; it needs the e
   const file = join(mkdtempSync(join(tmpdir(), 'cc-amb-')), 'env');
   writeFileSync(file, 'PARTICLE_API_KEY=pk-saved\n');
   const self = { keyName: 'X_API_KEY', caps: { hasProxySecrets: false } };
-  const base = { CLOUDY_CLOUD_CONFIG: file, CLAUDE_CODE_OAUTH_TOKEN: 'oat', PARTICLE_API_KEY: 'pk-saved', CLOUDY_CLOUD_PROFILES: '/nonexistent' };
+  const base = { CLOUDY_CLOUD_CONFIG: file, CLAUDE_CODE_OAUTH_TOKEN: 'oat', PARTICLE_API_KEY: 'pk-saved', CLOUDY_CLOUD_PROFILES: '/nonexistent/profiles.json' };
   const without = coordinatorKeys(base, self);
   const ambient = coordinatorKeys({ ...base, OPENAI_API_KEY: 'sk-ambient-shell-key' }, self);
   assert.deepEqual(ambient, without, 'a shell-only OPENAI_API_KEY changes nothing');

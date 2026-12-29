@@ -424,7 +424,7 @@ function idleIn(a, ctx, ms) {
 async function endWork(a, ctx) {
   const turn = a.turn, moved = () => a.turn !== turn || a.stopPending || a.status === 'stopped';
   const deadline = a.capAt ?? (a.deleteAt ? new Date(a.deleteAt).getTime() : Date.now() + IDLE_MS), now = Date.now();
-  const cap = capDue(a), why = cap ? capWhy(a) : `The agent was idle for ${Math.round((ctx.idleMs ?? IDLE_MS) / 60_000)} minutes`;
+  const cap = capDue(a), why = cap ? capWhy(a) : a.turn?.stuck ? stuckWhy(ctx) : `The agent was idle for ${Math.round((ctx.idleMs ?? IDLE_MS) / 60_000)} minutes`;
   if (!a.sandbox || a.machineDeleted) return {};
   if (now >= deadline) return a.unsaved ? { note: `The machine reached its deadline at ${iso(deadline)} and was deleted. Its unsaved work is lost, because it could not be saved (${a.unsaved}).\nNext step: git fetch origin ${a.branch} for the work that was pushed.` } : {};
   a.saving = saveWork(a, ctx, { push: safetyPush, gone: goneProblem });
@@ -579,6 +579,8 @@ const validSession = (a, id) => typeof id === 'string' && (harnessOf(a) === 'ope
 // Profiles that answered in this server process: only then is a model_not_found treated as a passing provider hiccup.
 const answered = new Set();
 export const answeredProfiles = answered; // exported so tests can seed and clear it
+const STUCK_MS = 30 * 60_000; // a worker that reports nothing for this long is stopped
+const stuckWhy = (ctx) => `The agent made no new step for ${Math.round((ctx.stuckMs ?? STUCK_MS) / 60_000)} minutes`;
 const RETRY_WAIT_MS = [30_000, 60_000, 120_000];
 const RETRY_MIN_LEFT_MS = 5 * 60_000; // no attempt starts with less than this left of the turn's one deadline
 // A worker turn on a provider harness is rerun in the same sandbox and session after a transient provider error (#51).
@@ -611,7 +613,7 @@ async function turn(a, message, ctx, t, until) {
     const r = await turnOnce(a, message, ctx, t, deadline);
     t.deadline = lossSuspected(r) ? deadline : undefined; // a replacement machine gets only the time left of it
     if (!r.error || r.pushOnly) { if (max) answered.add(a.profile.name); return say(r); } // any finished run counts as answered; a push failure after one must not rerun the task
-    if (r.cancelled || r.gone) return say(r);
+    if (r.cancelled || r.gone || r.stuck) return say(r);
     const c = max ? classifyProviderError(r.classText ?? r.text) : null;
     if (!c) { const done = await end(r); if (moved) { n = -1; continue; } return done; }
     const ok = c.retryable && (c.kind !== 'model_not_found' || answered.has(a.profile.name));
@@ -662,7 +664,13 @@ async function turnOnce(a, message, ctx, t, deadline) {
   await writeMeta(a, ctx);
   const local = createLocalStream(join(streamsDir(ctx.env), a.id, `t${t.n}.jsonl`), { scrub });
   const harnessStarted = performance.now();
-  let sawStream = false;
+  let sawStream = false, stuckTimer;
+  const sign = () => {
+    clearTimeout(stuckTimer);
+    if (!coord) stuckTimer = setTimeout(() => { t.stuck = true; t.abort.abort(); }, ctx.stuckMs ?? STUCK_MS);
+    stuckTimer?.unref?.();
+  };
+  sign();
   try {
     const ompCmd = harnessOf(a) === 'omp' && ompCommand(a.profile, { home: a.home, sessionId: a.sessionId, hint });
     const codexCmd = harnessOf(a) === 'codex' && codexCommand(a.profile, { home: a.home, sessionId: a.sessionId, hint });
@@ -671,6 +679,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     stdout = (await a.sandbox.commands.run(teed(ompCmd || codexCmd || ocCmd || (harnessOf(a) === 'pi' ? piCmd : cmd), t.n), {
       cwd: remoteWorkspace(a), timeoutMs: turnMs, signal: t.abort.signal, onStdout: (chunk) => {
         sawStream = true;
+        sign();
         if (!a.startupTimings?.harness_startup) endStartupTiming(a, 'harness_startup', 'complete', performance.now() - harnessStarted);
         const beforeTools = t.progress.tools;
         local.write(chunk); t.progress.feed(chunk);
@@ -680,7 +689,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
     })).stdout;
   } catch (e) {
     failure = e;
-  }
+  } finally { clearTimeout(stuckTimer); }
   if (!sawStream && !a.startupTimings?.harness_startup) endStartupTiming(a, 'harness_startup', 'unavailable', null);
   t.progress.end();
   local.end();
@@ -690,6 +699,7 @@ async function turnOnce(a, message, ctx, t, deadline) {
   const { where, failed, gone, unreachable, sha: checkpointSha, error: pushError, preserve_worker, workspace_dirty, push_status } = await safetyPush(a, ctx);
 
   if (t.cancelled) return { cancelled: true, gone, ...(checkpointSha && { checkpointSha }), text: `Turn cancelled. The agent is still open.\n${where}\n${totals(a, t)}` };
+  if (failure && t.stuck) return { error: true, stuck: true, gone, ...(unreachable && { unreachable }), ...(checkpointSha && { checkpointSha }), preserve_worker: !!preserve_worker, workspace_dirty, push_status, text: `Last step: ${scrub(t.progress.step || 'none')}\n${where}\n${totals(a, t)}` };
   if (failure) {
     // A remote command lookup can return 404 while the machine is still reachable. Only the
     // independent safety push can confirm that the sandbox itself is gone.
@@ -1568,7 +1578,8 @@ async function work(a, message, first, ctx, t) {
     else await fetchFiles(a, ctx, a.capAt ? a.capAt - 3 * 60_000 : a.deleteAt ? new Date(a.deleteAt).getTime() - 30_000 : Infinity);
   }
   if (a.status === 'stopped' || a.stopPending) return;
-  if (ready && a.sandbox && !r.gone && capDue(a)) { // the job's cap: save what is left, delete the machine, and lead the result with that
+  const capped = capDue(a);
+  if (ready && a.sandbox && !r.gone && (capped || r.stuck)) { // the job's cap, or a worker that is stuck: save what is left, delete the machine, and lead the result with that
     ended = await endWork(a, ctx);
     if (ended.moved) return;
     let undeleted = '';
@@ -1576,8 +1587,8 @@ async function work(a, message, first, ctx, t) {
       await a.sandbox.kill().then(() => { a.machineDeleted = true; a.job?.deleted(); }, (e) => { if (e?.code === 'not_found' || e?.status === 404) a.machineDeleted = true; else undeleted = `\nIts deletion is not confirmed yet (${ctx.scrub(e?.message)}); call cloud_agent_stop with agent_ids ["${a.id}"] to retry it.`; });
       if (a.status === 'stopped' || a.stopPending) return;
     }
-    ended.note = `${ended.note || capWhy(a)}${undeleted}`;
-    r = { ...r, capped: true, preserve_worker: !!ended.kept, workspace_dirty: ended.kept ? r.workspace_dirty : false, push_status: ended.push?.push_status ?? r.push_status, checkpointSha: ended.push?.sha ?? r.checkpointSha,
+    ended.note = `${ended.note || (capped ? capWhy(a) : `${stuckWhy(ctx)}, so it was stopped and its machine deleted. Its work is on origin ${a.branch}.\nNext step: call cloud_agent with base "${a.branch}" to continue from it, and split a command that runs longer than that.`)}${undeleted}`;
+    r = { ...r, ...(capped && { capped: true }), preserve_worker: !!ended.kept, workspace_dirty: ended.kept ? r.workspace_dirty : false, push_status: ended.push?.push_status ?? r.push_status, checkpointSha: ended.push?.sha ?? r.checkpointSha,
       text: `${ended.note}\n\nThe worker's last reply:\n${r.text.replace(/Uncommitted changes left in the sandbox \(ask the agent to commit and push\):/g, 'Uncommitted changes at the end of the turn:')}` };
   }
   if (r.checkpointSha && a.role === 'worker') {
