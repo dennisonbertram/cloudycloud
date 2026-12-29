@@ -1202,6 +1202,8 @@ link_skill() {
 # capture_token: gets a token from claude setup-token without copying. Prints the token, or a reason on stderr and returns 1.
 capture_token() {
   local out tok size
+  # Callers run this in $(...), where their own traps do not reach the recording of the sign-in.
+  if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then trap cleanup_capture EXIT; trap 'exit 130' INT TERM; fi
   CAPTURE_FILE=$(umask 077; mktemp) || { bad "Could not create a temporary file." >&2; return 1; }
   size=$(stty size </dev/tty 2>/dev/null) || size=""
   if [ -n "$size" ]; then CAPTURE_TTY="rows ${size% *} cols ${size#* }"; stty cols 500 </dev/tty 2>/dev/null || true; fi
@@ -1595,23 +1597,32 @@ setup_claude() {
   else warn "Stopped the Claude step after 3 tries. No token is saved. Run $(rerun_cmd) again to retry."; fi
 }
 
+# claude_provider: sets PROVIDER to the one in use, the first of the list as in src/config.mjs.
+claude_provider() {
+  PROVIDER=$(eff CLOUDY_CLOUD_PROVIDERS | tr ',' ' ' | awk 'NF { print $1; exit }'); PROVIDER=${PROVIDER:-$(eff CLOUDY_CLOUD_PROVIDER)}; PROVIDER=${PROVIDER:-instabox}
+}
+
 # import_accounts: the Claude accounts that Claw Router (cr) knows and that are not saved here yet, one sign-in each. Its own
 # sign-ins are not copied: they renew themselves, and a renewed copy signs the other one out.
 import_accounts() {
   local list email n saved="" todo="" total i=0 missed=0
+  claude_provider
   if ! have_tty; then add_account; return 1; fi # says that a person has to run it
   command -v cr >/dev/null 2>&1 || { bad "Claw Router (cr) is not installed on this computer" "to add an account without it: cloudycloud accounts add" >&2; return 1; }
-  list=$(cr status --json 2>/dev/null </dev/null | node -e '
-    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const e=JSON.parse(s).accounts.filter(a=>a.provider==="claude"&&a.kind==="subscription"&&a.enabled!==false&&/^[^\s@,=*?]+@[^\s@,=*?]+$/.test(a.email)).map(a=>a.email);
+  list=$(cr --provider claude status --json 2>/dev/null </dev/null | node -e '
+    let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const e=JSON.parse(s).accounts.filter(a=>a.provider==="claude"&&a.kind==="subscription"&&a.enabled!==false&&/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/.test(a.email)).map(a=>a.email.toLowerCase());
     console.log([...new Set(e)].join("\n"))}catch{process.exit(1)}})') || { bad "Could not read the accounts of Claw Router" "check: cr status" >&2; return 1; }
-  [ -n "$list" ] || { bad "Claw Router has no Claude subscription that is turned on" "check: cr list" >&2; return 1; }
+  [ -n "$list" ] || { bad "Claw Router has no Claude subscription that is turned on and has an email" "check: cr list" >&2; return 1; }
   for n in "" _2 _3 _4 _5 _6 _7 _8 _9; do
-    if [ -n "$(eff "CLAUDE_CODE_OAUTH_TOKEN$n")" ] || is_proxied "CLAUDE_CODE_OAUTH_TOKEN$n"; then saved="$saved $(get_saved "CLOUDY_CLOUD_TOKEN_ACCOUNT$n")"; fi
+    # Only a token that agents can use counts: on Instabox a stored secret, elsewhere a saved value.
+    if if [ "$PROVIDER" = instabox ]; then is_proxied "CLAUDE_CODE_OAUTH_TOKEN$n"; else [ -n "$(eff "CLAUDE_CODE_OAUTH_TOKEN$n")" ]; fi; then
+      saved="$saved$(get_saved "CLOUDY_CLOUD_TOKEN_ACCOUNT$n")"$'\n'
+    fi
   done
   for email in $list; do
-    if printf '%s\n' $saved | grep -qixF -- "$email"; then ok "Already saved: $email"; else todo="$todo $email"; fi
+    if printf '%s' "$saved" | grep -qixF -- "$email"; then ok "Already saved: $email"; else todo="$todo $email"; fi
   done
-  [ -n "$todo" ] || { ok "Every Claude account of Claw Router is saved for cloud agents"; return 0; }
+  [ -n "$todo" ] || { ok "Every Claude subscription that is turned on in Claw Router is saved for cloud agents"; return 0; }
   total=$(printf '%s\n' $todo | wc -l | tr -d ' ')
   hint "Each account needs one sign-in in the browser. It lasts a year and does not change the sign-in that Claw Router uses."
   for email in $todo; do
@@ -1634,8 +1645,7 @@ EOT
     return 1
   fi
   command -v claude >/dev/null 2>&1 || { bad "Claude Code is missing" "Install it: https://code.claude.com" >&2; return 1; }
-  # The first of the list is the one in use, as in src/config.mjs.
-  PROVIDER=$(eff CLOUDY_CLOUD_PROVIDERS | tr ',' ' ' | awk 'NF { print $1; exit }'); PROVIDER=${PROVIDER:-$(eff CLOUDY_CLOUD_PROVIDER)}; PROVIDER=${PROVIDER:-instabox}
+  claude_provider
   if [ -z "$(eff CLAUDE_CODE_OAUTH_TOKEN)" ] && ! is_proxied CLAUDE_CODE_OAUTH_TOKEN; then
     bad "No first Claude account is saved yet" "run: cloudycloud setup" >&2; return 1
   fi
@@ -1655,7 +1665,15 @@ EOT
     fail*) bad "Claude rejected this token: ${result#* }" >&2; return 1 ;;
     *) warn "Could not check the token (${result#* })" "saving it, since Claude issued it a moment ago" ;;
   esac
-  if [ -z "$acct" ] && [ -n "$want" ] && yn_yes "Did you sign in as $want?"; then acct=$want; fi
+  if [ -n "$want" ]; then
+    # Checked before anything is saved: a token under the wrong email would hide the missing account for good.
+    if [ -z "$acct" ]; then
+      yn_strict "The browser showed the account you signed in with. Was it $want?" || { warn "Nothing was saved, so $want is still missing"; return 1; }
+    elif [ "$(printf '%s' "$acct" | tr '[:upper:]' '[:lower:]')" != "$want" ]; then
+      warn "That sign-in was for $acct, so nothing was saved and $want is still missing"; return 1
+    fi
+    acct=$want
+  fi
   if [ -z "$acct" ]; then
     ask_line "Email of that Claude account (it names the account in results):"
     IFS= read -r acct </dev/tty || acct=""
@@ -1664,8 +1682,9 @@ EOT
   fi
   for n in "" _2 _3 _4 _5 _6 _7 _8 _9; do
     email_var=CLOUDY_CLOUD_TOKEN_ACCOUNT$n; email=$(get_saved "$email_var")
-    if [ "$email" = "$acct" ]; then name=CLAUDE_CODE_OAUTH_TOKEN$n; break; fi
-    if [ -z "$free" ] && [ -z "$(eff "CLAUDE_CODE_OAUTH_TOKEN$n")" ] && ! is_proxied "CLAUDE_CODE_OAUTH_TOKEN$n" &&
+    if [ -n "$(eff "CLAUDE_CODE_OAUTH_TOKEN$n")" ] || is_proxied "CLAUDE_CODE_OAUTH_TOKEN$n"; then
+      if [ "$(printf '%s' "$email" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$acct" | tr '[:upper:]' '[:lower:]')" ]; then name=CLAUDE_CODE_OAUTH_TOKEN$n; break; fi
+    elif [ -z "$free" ] &&
       ! { [ "$PROVIDER" = instabox ] && secret_named "CLAUDE_CODE_OAUTH_TOKEN$n"; }; then # a secret we did not make is someone else's in the workspace
       free=CLAUDE_CODE_OAUTH_TOKEN$n; fi
   done
@@ -1676,7 +1695,6 @@ EOT
   forget_limit "$name" "$acct"
   ok "Saved the Claude account $acct"
   if [ -n "$want" ]; then
-    [ "$(printf '%s' "$acct" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$want" | tr '[:upper:]' '[:lower:]')" ] || { warn "That sign-in was for $acct, so $want is still missing"; return 1; }
     return 0
   fi
   hint "Agents started from now on can use it. An agent that reaches the limit of one account goes on with the next."

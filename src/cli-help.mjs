@@ -185,8 +185,9 @@ const cmds = {
     ['--dry-run', 'List only, even together with --yes'],
     ['--json', 'Write one structured result object to stdout'],
   ], note: 'Only branches named cloudy-cloud/<id> are ever listed; every other name is skipped. Run it inside a git repo whose origin you can access.' },
-  accounts: { desc: 'Add Claude accounts for cloud agents, and list, remove and re-sync the ones that coordinators sign in with.', usages: [['accounts', 'add'], ['accounts', 'ls', '[--json]'], ['accounts', 'rm', '<label>'], ['accounts', 'sync', '[--watch]']], rows: [
+  accounts: { desc: 'Add Claude accounts for cloud agents, and list, remove and re-sync the ones that coordinators sign in with.', usages: [['accounts', 'add'], ['accounts', 'import'], ['accounts', 'ls', '[--json]'], ['accounts', 'rm', '<label>'], ['accounts', 'sync', '[--watch]']], rows: [
     ['add', 'Sign in with one more Claude account for cloud agents. An agent that reaches the limit of its account goes on with the next one, on the same machine and in the same conversation'],
+    ['import', 'Do the same for each Claude subscription that is turned on in Claw Router (cr) and not saved yet, one browser sign-in each'],
     ['ls', 'One line per account: label, email, state and last use'],
     ['ls --json', 'The same as a JSON array'],
     ['rm <label>', 'Forget a saved account; refuses while a coordinator holds it'],
