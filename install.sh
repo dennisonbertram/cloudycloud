@@ -320,7 +320,7 @@ yn_yes() { # yn_yes QUESTION: default yes
 # secret_hosts NAME: the hosts a key may be sent to (from the proxy spike, #63). Fails for any other name.
 secret_hosts() {
   case $1 in
-    CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY) echo api.anthropic.com ;;
+    CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN_[2-9]|ANTHROPIC_API_KEY) echo api.anthropic.com ;;
     PARTICLE_API_KEY) echo api.particle.ai ;;
     OPENROUTER_API_KEY) echo openrouter.ai ;;
     OPENAI_API_KEY) echo api.openai.com ;;
@@ -1494,6 +1494,9 @@ setup_gh_on_box() {
   ok "Saved the GitHub token" "$(mask "" "$key")"
 }
 
+# forget_limits: a new token starts without the remembered limit or refusal of an old one (src/claude-accounts.mjs).
+forget_limits() { rm -f "$(dirname "$(cfg)")/claude-limits.json"; }
+
 setup_claude() {
   local saved key tries=0 auto=1 acct marker result reason shown fresh captured="" again=0 rejected
   migrate_key CLAUDE_CODE_OAUTH_TOKEN || true
@@ -1577,7 +1580,7 @@ setup_claude() {
       [ -z "$saved" ] || ok "Kept the saved token"
       return 0
     fi
-    keep_key CLAUDE_CODE_OAUTH_TOKEN "$key"
+    keep_key CLAUDE_CODE_OAUTH_TOKEN "$key"; forget_limits
     acct=$(claude_account "$key")
     if [ -n "$acct" ]; then write_env CLOUDY_CLOUD_TOKEN_ACCOUNT "$acct"; else del_env CLOUDY_CLOUD_TOKEN_ACCOUNT; fi
     STATUS_CLAUDE="OK ($(mask sk-ant-oat01- "$key")${acct:+, $acct})"
@@ -1587,6 +1590,55 @@ setup_claude() {
   done
   if [ -n "$saved" ]; then STATUS_CLAUDE="OK ($(mask sk-ant-oat01- "$saved"), unchanged)"; warn "Stopped the Claude step after 3 tries. Your saved token is unchanged. Run $(rerun_cmd) again to retry."
   else warn "Stopped the Claude step after 3 tries. No token is saved. Run $(rerun_cmd) again to retry."; fi
+}
+
+# add_account: one more Claude account for cloud agents (cloudycloud accounts add). The same account again replaces its token.
+add_account() {
+  local n name="" free="" email acct key result email_var
+  if ! have_tty; then
+    cat >&2 <<EOT
+This opens a browser to sign in to Claude, so a person has to run it in a terminal: cloudycloud accounts add
+Nothing was changed.
+EOT
+    return 1
+  fi
+  command -v claude >/dev/null 2>&1 || { bad "Claude Code is missing" "Install it: https://code.claude.com" >&2; return 1; }
+  PROVIDER=$(eff CLOUDY_CLOUD_PROVIDER); PROVIDER=${PROVIDER:-instabox}
+  if [ -z "$(eff CLAUDE_CODE_OAUTH_TOKEN)" ] && ! is_proxied CLAUDE_CODE_OAUTH_TOKEN; then
+    bad "No first Claude account is saved yet" "run: cloudycloud setup" >&2; return 1
+  fi
+  trap 'cleanup_capture; ui_cleanup; stty echo 2>/dev/null' EXIT
+  hint "First switch to the account you want to add on claude.ai in your browser."
+  yn_yes "Sign in to that account now?" || return 0
+  key=$(capture_token) || return 1
+  parse_claude "$key" || return 1
+  key=$PARSED
+  spin_start "Checking the token"; result=$(claude_check "$key"); acct=$(claude_account "$key"); spin_stop
+  case $result in
+    ok) ok "Claude token works" ;;
+    limit*) warn "That account is at its usage limit now" "agents use it after the reset" ;;
+    fail*) bad "Claude rejected this token: ${result#* }" >&2; return 1 ;;
+    *) warn "Could not check the token (${result#* })" "saving it, since Claude issued it a moment ago" ;;
+  esac
+  if [ -z "$acct" ]; then
+    ask_line "Email of that Claude account (it names the account in results):"
+    IFS= read -r acct </dev/tty || acct=""
+    acct=$(printf '%s' "$acct" | tr -d '[:space:]')
+    [[ $acct =~ ^[^@,=]+@[^@,=]+$ ]] || { bad "That is not an email address, so nothing was saved." "run again: cloudycloud accounts add" >&2; return 1; }
+  fi
+  for n in "" _2 _3 _4 _5 _6 _7 _8 _9; do
+    email_var=CLOUDY_CLOUD_TOKEN_ACCOUNT$n; email=$(get_saved "$email_var")
+    if [ "$email" = "$acct" ]; then name=CLAUDE_CODE_OAUTH_TOKEN$n; break; fi
+    if [ -z "$free" ] && [ -z "$(eff "CLAUDE_CODE_OAUTH_TOKEN$n")" ] && ! is_proxied "CLAUDE_CODE_OAUTH_TOKEN$n"; then free=CLAUDE_CODE_OAUTH_TOKEN$n; fi
+  done
+  name=${name:-$free}
+  [ -n "$name" ] || { bad "Nine Claude accounts are saved, which is the most." "remove one from $(cfg)" >&2; return 1; }
+  keep_key "$name" "$key"
+  write_env "CLOUDY_CLOUD_TOKEN_ACCOUNT${name#CLAUDE_CODE_OAUTH_TOKEN}" "$acct" || { bad "Could not write $(cfg)." >&2; return 1; }
+  forget_limits
+  ok "Saved the Claude account $acct"
+  hint "Agents started from now on can use it. An agent that reaches the limit of one account goes on with the next."
+  hint "See all accounts: cloudycloud accounts ls"
 }
 
 # Cloud coordinators start workers, so their machine needs the Instabox key. Instabox reserves the INSTABOX_ prefix, so the
@@ -2005,6 +2057,7 @@ main() {
       --default-profile) [ $# -ge 2 ] || { usage; exit 2; }; default_profile_arg=$2; shift 2 ;;
       --more) more=1; shift ;;
       --check-only) check_only=1; shift ;;
+      --add-account) add_account; exit $? ;;
       *) usage; exit 2 ;;
     esac
   done

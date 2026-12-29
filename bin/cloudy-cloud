@@ -181,6 +181,7 @@ fi
 # `cloudy-cloud accounts ls|rm|sync` manages the saved Claude accounts coordinators sign in with.
 if [ "${1:-}" = accounts ]; then
   shift
+  if [ "${1:-}" = add ]; then exec bash "$root/install.sh" --add-account; fi
   exec node "$root/src/coordinator.mjs" accounts "$@"
 fi
 
@@ -254,7 +255,7 @@ Settings
 Coordinators (always-on agents that start other agents)
   cloud                   Start one for this repo and attach to it
   coordinator             Manage them: start, ls, status, attach, stop
-  accounts ls|rm|sync     Claude accounts they sign in with
+  accounts add|ls|rm|sync Claude accounts for agents and coordinators
 
 For other programs
   mcp-server              The tools as an MCP server on stdio

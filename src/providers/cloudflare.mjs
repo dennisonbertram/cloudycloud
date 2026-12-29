@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { createLimiter, neverReached } from '../limits.mjs';
 import { installId } from '../config.mjs';
 import { egressOk } from './microsandbox.mjs';
+import { CLAUDE_TOKENS } from '../errors.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 const KEY_NAME = 'CLOUDFLARE_SANDBOX_API_KEY';
@@ -267,7 +268,7 @@ export function createProvider(env = process.env, deps = {}) {
       for (const n of secrets) {
         if (profile?.keyName === n) add(profile.baseUrl, 'Authorization', `Bearer \${${n}}`, `Profile ${profile.name}`);
         else if (n === 'ANTHROPIC_API_KEY') add('https://api.anthropic.com', 'x-api-key', '${ANTHROPIC_API_KEY}');
-        else if (n === 'CLAUDE_CODE_OAUTH_TOKEN') add('https://api.anthropic.com', 'Authorization', 'Bearer ${CLAUDE_CODE_OAUTH_TOKEN}');
+        else if (CLAUDE_TOKENS.includes(n)) add('https://api.anthropic.com', 'Authorization', `Bearer \${${n}}`);
         else continue;
         covered.add(n);
       }

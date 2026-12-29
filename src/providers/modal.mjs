@@ -15,6 +15,7 @@ import { posix } from 'node:path';
 import { createLimiter } from '../limits.mjs';
 import { installId, savedEnv } from '../config.mjs';
 import { egressOk } from './microsandbox.mjs';
+import { CLAUDE_TOKENS } from '../errors.mjs';
 
 const KEY_NAME = 'MODAL_API_KEY';
 const CONSENT = 'CLOUDY_CLOUD_MODAL_TOKEN_ON_BOX';
@@ -364,7 +365,7 @@ export function createProvider(env = process.env, deps = {}) {
       for (const n of secrets) {
         if (profile?.keyName === n) add(profile.baseUrl, 'Authorization', `Bearer \${${n}}`, `Profile ${profile.name}`);
         else if (n === 'ANTHROPIC_API_KEY') add('https://api.anthropic.com', 'x-api-key', '${ANTHROPIC_API_KEY}');
-        else if (n === 'CLAUDE_CODE_OAUTH_TOKEN') add('https://api.anthropic.com', 'Authorization', 'Bearer ${CLAUDE_CODE_OAUTH_TOKEN}');
+        else if (CLAUDE_TOKENS.includes(n)) add('https://api.anthropic.com', 'Authorization', `Bearer \${${n}}`);
         else continue;
         covered.add(n);
       }

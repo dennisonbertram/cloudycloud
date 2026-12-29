@@ -24,7 +24,7 @@ const API = 'https://api.instabox.sh/v1/machines';
 const SECRET_HELP = 'The GH_TOKEN Instabox secret could not be attached to the sandbox. Create it as described in https://github.com/dennisonbertram/cloudycloud/blob/HEAD/docs/RUNBOOK.md, step 2.4.';
 
 // Hosts of the keys cloudy-cloud itself stores as secrets (#62); other names keep the <host> placeholder.
-const KEY_HOSTS = { CLAUDE_CODE_OAUTH_TOKEN: 'api.anthropic.com', ANTHROPIC_API_KEY: 'api.anthropic.com', PARTICLE_API_KEY: 'api.particle.ai', OPENROUTER_API_KEY: 'openrouter.ai' };
+const KEY_HOSTS = SECRET_HOSTS;
 
 // Attach the org's GH_TOKEN secret (a proxy placeholder) plus any MCP_<NAME>_TOKEN secrets in one PATCH (the selection is
 // replaced, so all names go together), and wait until Instabox has applied them. The wait is long because the proxy took 78 s on a slow

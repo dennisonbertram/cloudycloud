@@ -185,13 +185,14 @@ const cmds = {
     ['--dry-run', 'List only, even together with --yes'],
     ['--json', 'Write one structured result object to stdout'],
   ], note: 'Only branches named cloudy-cloud/<id> are ever listed; every other name is skipped. Run it inside a git repo whose origin you can access.' },
-  accounts: { desc: 'List, remove and re-sync the saved Claude accounts that coordinators sign in with. A saved account serves one coordinator at a time.', usages: [['accounts', 'ls', '[--json]'], ['accounts', 'rm', '<label>'], ['accounts', 'sync', '[--watch]']], rows: [
+  accounts: { desc: 'Add Claude accounts for cloud agents, and list, remove and re-sync the ones that coordinators sign in with.', usages: [['accounts', 'add'], ['accounts', 'ls', '[--json]'], ['accounts', 'rm', '<label>'], ['accounts', 'sync', '[--watch]']], rows: [
+    ['add', 'Sign in with one more Claude account for cloud agents. An agent that reaches the limit of its account goes on with the next one, on the same machine and in the same conversation'],
     ['ls', 'One line per account: label, email, state and last use'],
     ['ls --json', 'The same as a JSON array'],
     ['rm <label>', 'Forget a saved account; refuses while a coordinator holds it'],
     ['sync', 'Copy every leased machine\'s newest credential back to this laptop'],
     ['sync --watch', 'Keep syncing until no leased coordinator remains (start launches it; running it twice is harmless)'],
-  ], note: 'A finished coordinator sign-in is saved as an account automatically; the next coordinator start reuses a free one, or the label given with --account. Saved credentials live under ~/.config/cloudy-cloud/accounts (mode 600; the index holds no tokens). Removing an account deletes only this laptop\'s saved credential — the Claude account itself is unaffected. Coordinators on different Claude accounts cannot message each other through Claude\'s ListAgents/SendMessage.' },
+  ], note: 'Any number of cloud agents can share an account added with add; the one with the most room is used first, by the reading of Claw Router (cr) if it is installed. A coordinator account serves one coordinator at a time. A finished coordinator sign-in is saved as an account automatically; the next coordinator start reuses a free one, or the label given with --account. Saved credentials live under ~/.config/cloudy-cloud/accounts (mode 600; the index holds no tokens). Removing an account deletes only this laptop\'s saved credential — the Claude account itself is unaffected. Coordinators on different Claude accounts cannot message each other through Claude\'s ListAgents/SendMessage.' },
 };
 
 const guides = {

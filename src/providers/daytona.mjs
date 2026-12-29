@@ -15,6 +15,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createLimiter, neverReached } from '../limits.mjs';
 import { installId, savedEnv } from '../config.mjs';
+import { CLAUDE_TOKENS } from '../errors.mjs';
 
 const API = 'https://app.daytona.io/api'; // fixed: a configurable base could redirect the API key
 const KEY_NAME = 'DAYTONA_API_KEY';
@@ -371,7 +372,7 @@ export function createProvider(env = process.env, deps = {}) {
       };
       for (const n of secrets) {
         if (profile?.keyName === n) add(n, profile.baseUrl, `Profile ${profile.name}`);
-        else if (n === 'ANTHROPIC_API_KEY' || n === 'CLAUDE_CODE_OAUTH_TOKEN') add(n, 'https://api.anthropic.com', n);
+        else if (n === 'ANTHROPIC_API_KEY' || CLAUDE_TOKENS.includes(n)) add(n, 'https://api.anthropic.com', n);
       }
       for (const [server, e] of Object.entries(mcp?.servers ?? {})) {
         const refs = (v) => [...JSON.stringify(v ?? '').matchAll(REF)].map((m) => m[1]);

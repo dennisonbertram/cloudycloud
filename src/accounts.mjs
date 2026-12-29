@@ -262,17 +262,24 @@ export const markLimited = (dir, label, until) => updateAccount(dir, label, (e) 
 // time — otherwise 5 hours from now. A time that already passed today rolls to tomorrow.
 export const limitUntil = (line, now) => {
   const text = String(line ?? '');
+  // Claude Code names the day of a weekly reset, and the zone of the machine it ran on: "resets Jan 1, 2027, 3pm (UTC)".
+  const utc = /\(UTC\)/.test(text), day = /\bresets?\s+(?:on\s+)?([A-Z][a-z]{2})[a-z]*\s+(\d{1,2})(?:,\s*(\d{4}))?(?:,|\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b/i.exec(text);
+  if (day) {
+    const at = (year) => Date.parse(`${day[1]} ${day[2]} ${year} ${(Number(day[4]) % 12) + (/^p/i.test(day[6]) ? 12 : 0)}:${day[5] ?? '00'}${utc ? ' UTC' : ''}`);
+    const year = new Date(now).getFullYear(), t = at(day[3] ?? year);
+    if (Number.isFinite(t)) return day[3] || t > now - 86_400_000 ? t : at(year + 1);
+  }
   let m = /\bresets?\s+in\s+(\d+)\s*(hours?|hrs?|h|minutes?|mins?|m)\b/i.exec(text);
   if (m) return now + Number(m[1]) * (/^h/i.test(m[2]) ? 3_600_000 : 60_000);
   m = /\bresets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?\b/i.exec(text);
-  if (m) return nextTime(now, (Number(m[1]) % 12) + (/^p/i.test(m[3]) ? 12 : 0), Number(m[2] ?? 0));
+  if (m) return nextTime(now, (Number(m[1]) % 12) + (/^p/i.test(m[3]) ? 12 : 0), Number(m[2] ?? 0), utc);
   m = /\bresets?\s+(?:at\s+)?(\d{1,2}):(\d{2})\b/.exec(text);
-  if (m) return nextTime(now, Number(m[1]), Number(m[2]));
+  if (m) return nextTime(now, Number(m[1]), Number(m[2]), utc);
   m = /\bresets?\s+(?:at|on)?\s*(\d{4}-\d{2}-\d{2}(?:[T ][0-9:]+)?(?:Z|[+-][0-9:]+)?)/.exec(text);
   if (m) { const t = Date.parse(m[1]); if (Number.isFinite(t)) return t; }
   return now + LIMIT_MS;
 };
-const nextTime = (now, h, min) => { const d = new Date(now); d.setHours(h, min, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); return d.getTime(); };
+const nextTime = (now, h, min, utc) => { const d = new Date(now); if (utc) d.setUTCHours(h, min, 0, 0); else d.setHours(h, min, 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1); return d.getTime(); };
 
 // `claude auth status` answers over its exit code: 0 carries the JSON on stdout, 1 is the CLI's
 // definite signed-out answer — the JSON is still on stdout, on the error object. Only a

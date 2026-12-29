@@ -13,7 +13,8 @@ import { PROVIDER_KEY, DEFAULT_PROVIDER_KEY, proxySecrets, aptPackages, turnMinu
 import { loadMcp, checkServer, cleanEntry, isLiteralSecret, mcpFile, mcpConfigText, forHarness } from './mcpsync.mjs';
 import { ownsRepo, toolBundle, toolInstallCmd } from './toolbundle.mjs';
 import { resolveProfile, preflightProfile, coordinatorKeys, profileHint, profileHost, gatewayConfig, claudeEnv, GATEWAY_PORT, MODEL, PI_VERSION, PI_PROVIDER, piModels, OMP_VERSION, ompModels, ompConfig, ompCommand } from './profiles.mjs';
-import { guide, classify, accountLimit, SECRET_HOSTS } from './errors.mjs';
+import { guide, classify, accountLimit, SECRET_HOSTS, CLAUDE_TOKENS } from './errors.mjs';
+import { claudeTokens, pickClaude, turnLimit, markClaudeLimit, limitedTo, accountLabel } from './claude-accounts.mjs';
 import { createProgress, mcpLine, parseStream, statusLine, totalLine, modelLine, STATUS_MAX } from './progress.mjs';
 import { createPiProgress, parsePiStream } from './progress-pi.mjs';
 import { createOmpProgress, parseOmpStream } from './progress-omp.mjs';
@@ -43,7 +44,7 @@ const run = promisify(execFile);
 const SAFE = /^[A-Za-z0-9._:-]+$/;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const AGENT_ID = /^[0-9a-f]{8}$/;
-export const SECRETS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'CLOUDFLARE_API_TOKEN'];
+export const SECRETS = ['ANTHROPIC_API_KEY', ...CLAUDE_TOKENS, 'GH_TOKEN', 'GITHUB_TOKEN', 'CLOUDFLARE_API_TOKEN'];
 
 // Seconds a worker machine lives: CLOUDY_CLOUD_WORKER_HOURS, default 6, at most the provider's TTL cap (hours).
 export const workerSeconds = (env, maxTtlSeconds = 86_400) => {
@@ -586,6 +587,7 @@ const RETRY_MIN_LEFT_MS = 5 * 60_000; // no attempt starts with less than this l
 // A worker turn on a provider harness is rerun in the same sandbox and session after a transient provider error (#51).
 // One deadline covers the whole caller-visible turn: each attempt, retries included, gets only the time left of it.
 async function turn(a, message, ctx, t, until) {
+  const asked = message;
   const max = a.profile && harnessOf(a) !== 'claude' ? (ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES !== undefined && Number(ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES) >= 0 ? Number(ctx.env.CLOUDY_CLOUD_PROVIDER_RETRIES) : 3) : 0;
   const deadline = Math.min(until ?? Date.now() + (turnMinutes(ctx.env, (a.provider ?? ctx.provider)?.caps?.maxTtlSeconds).minutes ?? 29) * 60_000, a.workUntil ?? Infinity);
   const giveUp = (r, c, n) => {
@@ -594,6 +596,24 @@ async function turn(a, message, ctx, t, until) {
   };
   const halted = () => t.cancelled || a.status === 'stopped' || a.stopPending;
   let note = '', moved = false;
+  // A follow-up on an account that is still at its limit starts on another one at once.
+  if (a.claudeKeys?.length > 1 && limitedTo(ctx.env, a.claudeKey)) a.claudeKey = await pickClaude(ctx.env, a.claudeKeys, { usage: ctx.claudeUsage }) ?? a.claudeKey;
+  // After a turn that ended on the account's limit: true when it goes on with the same machine, files and conversation on another account.
+  const nextAccount = async (r) => {
+    const limit = a.claudeKey && !a.profile && turnLimit(r);
+    if (!limit) return false;
+    const from = accountLabel(ctx.env, a.claudeKey);
+    markClaudeLimit(ctx.env, a.claudeKey, limit.until);
+    const next = await pickClaude(ctx.env, a.claudeKeys, { usage: ctx.claudeUsage });
+    if (!next || halted() || deadline - Date.now() < RETRY_MIN_LEFT_MS) return false;
+    a.claudeKey = next;
+    if (!a.sessionId && validSession(a, r.sessionId)) a.sessionId = r.sessionId;
+    note = `Continued on ${accountLabel(ctx.env, next)}, because ${from} ${limit.why}. The machine, files and conversation are the same.`;
+    a.emit?.({ type: 'progress', text: note });
+    if (a.sessionId) message = `The Claude account that ran this conversation ${limit.why}, so another account continues it. The files are as they were left. Check what is already done and do not repeat it, then finish the task. The last message was:\n\n${asked}`;
+    t.progress = PROGRESS[harnessOf(a)]();
+    return true;
+  };
   const say = (r) => (note ? { ...r, text: `${note}\n${r.text}` } : r);
   // The end of a failed attempt: `plain` is the result without a fallback. A definite model error may go on instead (moved).
   const end = async (r, plain = r) => {
@@ -614,6 +634,7 @@ async function turn(a, message, ctx, t, until) {
     t.deadline = lossSuspected(r) ? deadline : undefined; // a replacement machine gets only the time left of it
     if (!r.error || r.pushOnly) { if (max) answered.add(a.profile.name); return say(r); } // any finished run counts as answered; a push failure after one must not rerun the task
     if (r.cancelled || r.gone || r.stuck) return say(r);
+    if (await nextAccount(r)) { n = -1; continue; }
     const c = max ? classifyProviderError(r.classText ?? r.text) : null;
     if (!c) { const done = await end(r); if (moved) { n = -1; continue; } return done; }
     const ok = c.retryable && (c.kind !== 'model_not_found' || answered.has(a.profile.name));
@@ -652,7 +673,8 @@ async function turnOnce(a, message, ctx, t, deadline) {
   // A nested coordinator runs the launcher with its coordinator marks on the environment, exactly as a
   // top-level one does through tmux: COORDINATOR=1 enables the built-in Agent tool and the deadline hook
   // in bin/cloudy-cloud; DELETE_AT gives the hook and the prompt the machine's real deadline.
-  const cmd = [worker && merge, `${a.profile ? `${claudeEnv(a.profile)} ` : ''}CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLOUDY_CLOUD_TURN_DEADLINE=${turnEnd} BASH_DEFAULT_TIMEOUT_MS=${bashMs} BASH_MAX_TIMEOUT_MS=${bashMs} ${coord ? `${a.deleteAt ? `CLOUDY_CLOUD_DELETE_AT=${new Date(a.deleteAt).toISOString()} ` : ''}CLOUDY_CLOUD_COORDINATOR=1 CLOUDY_CLOUD_EXTRA_PROMPT='${hint}' ${a.home}/cloudy-cloud/bin/cloudy-cloud` : 'claude'} -p`, a.sessionId && `--resume ${a.sessionId}`, '--dangerously-skip-permissions --output-format stream-json --verbose',
+  const account = worker && a.claudeKey && a.claudeKey !== CLAUDE_TOKENS[0] ? `CLAUDE_CODE_OAUTH_TOKEN="$${a.claudeKey}" ` : '';
+  const cmd = [worker && merge, `${account}${a.profile ? `${claudeEnv(a.profile)} ` : ''}CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 CLOUDY_CLOUD_TURN_DEADLINE=${turnEnd} BASH_DEFAULT_TIMEOUT_MS=${bashMs} BASH_MAX_TIMEOUT_MS=${bashMs} ${coord ? `${a.deleteAt ? `CLOUDY_CLOUD_DELETE_AT=${new Date(a.deleteAt).toISOString()} ` : ''}CLOUDY_CLOUD_COORDINATOR=1 CLOUDY_CLOUD_EXTRA_PROMPT='${hint}' ${a.home}/cloudy-cloud/bin/cloudy-cloud` : 'claude'} -p`, a.sessionId && `--resume ${a.sessionId}`, '--dangerously-skip-permissions --output-format stream-json --verbose',
     worker ? '--mcp-config $D/mcp.json --strict-mcp-config' : hasMcp(a) && harnessOf(a) === 'claude' && `--mcp-config ${a.home}/.config/cloudy-cloud/mcp.json --strict-mcp-config`,
     !coord && `--append-system-prompt '${hint}'`, !a.profile && a.model && `--model ${a.model}`, a.agent && `--agent ${a.agent}`,
     `< ${a.home}/prompt.txt`].filter(Boolean).join(' ');
@@ -777,7 +799,7 @@ const machineLabels = (a, ctx) => Object.fromEntries(Object.entries({ role: a.ro
 // (the profile's baseUrl, else the Claude credential's host from SECRET_HOSTS), each shared MCP server's https host,
 // then the user's CLOUDY_CLOUD_EGRESS_ALLOW list. URL.hostname drops any port and lowercases; the user list is already lowercase.
 const egressHosts = (profile, mcp, env, user) => {
-  const keyName = profile ? profile.keyName : ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((n) => env[n] || proxySecrets(env).has(n));
+  const keyName = profile ? profile.keyName : [...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY'].find((n) => env[n] || proxySecrets(env).has(n));
   const model = profile?.baseUrl ? new URL(profile.baseUrl).hostname : SECRET_HOSTS[keyName];
   const servers = Object.values(mcp?.servers ?? {}).flatMap((e) => {
     if (typeof e.url !== 'string') return [];
@@ -804,8 +826,8 @@ function credentialsFor(candidate, a, env) {
   const envs = {}, keySecrets = [], named = proxySecrets(env);
   const proxied = candidate.caps.hasProxySecrets ? named : new Set();
   const keyName = a.profile ? a.profile.keyName
-    : ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((n) => env[n] || (!candidate.caps.localSecrets && proxied.has(n)))
-      ?? ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((n) => named.has(n));
+    : [a.claudeFirst, ...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY'].find((n) => n && (env[n] || (!candidate.caps.localSecrets && proxied.has(n))))
+      ?? [...CLAUDE_TOKENS, 'ANTHROPIC_API_KEY'].find((n) => named.has(n));
   const refusal = (message) => Object.assign(new Error(message), { credentialRefusal: true });
   // The first provider fixed the credential mode; a setting changed while the job waited must not weaken it.
   if (a.keysOffMachine && !candidate.caps.hasProxySecrets) throw refusal(`${candidate.name} would now put keys on the machine, but this job started with keys kept off it. Next step: undo the settings change in ~/.config/cloudy-cloud/env, then call cloud_agent again.`);
@@ -816,11 +838,21 @@ function credentialsFor(candidate, a, env) {
   else if (keyName && !env[keyName]) throw refusal(`${keyName} is only named in CLOUDY_CLOUD_PROXY_SECRETS, and provider ${candidate.name} cannot attach proxy secrets. Put ${keyName}=... in ~/.config/cloudy-cloud/env, or use the Instabox provider and store it as a secret.`);
   else if (keyName && candidate.caps.hasProxySecrets) throw refused(keyName);
   else if (keyName) envs[keyName] = env[keyName];
+  // The other Claude accounts go along, so a turn that reaches a limit can continue on the next one. A provider that sets the
+  // header itself has one key per host, so there the agent keeps the account it started on.
+  const claudeKeys = !a.profile && CLAUDE_TOKENS.includes(keyName) ? [keyName] : [];
+  if (claudeKeys.length && a.role === 'worker' && !candidate.secretRules) {
+    for (const n of claudeTokens(env)) {
+      if (n === keyName || (candidate.caps.hasProxySecrets && !candidate.caps.localSecrets ? !proxied.has(n) : !env[n])) continue;
+      claudeKeys.push(n);
+      if (candidate.caps.hasProxySecrets) keySecrets.push(n); else envs[n] = env[n];
+    }
+  }
   const coord = a.role === 'coordinator' ? coordinatorKeys(env, candidate, { single: true }) : { secrets: [] };
   if (coord.legacy?.length) throw refused(coord.legacy[0]);
   const inject = candidate.secretRules && (a.keysOffMachine || candidate.caps.localSecrets)
     ? { rules: candidate.secretRules({ secrets: [...keySecrets, ...(hasMcp(a) ? a.mcp.secrets : [])], profile: a.profile, mcp: hasMcp(a) ? a.mcp : undefined }) } : undefined;
-  return { envs, keySecrets, coord, inject };
+  return { envs, keySecrets, coord, inject, claudeKeys };
 }
 
 // For cloud_agent_explain: why this provider's credentials would be refused, or undefined. Names keys, never values.
@@ -893,7 +925,10 @@ async function setup(a, ctx) {
         if (a.cancelled) throw new Error('cancelled');
         let secrets, deleteAfterSeconds, createdFrom;
         try {
-          const { envs, keySecrets, coord, inject } = credentialsFor(p, a, env);
+          if (!a.profile) a.claudeFirst = await pickClaude(env, undefined, { any: true, usage: ctx.claudeUsage });
+          const { envs, keySecrets, coord, inject, claudeKeys } = credentialsFor(p, a, env);
+          a.claudeKeys = claudeKeys;
+          a.claudeKey = claudeKeys[0];
           if (ctx.queue.providerRateSlot && !ctx.queue.providerRateSlot(p)) {
             rateBlocked = true;
             const why = `${p.name} has reached its start rate for this minute`;
