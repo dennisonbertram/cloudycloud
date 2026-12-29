@@ -48,6 +48,7 @@ export async function run(argv, deps = {}) {
     if (!selected.caps.hasShell) fail(guide('shell_unsupported', { provider: selected.name }));
     const tty = deps.isTTY ?? !!process.stdin.isTTY;
     if (!a.cmd && !tty) fail(`An interactive shell needs a terminal, and this has none. Pass a command instead: cloudycloud shell ${a.id} -- <command>`);
+    if (machine.place) (deps.err ?? console.error)(`Agent ${a.id} shares this machine with other agents. Its files are in ~/places/${machine.place}.`);
     const shArgv = selected.shellArgv(machine.id, a.cmd);
     const r = (deps.spawn ?? ((argv, o) => spawnSync(argv[0], argv.slice(1), o)))(shArgv, { stdio: 'inherit', env: { ...process.env, ...selected.shellEnv?.() }, ...selected.shellSpawnOpts?.(shArgv) });
     // doctor checks self-hosted boxes only; everywhere else the fix is the missing provider CLI itself.

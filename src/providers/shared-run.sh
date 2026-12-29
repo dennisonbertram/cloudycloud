@@ -37,6 +37,6 @@ for d in "${dirs[@]}" "${claude%/*}" "${NODE_EXTRA_CA_CERTS%/*}" "${SSL_CERT_FIL
     *) [ ! -d "$d" ] || reads+=(--allow-ro "$d") ;;
   esac
 done
-exec "$D/bin/verso" run --stream --allow-rw "$S" "${reads[@]}" --allow-domain '*' -t 24h --cpu-secs 0 -m 0 --max-pids 4096 "${vars[@]}" \
+exec "$D/bin/verso" run --stream --allow-rw "$S" "${reads[@]}" --allow-domain '*' -t "${CC_LEFT:-86400}s" --cpu-secs 0 -m 0 --max-pids 4096 "${vars[@]}" \
   -e HOME="$S" -e TMPDIR="$S/tmp" -e CLAUDE_CODE_TMPDIR="$S/tmp" -e PATH="$S/.local/bin:$PATH" -e NODE_USE_ENV_PROXY=1 \
   -- /bin/bash -c 'cd "$0" || exit 1; eval "$1"' "$2" "$3"

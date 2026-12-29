@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentsPerMachine, machineOf, shareMachines } from '../src/providers/shared.mjs';
 import { confirmOriginalGone } from '../src/recovery.mjs';
+import { startQueue } from '../src/run-subagent.mjs';
+import { resolveTarget } from '../src/open.mjs';
 
 // A provider in memory. `ran` holds every command as [machine, command].
 function fake({ prepare, refuse } = {}) {
@@ -50,7 +52,7 @@ test('agents that start together fill one machine before the next, each in its o
   assert.equal(new Set(s.map((x) => x.home)).size, 4);
   assert.equal(new Set(s.map((x) => x.id)).size, 4);
   await s[1].commands.run('echo "it\'s"', { cwd: `${s[1].home}/repo` });
-  assert.equal(ran.at(-1)[1].replace(/^CC_ID=[0-9a-f]{16} /, ''), `"$HOME/.cc-shared/run" '${s[1].home}' '${s[1].home}/repo' 'echo "it'\\''s"'`);
+  assert.equal(ran.at(-1)[1].replace(/^CC_ID=[0-9a-f]{16} CC_LEFT=3\d{3} /, ''), `"$HOME/.cc-shared/run" '${s[1].home}' '${s[1].home}/repo' 'echo "it'\\''s"'`);
   const rows = await p.list({ purpose: 'cloudy-cloud', agent: 'b' });
   assert.deepEqual(rows.map((r) => [r.id, r.labels.agent]), [[s[1].id, 'b']]);
   assert.equal((await p.list({ owner: 'me' })).length, 4);
@@ -126,12 +128,62 @@ test('agents that need something else get a machine of their own', async () => {
   assert.equal(machineOf((await p.create(opts('e'))).id), 'm_1');
 });
 
-test('when sharing does not work on a machine it is deleted and every agent gets its own', async () => {
+test('when a machine cannot be prepared, a second is tried and then the agents fail, with no machine left', async () => {
   const { raw, up, deleted } = fake({ prepare: () => { throw Object.assign(new Error('no'), { exitCode: 1 }); } }), p = share(raw);
-  const s = await Promise.all(['a', 'b', 'c'].map((x) => p.create(opts(x))));
-  assert.ok(s.every((x) => !x.shared));
+  const r = await Promise.allSettled(['a', 'b', 'c'].map((x) => p.create(opts(x))));
+  assert.ok(r.every((x) => x.reason?.code === 'shared_machine_failed' && /Next step/.test(x.reason.message)));
+  assert.deepEqual(deleted, ['m_1', 'm_2']);
+  assert.equal(up.size, 0);
+});
+
+test('a machine found again after a lost answer is deleted when its secrets cannot be attached', async () => {
+  const { raw, up } = fake(), p = share(raw), create = raw.create;
+  raw.create = async (o) => { await create(o); throw Object.assign(new Error('lost'), { code: 'transient' }); };
+  raw.attachSecrets = async () => { throw new Error('no secrets'); };
+  await assert.rejects(p.create(opts('a')), { code: 'shared_machine_failed' });
+  assert.equal(up.size, 0);
+});
+
+test('an agent whose stop failed keeps its machine, a place that never started does not', async () => {
+  const { raw, up, deleted } = fake(), p = share(raw), [a, b] = await Promise.all(['a', 'b'].map((x) => p.create(opts(x))));
+  const machine = up.get('m_1').sandbox, plain = machine.commands.run;
+  machine.commands.run = async () => { throw new Error('unreachable'); };
+  await assert.rejects(a.kill(), /unreachable/);
+  const c = await p.create(opts('c')); // its folder could not be made on m_1
+  assert.equal(machineOf(c.id), 'm_2');
+  assert.deepEqual((await p.list({ agent: 'c' })).map((x) => x.id), [c.id]);
+  machine.commands.run = plain;
+  await b.kill();
+  assert.deepEqual(deleted, []); // a may have new work
+  await a.kill();
   assert.deepEqual(deleted, ['m_1']);
-  assert.equal(up.size, 3);
+});
+
+test("an agent's time limit holds on the shared machine", async () => {
+  let t = 0;
+  const { raw, ran } = fake(), p = shareMachines(raw, { n: 3, owner: 'me', now: () => t, log: () => {} }), a = await p.create(opts('a', { ttlSeconds: 900 }));
+  t = 600_000;
+  await a.commands.run('x');
+  assert.match(ran.at(-1)[1], /CC_LEFT=300 /);
+  t = 900_000;
+  await assert.rejects(a.commands.run('x'), { code: 'not_found' });
+});
+
+test('the machine limit counts shared machines, not the agents on them', async () => {
+  const { raw } = fake(), p = share(raw, 2), open = new Map(), agent = (more) => ({ status: 'running', kind: { name: 'linux' }, ...more });
+  const queue = startQueue({ CLOUDY_CLOUD_MAX_MACHINES: '1' }, Object.assign(p, { text: {} }), () => open.values(), { sleep: () => new Promise(() => {}) });
+  const admitted = async (a) => { let went = false; queue.create(a, async () => { went = true; }).catch(() => {}); await new Promise((r) => setTimeout(r, 20)); return went; };
+  open.set('a', agent({ sandbox: await p.create(opts('a')) }));
+  assert.equal(await admitted(agent({ status: 'starting' })), true);
+  open.set('b', agent({ sandbox: await p.create(opts('b')) }));
+  assert.equal(await admitted(agent({ status: 'starting' })), false);
+});
+
+test('the command line finds the machine of a shared agent and does not delete it by mistake', async () => {
+  const events = [{ t: 1, pid: 1, type: 'agent', id: 'abc12345' }, { t: 2, type: 'machine', id: 'abc12345', machine: 'm_1.s4', provider: 'instabox' }, { t: 3, type: 'status', id: 'abc12345', status: 'running' }];
+  const machines = [{ id: 'm_1', name: 'm_1', provider: 'instabox', status: 'running', state: 'running', labels: { role: 'shared' } }];
+  const found = resolveTarget('abc12345', { machines, events, alive: () => true });
+  assert.deepEqual([found.id, found.place], ['m_1', '4']);
 });
 
 test('a refusal of the provider reaches the caller, and a lost machine is replaced', async () => {
@@ -153,10 +205,13 @@ test('an agent cancelled while its machine starts leaves nothing behind', async 
 
 test('recovery does not start a duplicate while the shared machine still runs', async () => {
   const { raw, up } = fake(), p = share(raw);
-  const a = await p.create(opts('a'));
+  const a = await p.create(opts('a')), b = await p.create(opts('b'));
   const record = { id: 'a', machine: a.id, owner: 'me' };
   assert.equal((await confirmOriginalGone(record, raw)).ok, false); // another process, which sees only the machine
   assert.equal((await confirmOriginalGone(record, p)).ok, false);
+  await a.kill();
+  assert.equal((await confirmOriginalGone(record, p)).ok, true); // this session knows that only b is left
+  assert.equal((await confirmOriginalGone({ ...record, id: 'b', machine: b.id }, p)).ok, false);
   up.clear();
   assert.equal((await confirmOriginalGone(record, raw)).ok, true);
 });

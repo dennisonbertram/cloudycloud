@@ -25,7 +25,7 @@ import { OPENCODE_VERSION, OPENCODE_SESSION, opencodeDir, opencodeInstructions, 
 import { createLocalStream, pruneStreams, streamsDir } from './stream.mjs';
 import { redact, redactText, GH_PULL_URL, IDLE_MS } from './events.mjs';
 import { writeSecretFile } from './providers/index.mjs';
-import { agentsPerMachine } from './providers/shared.mjs';
+import { agentsPerMachine, machineOf } from './providers/shared.mjs';
 import { PROVIDERS } from './providers/facts.mjs';
 import { FIRST_RUN_SCRIPT } from './first-run.mjs';
 import { MERGE_MCP_SCRIPT } from './worker-mcp.mjs';
@@ -71,7 +71,7 @@ const MAX_DEPTH = 3;
 const MAX_AGENTS = 200; // a loop that keeps starting agents stops here and asks; it is no ceiling
 const ROLES = ['worker', 'coordinator'];
 const COORDINATOR_HINT = 'You are a coordinator. You can start your own cloud subagents with the cloud_agent tools. Never print, share, commit or send any API key or token you can see in the environment or in ~/.config/cloudy-cloud. Pass work to subagents only through the cloud_agent tools. No human is watching in real time. Do not stop to ask; choose the documented default and record each decision. If the reply of a subagent ends with a QUESTION: line, answer it with cloud_agent_message. Your workers are deleted as soon as your reply ends, even if they have not pushed, so never end your reply while a worker is running: call cloud_agent_wait on every worker you started, and merge or record its result first. Before you finish, stop your workers with cloud_agent_stop and push your work. If you run on a machine made by cloudy-cloud coordinator start, your last step is to run ~/cloudy-cloud/bin/cloudy-cloud coordinator finish; a nested coordinator just ends its reply and its parent stops it.';
-const SHARED_HINT = 'You share this machine with other agents. You can write only in your home folder; put temporary files in $TMPDIR, not /tmp. sudo does not work. A program you start in the background ends with your turn.';
+const SHARED_HINT = 'You share this machine with other agents. You can write only in your home folder; put temporary files in $TMPDIR, not /tmp. sudo does not work. There is no desktop. A program you start in the background ends with your turn.';
 const commitHint = (branch, deleteAt, serverTtl = true, turnEnd) => `You are on branch ${branch}, which tracks origin. After each meaningful step, commit with a short message and run git push. Your sandbox can disappear at any time; only pushed work survives. Never push to any other branch. Run every command in the foreground and wait for it to finish. Never end your turn while work is still running. No human is available to answer questions. Make reasonable choices, write down any assumptions in your final reply, and keep going. Only if you are truly blocked, stop and end your reply with a line starting QUESTION: that states exactly what you need; whoever started you can answer with a follow-up message.${deleteAt ? ` Your machine is deleted ${serverTtl ? 'by the server ' : ''}at ${new Date(deleteAt).toISOString()}; push your work well before then.` : ''}${turnEnd ? ` This turn ends at ${turnEnd}; commit, push and finish before then.` : ''}`;
 
 const git = (cwd, ...args) => run('git', args, { cwd, maxBuffer: 1 << 28 }).then((r) => r.stdout.trim());
@@ -140,9 +140,19 @@ export const startQueue = (env, provider, open, opts) => {
     || (multi ? providers.reduce((sum, p) => sum + planRate(p), 0) : plan?.startsPerMinute > 0 && Math.max(1, plan.startsPerMinute - Math.ceil(plan.startsPerMinute / 10)))
     || provider?.caps.startsPerMin || 25;
   // Snapshot preparation is not a machine slot. Admission also counts a provider create in flight so concurrent creates cannot exceed the plan cap.
-  const live = (me, shown) => [...(open?.() ?? [])].filter((a) => a !== me && (a.status === 'running' || a.status === 'idle' || a.status === 'stop-pending' || (a.status === 'starting' && (shown ? !!a.sandbox : !!a.sandbox || !!a.machineCreating)))).length;
+  // How many machines `others` use. Agents that share one count once, and `me` counts as fitting in when a shared machine has room.
+  const sharing = providers.find((p) => p.sharing)?.sharing;
+  const mayShare = (a) => providers.length === 1 && a?.kind?.name === 'linux' && !a.profile && a.role !== 'coordinator' && !a.size && !a.previewPort && harnessOf(a) === 'claude' && !aptPackages(env).list?.length;
+  const machinesOf = (others, me) => {
+    if (!sharing) return others.length;
+    const on = others.filter((a) => (a.sandbox ? a.sandbox.shared : mayShare(a))).length;
+    const used = Math.max(sharing.machines(), Math.ceil(on / sharing.n));
+    const fits = mayShare(me) && on < used * sharing.n && (sharing.machines() < used || sharing.room(machineSeconds(me, env, providers[0], workerSeconds(env, providers[0].caps.maxTtlSeconds))));
+    return others.length - on + used - (fits ? 1 : 0);
+  };
+  const live = (me, shown) => machinesOf([...(open?.() ?? [])].filter((a) => a !== me && (a.status === 'running' || a.status === 'idle' || a.status === 'stop-pending' || (a.status === 'starting' && (shown ? !!a.sandbox : !!a.sandbox || !!a.machineCreating)))), me);
   // For CLOUDY_CLOUD_MAX_MACHINES, a failed agent also counts while its machine is kept or its deletion is not confirmed.
-  const inSession = (me) => live(me) + [...(open?.() ?? [])].filter((a) => a !== me && a.status === 'failed' && (a.uncertainCreate || a.result?.preserve_worker || (a.sandbox && !a.machineDeleted && !(a.deleteAt && Date.now() > new Date(a.deleteAt))))).length;
+  const inSession = (me) => live(me) + [...(open?.() ?? [])].filter((a) => a !== me && a.status === 'failed' && !a.sandbox?.shared && (a.uncertainCreate || a.result?.preserve_worker || (a.sandbox && !a.machineDeleted && !(a.deleteAt && Date.now() > new Date(a.deleteAt))))).length;
   // Per-profile cap (#55): profiles.json maxConcurrent, else CLOUDY_CLOUD_PROFILE_MAX, else none. The count is this server's own agents plus,
   // best effort, the machines the provider lists for the profile (other sessions); the list is eventually consistent, so it is approximate.
   const listed = new Map(); // profile name -> { n, at }
@@ -181,9 +191,9 @@ export const startQueue = (env, provider, open, opts) => {
     if (!(max > 0)) return false;
     let rows;
     try { rows = await p.list({ purpose: 'cloudy-cloud' }); } catch { return false; }
-    const running = rows.filter((m) => ['running', 'starting'].includes(m.status ?? m.state)).length;
-    const local = [...(open?.() ?? [])].filter((a) => a !== agent && (a.provider === p || a.machineCreatingProvider === p)
-      && ['running', 'idle', 'starting', 'stop-pending'].includes(a.status)).length;
+    const running = new Set(rows.filter((m) => ['running', 'starting'].includes(m.status ?? m.state)).map((m) => machineOf(m.id))).size;
+    const local = machinesOf([...(open?.() ?? [])].filter((a) => a !== agent && (a.provider === p || a.machineCreatingProvider === p)
+      && ['running', 'idle', 'starting', 'stop-pending'].includes(a.status)));
     return Math.max(running, local) >= max;
   };
   q.providerRateSlot = (p) => {
@@ -890,7 +900,7 @@ function credentialProblem(p, a, env) {
 async function setup(a, ctx) {
   const { env } = ctx;
   let cands = a.providers?.length ? a.providers : [ctx.provider];
-  const create = ctx.createSandbox ?? ((envs, { deleteAfterSeconds, secrets, role, kind, size, egress, signal, inject }, labels, p) => p.create({ image: 'agent-browser', kind: kind ?? parseMachine(), ...(size && { size }), envs, labels: { purpose: 'cloudy-cloud', owner: ctx.owner, ...labels }, ttlSeconds: deleteAfterSeconds, secrets: secrets ?? [], ...(role && { role }), ...(egress && { egress }), ...(signal && { signal }), ...(inject && { inject }) }));
+  const create = ctx.createSandbox ?? ((envs, { deleteAfterSeconds, secrets, role, kind, size, egress, signal, inject }, labels, p) => p.create({ image: 'agent-browser', kind: kind ?? parseMachine(), ...(size && { size }), envs, labels: { purpose: 'cloudy-cloud', owner: ctx.owner, ...labels }, ttlSeconds: deleteAfterSeconds, secrets: secrets ?? [], ...(role && { role }), ...(egress && { egress }), ...(signal && { signal }), ...(inject && { inject }), ...((a.previewPort || aptPackages(env).list?.length) && { alone: true }) }));
   const createSandbox = a.job?.creating(create) ?? create;
   if (a.mcpError) throw new Error(a.mcpError);
   const branch = a.branch;
